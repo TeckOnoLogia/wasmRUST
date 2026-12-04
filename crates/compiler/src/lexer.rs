@@ -132,6 +132,7 @@ pub fn is_builtin_macro(nm: &str) -> bool {
         || nm == "writeln"
         || nm == "print"
         || nm == "println"
+        || nm == "offset_of"
 }
 
 pub fn lex(src: &str) -> Result<Vec<TokPos>, LexError> {
@@ -847,7 +848,7 @@ impl<'a> Lexer<'a> {
                     frac_digits -= 1;
                 }
             } else {
-                value = value * radix as i64 + d as i64;
+                value = value.wrapping_mul(radix as i64).wrapping_add(d as i64);
             }
             self.bump();
         }

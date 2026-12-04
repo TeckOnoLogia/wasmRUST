@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 function safeName(name) {
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) {
         throw new Error(
-            "name muss mit a-z beginnen und nur a-z, 0-9, '_' oder '-' enthalten: " + name
+            "name must start with a-z and contain only a-z, 0-9, '_' or '-': " + name
         );
     }
     return name;
@@ -150,12 +150,12 @@ const isMain = entry !== undefined && import.meta.url === pathToFileURL(entry).h
 if (isMain) {
     const argv = process.argv.slice(2);
     if (argv.length < 2) {
-        console.error('aufruf: node tauri_scaffold.mjs <name> <out-dir>');
+        console.error('usage: node tauri_scaffold.mjs <name> <out-dir>');
         process.exit(2);
     }
     try {
         const out = tauriScaffold(argv[0], argv[1]);
-        console.log('OK name=' + out.name + ' dateien=' + out.files.length);
+        console.log('OK name=' + out.name + ' files=' + out.files.length);
     } catch (e) {
         console.error(String(e && e.message ? e.message : e));
         process.exit(1);

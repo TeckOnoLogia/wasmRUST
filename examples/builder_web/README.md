@@ -1,35 +1,35 @@
-# wasmRUST Browser-Builder (serverlos)
+# wasmRUST browser builder (serverless)
 
-Statischer Builder: lädt `dist/compiler.wasm` im Browser, kompiliert ein
-Rust-Projekt (T0/T1-Teilmenge) **ohne Build-Server** und führt das Ergebnis
-direkt aus. Kein Node, kein cargo, keine externen Ressourcen (CSP `self`).
+Static builder: loads `dist/compiler.wasm` in the browser, compiles a
+Rust project (T0/T1 subset) **without a build server**, and runs the result
+directly. No Node, no cargo, no external resources (CSP `self`).
 
-## Vorbereiten
+## Preparing
 
 ```sh
-# im Repository-Root: fertiges Paket erzeugen (Wasm + JS-Treiber)
+# in the repository root: create the ready-to-use package (Wasm + JS driver)
 ./scripts/dist.sh
 
-# statischen Server starten
+# start the static server
 python3 -m http.server 8000
 # Browser: http://localhost:8000/examples/builder_web/
 ```
 
-Der Builder sucht `../../dist/…`, `../dist/…`, `./dist/…` und lokale/Repos-
-Fallbacks (`./compiler.wasm`, `./wasmrust.js`, `../../target/wasmrustwasm/compiler.wasm`,
-`../../scripts/rust_runner.mjs`). Beides lässt sich per URL überschreiben:
+The builder looks for `../../dist/…`, `../dist/…`, `./dist/…` and local/repo
+fallbacks (`./compiler.wasm`, `./wasmrust.js`, `../../target/wasmrustwasm/compiler.wasm`,
+`../../scripts/rust_runner.mjs`). Both can be overridden via URL:
 
 ```
 /examples/builder_web/?compiler=/dist/compiler.wasm&runner=/dist/wasmrust.js
 ```
 
-Alternativ kann `compiler.wasm` über „Datei wählen“ geladen werden.
+Alternatively, `compiler.wasm` can be loaded via “Datei wählen”.
 
-## Statisch deployen
+## Deploying statically
 
-Der Builder braucht nur statische Dateien. Er sucht `compiler.wasm` und
-`wasmrust.js` relativ zu `app.mjs` in `../../dist/`, `../dist/`, `./dist/`
-und lokalen Fallbacks. Empfohlenes Layout:
+The builder only needs static files. It looks for `compiler.wasm` and
+`wasmrust.js` relative to `app.mjs` in `../../dist/`, `../dist/`, `./dist/`,
+and local fallbacks. Recommended layout:
 
 ```
 website/
@@ -53,89 +53,89 @@ python3 -m http.server 8000 --directory site
 # http://localhost:8000/builder/
 ```
 
-- Alle URLs **same-origin** (CSP `default-src 'self'`); keine CDNs.
-- `.wasm` als `application/wasm` ausliefern (MIME), `.mjs` als
+- All URLs **same-origin** (CSP `default-src 'self'`); no CDNs.
+- Serve `.wasm` as `application/wasm` (MIME), `.mjs` as
   `text/javascript`.
-- HTTPS für OPFS/Service Worker (`localhost` ist ausgenommen).
-- Liegen `builder/` und `dist/` nicht nebeneinander:
-  `?compiler=<URL>&runner=<URL>` setzen.
+- HTTPS for OPFS/service worker (`localhost` is exempt).
+- If `builder/` and `dist/` are not side by side:
+  set `?compiler=<URL>&runner=<URL>`.
 
-Vollständige Copy-&-Paste-Beispiele (nginx mit CSP/Cache/HTTPS, GitHub Pages,
-Actions-Workflow, Prüf-`curl`) stehen in
-[`docs/browser.md`](../../docs/browser.md#statisches-deployment).
-Der Standard-Smoke prüft dieses Layout ohne Query-Parameter
-(`builderDefaults` in `compat/browser-smoke.json`) sowie die
-GitHub-Pages-Projekt-Site `/repo/builder/` + `/repo/dist/`
+Complete copy-and-paste examples (nginx with CSP/cache/HTTPS, GitHub Pages,
+Actions workflow, verification `curl`) are in
+[`docs/browser.md`](../../docs/browser.md#static-deployment).
+The default smoke test checks this layout without query parameters
+(`builderDefaults` in `compat/browser-smoke.json`) as well as the
+GitHub Pages project site `/repo/builder/` + `/repo/dist/`
 (`builderSubpath`).
 
-## Funktionen
+## Features
 
-- Mehrdatei-Projekt (`src/lib.rs` wird zuerst konkateniert, `mod x;`-Zeilen entfallen).
-- Bauen/Abbrechen mit Fortschrittsbalken und Fehlerpanel.
-- Ergebnis: Compile-Dauer, Quell-/WASM-Größe, Compiler-Memory (initial → Peak;
-  WebAssembly-Memory wächst nur, der Wert nach dem Build ist der High-Water-Mark).
-- Vorschau: `run(n)` direkt im Browser ausführen.
-- Download: `<name>.wasm`, generiertes `loader.js` und **alles als ZIP**
+- Multi-file project (`src/lib.rs` is concatenated first, `mod x;` lines are dropped).
+- Build/cancel with progress bar and error panel.
+- Result: compile duration, source/WASM size, compiler memory (initial → peak;
+  WebAssembly memory only grows, so the value after the build is the high-water mark).
+- Preview: run `run(n)` directly in the browser.
+- Download: `<name>.wasm`, generated `loader.js`, and **everything as a ZIP**
   (wasm + loader + README.txt).
-- Projekt-Import (auch Drag-&-Drop)/-Export als Store-ZIP (Methode 0).
-- Persistenz: **OPFS** (Origin Private File System) mit `localStorage`-Fallback;
-  OPFS braucht einen sicheren Kontext (https oder localhost). Anzeige „Speicher: …“
-  inkl. Verbrauch; **„Projekt zurücksetzen“** löscht den aktuellen Projektstand
-  (OPFS + localStorage), die Versionsliste bleibt separat löschbar.
-- **Lokale Versionen:** bis zu 8 Snapshots in `localStorage` (Name, Dateien,
-  aktive Datei, Zeit); Speichern/Wiederherstellen/Löschen/Export als JSON.
-  Keine Cloud, keine externen Dienste.
-- **Opt-in-Diagnose:** standardmäßig aus; lokaler Ringpuffer (max. 50
-  Ereignisse) mit Build-Dauer/-Größen/Speicher/Phase/Fehlerlänge, ohne
-  Quelltext, URLs, Projektnamen oder Fehlertexte. Export/Löschen nur auf Klick.
-- **Offline:** `sw.js` cached die Seite/Module und (nach dem ersten Build)
-  `compiler.wasm`/`wasmrust.js`; network-first mit Cache-Fallback. Bei einer
-  neuen SW-Version erscheint ein Update-Hinweis mit „Neu laden“. `?nosw=1`
-  deaktiviert den Service Worker.
+- Project import (including drag & drop)/export as a store ZIP (method 0).
+- Persistence: **OPFS** (Origin Private File System) with a `localStorage` fallback;
+  OPFS needs a secure context (https or localhost). Display “Speicher: …”
+  including usage; **“Projekt zurücksetzen”** clears the current project state
+  (OPFS + localStorage); the version list can be deleted separately.
+- **Local versions:** up to 8 snapshots in `localStorage` (name, files,
+  active file, time); save/restore/delete/export as JSON.
+  No cloud, no external services.
+- **Opt-in diagnostics:** off by default; local ring buffer (max. 50
+  events) with build duration/sizes/memory/phase/error length, without
+  source, URLs, project names, or error texts. Export/delete only on click.
+- **Offline:** `sw.js` caches the page/modules and (after the first build)
+  `compiler.wasm`/`wasmrust.js`; network-first with cache fallback. When a
+  new SW version appears, an update notice with “Neu laden” appears. `?nosw=1`
+  disables the service worker.
 
-## Offline-Verhalten
+## Offline behavior
 
-- Erster Besuch (online): Seite laden, einmal bauen → Compiler/Treiber liegen im Cache.
-- Danach: Seite neu laden **ohne Netz** funktioniert weiter (Build aus dem Cache).
-- Voraussetzung: gleiche Origin; externe/Cross-Origin-URLs werden nicht gecacht.
-- Cache-Version in `sw.js` (`VERSION`) bei Änderungen an den Builder-Dateien erhöhen.
+- First visit (online): load the page, build once → compiler/driver are in the cache.
+- After that: reloading the page **without network** keeps working (build from the cache).
+- Requirement: same origin; external/cross-origin URLs are not cached.
+- Increase the cache version in `sw.js` (`VERSION`) when the builder files change.
 
-## Grenzen
+## Limits
 
-- Nur die dokumentierte Rust-Teilmenge (T0/T1); Details in `docs/subset.md`.
-- Ein Thread; große Projekte brauchen entsprechend Compiler-Memory (Peak wird angezeigt).
-  Messwerte (Chrome, Headless): App-Probe 2,3 KB → 64 MiB (Anfangs-Heap);
-  Stress 20.000 Funktionen / 1,1 MB → ~230 MiB Peak, ~1,3 s Compile.
-  **Mobile-Budget:** ≤ 512 MiB Peak; Standard/Big 64 MiB, Stress ~230 MiB
-  (`guest.mobileOk` im Smoke). Der Compiler-Quelltext-Peak (~776–805 MiB) ist
-  kein Mobile-Szenario.
-- Versionen liegen lokal in `localStorage` (max. 8, ca. 4 MB Gesamtgrenze);
-  Export ist der Transferweg. Keine Cloud.
-- Diagnose-Telemetrie ist opt-in und lokal; keine PII, keine Netzwerkaufrufe.
-- Getestet mit Chrome (Headless-Smoke in `scripts/browser_smoke.mjs`, in `check_all`),
-  Firefox (Playwright) und WebKit (Playwright 27.2). WebKit startet den Builder,
-  trappt aber mit dem aktuellen Compiler bei Funktionsaufrufen (Wasm-Stack/
-  `FnCx::infer_call`); P0 führt dafür einen dokumentierten Skip
-  (`--allow-known-stack-limit`). Strikter Test: `--browser webkit --require`.
+- Only the documented Rust subset (T0/T1); details in `docs/subset.md`.
+- One thread; large projects need corresponding compiler memory (peak is displayed).
+  Measurements (Chrome, headless): app probe 2.3 KB → 64 MiB (initial heap);
+  stress 20,000 functions / 1.1 MB → ~230 MiB peak, ~1.3 s compile.
+  **Mobile budget:** ≤ 512 MiB peak; standard/big 64 MiB, stress ~230 MiB
+  (`guest.mobileOk` in the smoke). The compiler source peak (~776–805 MiB) is
+  not a mobile scenario.
+- Versions are stored locally in `localStorage` (max 8, ~4 MB total limit);
+  export is the transfer path. No cloud.
+- Diagnostic telemetry is opt-in and local; no PII, no network calls.
+- Tested with Chrome (headless smoke in `scripts/browser_smoke.mjs`, in `check_all`),
+  Firefox (Playwright), and WebKit (Playwright 27.2). WebKit starts the builder,
+  but traps with the current compiler on function calls (Wasm stack/
+  `FnCx::infer_call`); for this, P0 runs a documented skip
+  (`--allow-known-stack-limit`). Strict test: `--browser webkit --require`.
   Details in `docs/browser.md`.
 
-## Autotest (für CI)
+## Autotest (for CI)
 
 ```
 /builder_web/?autotest=1&compiler=/dist/compiler.wasm&runner=/dist/wasmrust.js
 ```
 
-Setzt nach Build + `run(5)` `window.__BUILDER__ = { status: "done", run5, compileMs,
-initialBytes, peakBytes, wasmBytes, exports, compiler, runner, extras }` (oder
-`status: "error"`); `compiler`/`runner` nennen die tatsächlich geladenen URLs.
-`extras` enthält u. a. `zipOk`, `zipAllOk`, `loaderOk`, `persistOk`, `resetOk`,
+After the build + `run(5)`, sets `window.__BUILDER__ = { status: "done", run5, compileMs,
+initialBytes, peakBytes, wasmBytes, exports, compiler, runner, extras }` (or
+`status: "error"`); `compiler`/`runner` report the URLs actually loaded.
+`extras` contains, among others, `zipOk`, `zipAllOk`, `loaderOk`, `persistOk`, `resetOk`,
 `errorOk`, `errorTextOk`, `recoverOk`, `telemetryOk`, `versionsOk`, `swOk`.
 
-## P0-Check
+## P0 check
 
-`scripts/p0_check.sh` testet zuerst die Speicher-Module ohne Browser
-(`scripts/builder_storage_test.mjs`: Versionen, PII-Filter, keine Netzwerk-APIs),
-dann Standard, Offline und Stress, dazu Firefox (Pflicht) und WebKit (optional,
-mit Skip-Report), und schreibt `compat/p0-report.json`. Der Report enthält eine
-`summary` mit `mobileOk` (512-MiB-Budget), `webkitStatus`, `builderDefaultsOk`,
-`builderSubpathOk` und `storageOk`. Ausführliche Doku: `docs/browser.md`.
+`scripts/p0_check.sh` first tests the storage modules without a browser
+(`scripts/builder_storage_test.mjs`: versions, PII filter, no network APIs),
+then standard, offline, and stress, plus Firefox (required) and WebKit (optional,
+with skip report), and writes `compat/p0-report.json`. The report contains a
+`summary` with `mobileOk` (512 MiB budget), `webkitStatus`, `builderDefaultsOk`,
+`builderSubpathOk`, and `storageOk`. Detailed documentation: `docs/browser.md`.

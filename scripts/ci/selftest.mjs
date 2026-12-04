@@ -44,34 +44,34 @@ const assets = exists('compat/rel-assets.json') ? readJson('compat/rel-assets.js
 const verify = exists('compat/rel-verify.json') ? readJson('compat/rel-verify.json') : null;
 const n6 = exists('compat/n6-native-repro.json') ? readJson('compat/n6-native-repro.json') : null;
 
-check('workflow_check', workflowsOk && wf?.ok === true, 'workflows: nicht ok');
+check('workflow_check', workflowsOk && wf?.ok === true, 'workflows: not ok');
 check('workflow_count', wf?.checks?.workflows >= 2, 'workflows: <2');
-check('workflow_secrets_frei', wf?.checks?.secretsFrei === true, 'workflows: secrets gefunden');
-check('workflow_actions_gepinnt', wf?.checks?.actionsGepinnt === true, 'workflows: actions nicht gepinnt');
-check('workflow_matrix', wf?.checks?.matrixVollstaendig === true, 'workflows: matrix unvollstaendig');
+check('workflow_secrets_frei', wf?.checks?.secretsFrei === true, 'workflows: secrets found');
+check('workflow_actions_gepinnt', wf?.checks?.actionsGepinnt === true, 'workflows: actions not pinned');
+check('workflow_matrix', wf?.checks?.matrixVollstaendig === true, 'workflows: matrix incomplete');
 
-check('repro', reproOk && repro?.ok === true, 'repro: nicht ok');
+check('repro', reproOk && repro?.ok === true, 'repro: not ok');
 check('repro_runs', repro?.runs === 2, 'repro: runs != 2');
-check('repro_identisch', repro?.treeHashA === repro?.treeHashB, 'repro: tree-hash ungleich');
-check('repro_dateien', (repro?.files ?? 0) > 0, 'repro: keine dateien');
-check('repro_native', repro?.nativeReproOk === true, 'repro: native nicht ok');
+check('repro_identisch', repro?.treeHashA === repro?.treeHashB, 'repro: tree hash differs');
+check('repro_dateien', (repro?.files ?? 0) > 0, 'repro: no files');
+check('repro_native', repro?.nativeReproOk === true, 'repro: native not ok');
 
-check('sbom', sbom?.ok === true, 'sbom: nicht ok');
-check('sbom_komponenten', (sbom?.components ?? 0) > 0, 'sbom: keine komponenten');
-check('sbom_lizenzen', Array.isArray(sbom?.unknownLicenses) && sbom.unknownLicenses.length === 0, 'sbom: unbekannte lizenzen');
+check('sbom', sbom?.ok === true, 'sbom: not ok');
+check('sbom_komponenten', (sbom?.components ?? 0) > 0, 'sbom: no components');
+check('sbom_lizenzen', Array.isArray(sbom?.unknownLicenses) && sbom.unknownLicenses.length === 0, 'sbom: unknown licenses');
 
-check('signing', signing?.ok === true && signing?.signed === false, 'signing: status ungueltig');
-check('signing_dryrun', signing?.dryRun === true, 'signing: kein dry-run');
+check('signing', signing?.ok === true && signing?.signed === false, 'signing: invalid status');
+check('signing_dryrun', signing?.dryRun === true, 'signing: not a dry run');
 check(
     'signing_preflight',
     signingEnv?.ok === true && signingEnv?.secretsInReport === false,
-    'signing-preflight: nicht ok/secrets',
+    'signing-preflight: not ok/secrets',
 );
-check('assets', assets?.ok === true, 'assets: nicht ok');
-check('toolchain_addon', assets?.toolchainAddon?.validated === true, 'toolchain-addon: nicht validiert');
-check('verify', verify?.ok === true, 'verify: nicht ok');
-check('verify_platform', typeof verify?.platform === 'string' && verify.platform !== '', 'verify: plattform fehlt');
-check('n6', n6?.ok === true && n6?.runs === 2, 'n6: nicht ok');
+check('assets', assets?.ok === true, 'assets: not ok');
+check('toolchain_addon', assets?.toolchainAddon?.validated === true, 'toolchain-addon: not validated');
+check('verify', verify?.ok === true, 'verify: not ok');
+check('verify_platform', typeof verify?.platform === 'string' && verify.platform !== '', 'verify: platform missing');
+check('n6', n6?.ok === true && n6?.runs === 2, 'n6: not ok');
 
 const ok = problems.length === 0;
 const report = {

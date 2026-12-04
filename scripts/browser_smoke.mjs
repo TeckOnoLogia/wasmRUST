@@ -37,15 +37,15 @@ const expected0 = Number(opt('--expect0', '0'));
 const expected5 = Number(opt('--expect5', '30'));
 
 if (!existsSync(compilerPath)) {
-    console.error('browser-smoke: compiler.wasm fehlt: ' + compilerPath + ' (zuerst bauen)');
+    console.error('browser-smoke: compiler.wasm missing: ' + compilerPath + ' (build first)');
     process.exit(1);
 }
 if (!existsSync(samplePath)) {
-    console.error('browser-smoke: sample fehlt: ' + samplePath);
+    console.error('browser-smoke: sample missing: ' + samplePath);
     process.exit(1);
 }
 if (!existsSync(pagePath)) {
-    console.error('browser-smoke: page fehlt: ' + pagePath);
+    console.error('browser-smoke: page missing: ' + pagePath);
     process.exit(1);
 }
 
@@ -65,7 +65,7 @@ function writeReport(report) {
         mkdirSync('compat', { recursive: true });
         writeFileSync(outPath, JSON.stringify(report, null, 2) + '\n');
     } catch (e) {
-        console.error('browser-smoke: report schreiben fehlgeschlagen: ' + e.message);
+        console.error('browser-smoke: writing report failed: ' + e.message);
     }
 }
 
@@ -75,11 +75,11 @@ if (!chromeBin) {
         kind: 'browser-smoke',
         generated: new Date().toISOString(),
         skipped: true,
-        reason: 'kein Chrome/Chromium gefunden (CHROME_BIN setzen)',
+        reason: 'no Chrome/Chromium found (set CHROME_BIN)',
         ok: false,
     };
     writeReport(report);
-    console.log('Browser-Smoke: SKIP (kein Chrome/Chromium gefunden) -> ' + outPath);
+    console.log('Browser-Smoke: SKIP (no Chrome/Chromium found) -> ' + outPath);
     process.exit(requireBrowser ? 2 : 0);
 }
 
@@ -353,7 +353,7 @@ try {
         } catch {}
         await sleep(100);
     }
-    if (!version) throw new Error('cdp: DevTools-Endpunkt nicht erreichbar (Port ' + cdpPort + ')');
+    if (!version) throw new Error('cdp: DevTools endpoint not reachable (port ' + cdpPort + ')');
 
     const targetUrl =
         'http://127.0.0.1:' + httpPort + (stressMode ? '/?stress=1&stressN=' + stressN : '/');
@@ -367,10 +367,10 @@ try {
     } catch {}
     if (!target) {
         const tr = await fetch('http://127.0.0.1:' + cdpPort + '/json/new?' + encodeURIComponent(targetUrl));
-        if (!tr.ok) throw new Error('cdp: target-create fehlgeschlagen');
+        if (!tr.ok) throw new Error('cdp: target-create failed');
         target = await tr.json();
     }
-    if (!target.webSocketDebuggerUrl) throw new Error('cdp: target ohne webSocketDebuggerUrl');
+    if (!target.webSocketDebuggerUrl) throw new Error('cdp: target without webSocketDebuggerUrl');
 
     conn = openCdp(target.webSocketDebuggerUrl);
     await conn.ready;
@@ -391,7 +391,7 @@ try {
         }
         await sleep(100);
     }
-    if (!result) throw new Error('browser: kein Ergebnis (Timeout)');
+    if (!result) throw new Error('browser: no result (timeout)');
 
     if (result.status !== 'ok') throw new Error('browser: ' + String(result.error || result.status));
 
@@ -418,7 +418,7 @@ try {
         }
         await sleep(100);
     }
-    if (!ui) throw new Error('builder-ui: kein Ergebnis (Timeout)');
+    if (!ui) throw new Error('builder-ui: no result (timeout)');
     if (ui.status !== 'done') throw new Error('builder-ui: ' + String(ui.error || ui.status));
     const uiOk =
         ui.run === 36 &&
@@ -429,7 +429,7 @@ try {
         ui.editorBytes === uiSource.length &&
         typeof ui.logs === 'string' &&
         ui.logs.indexOf('fertig:') >= 0;
-    if (!uiOk) throw new Error('builder-ui: unerwartetes ergebnis ' + JSON.stringify(ui));
+    if (!uiOk) throw new Error('builder-ui: unexpected result ' + JSON.stringify(ui));
 
     const projectFiles = {
         'src/lib.rs': 'pub fn helper(x: i32) -> i32 { x * 3 }\n',
@@ -458,7 +458,7 @@ try {
         returnByValue: true,
     });
     const projUi = await waitUiStatus(30000);
-    if (!projUi) throw new Error('project-ui: kein Ergebnis (Timeout)');
+    if (!projUi) throw new Error('project-ui: no result (timeout)');
     if (projUi.status !== 'done') throw new Error('project-ui: ' + String(projUi.error || projUi.status));
     const projFilesOk =
         projUi.run === 16 &&
@@ -495,7 +495,7 @@ try {
         returnByValue: true,
     });
     const projUi2 = await waitUiStatus(30000);
-    if (!projUi2) throw new Error('project-ui-reload: kein Ergebnis (Timeout)');
+    if (!projUi2) throw new Error('project-ui-reload: no result (timeout)');
     if (projUi2.status !== 'done') throw new Error('project-ui-reload: ' + String(projUi2.error || projUi2.status));
     const projReloadRunOk = projUi2.run === 16;
     const projectOk = projFilesOk && reloadOk && projReloadRunOk;
@@ -828,7 +828,7 @@ try {
             error: result.big ? result.big.error || null : null,
         },
         stress: {
-            path: 'generiert (' + stressN + ' Funktionen)',
+            path: 'generated (' + stressN + ' functions)',
             required: stressMode,
             ok: stressOk,
             budgetMs: stressBudgetMs,
@@ -881,13 +881,13 @@ try {
             ' ms, guest-peak ' + Math.round(guestPeak / 1048576) + ' MiB, mobile ' +
             (mobileOk ? 'ok' : 'FAIL') + ' (' + Math.round(guestPeak / 1048576) + ' / ' +
             Math.round(mobileBudgetBytes / 1048576) + ' MiB), big ' +
-            (bigOk ? 'ok' : 'FAIL') + ', worker-abbruch ' +
-            (abortOk ? 'ok' : 'FEHLER') + ', vfs ' + (vfsOk ? 'ok' : 'FEHLER') +
+            (bigOk ? 'ok' : 'FAIL') + ', worker abort ' +
+            (abortOk ? 'ok' : 'FAIL') + ', vfs ' + (vfsOk ? 'ok' : 'FAIL') +
             ' (' + (result.vfs ? result.vfs.backend : '?') + '), upload ' +
-            (uploadOk ? (result.upload.chunks + ' chunks') : 'FEHLER') + ', preview ' +
-            (previewOk ? 'ok' : 'FEHLER') + ', builder ' + (builderOk ? 'ok' : 'FEHLER') +
-            ', sandbox ' + (sandboxOk ? 'ok' : 'FEHLER') +
-            ', project ' + (projectUiOk ? 'ok' : 'FEHLER') +
+            (uploadOk ? (result.upload.chunks + ' chunks') : 'FAIL') + ', preview ' +
+            (previewOk ? 'ok' : 'FAIL') + ', builder ' + (builderOk ? 'ok' : 'FAIL') +
+            ', sandbox ' + (sandboxOk ? 'ok' : 'FAIL') +
+            ', project ' + (projectUiOk ? 'ok' : 'FAIL') +
             ', builder-web ' + (builderWebOk ? 'ok' : 'FAIL') +
             ', defaults ' + (builderDefaultsOk ? 'ok' : 'FAIL') +
             ', subpath ' + (builderSubpathOk ? 'ok' : 'FAIL') +

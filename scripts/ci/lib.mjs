@@ -44,7 +44,7 @@ export function sourceDateEpoch() {
     if (raw !== undefined && raw !== '') {
         const n = Number(raw);
         if (!Number.isFinite(n) || n < 0) {
-            throw new Error('SOURCE_DATE_EPOCH ungueltig: ' + raw);
+            throw new Error('SOURCE_DATE_EPOCH invalid: ' + raw);
         }
         return Math.floor(n);
     }

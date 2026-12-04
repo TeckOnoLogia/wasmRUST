@@ -1,82 +1,82 @@
-# scripts/ — Inventur
+# scripts/ — inventory
 
-Kurze Übersicht aller Skripte. **Einbindung** sagt, ob das Skript in
-`check_all.sh`/`gate.sh` läuft oder nur manuell/Dokumentation ist. Diese Datei
-ist bei neuen Skripten mitzupflegen.
+Short overview of all scripts. **Integration** says whether the script runs in
+`check_all.sh`/`gate.sh` or is only manual/documentation. This file
+must be kept up to date when scripts are added.
 
-| Skript | Zweck | Einbindung |
+| Script | Purpose | Integration |
 |---|---|---|
-| `arena_stage_probe.mjs` | Stufen-Messung `stage_parse`/`stage_check`/`stage_emit` (Guest-MiB) | `check_all.sh` |
-| `browser_smoke.mjs` | Browser-Gate: Headless-Chrome, Budgets, Builder, Default-/Subpath-Layout, optional `--offline`/`--stress` | `check_all.sh` |
-| `browser_smoke_cross.mjs` | Optionaler Firefox/WebKit-Smoke über Playwright | `p0_check.sh` |
-| `budget_check.mjs` | J5-Budgets: Korpuszeit, Modulgröße, Determinismus → `compat/j5-budgets.json` | `check_all.sh` |
-| `build_server.mjs` | HTTP-Build-Server (`/health`, `POST /build`, `/build-source`, `/build-native`, Cache/Quota) | Tests + manuell |
-| `build_server_disk_cache_test.mjs` | Test des persistenten Disk-Caches | `check_all.sh` |
-| `build_server_quota_test.mjs` | Test der Token-/IP-Tagesquota (429) | `check_all.sh` |
-| `build_server_test.mjs` | Basistest Build-Server (Miss/Hit, Health, Capabilities) | `check_all.sh` |
-| `build_worker.mjs` | Worker-Thread für `build_server.mjs` | intern (Worker-Konstruktor) |
-| `builder_zip.mjs` | H5-Builder-Projekt als Store-ZIP exportieren/importieren + Roundtrip-Selbsttest | `check_all.sh` |
-| `cargo_probe.mjs` | Cargo-Probe (Lockfile/Features/Toolchain) für `/probe` | intern + manuell |
+| `arena_stage_probe.mjs` | Stage measurement `stage_parse`/`stage_check`/`stage_emit` (guest MiB) | `check_all.sh` |
+| `browser_smoke.mjs` | Browser gate: headless Chrome, budgets, builder, default/subpath layout, optional `--offline`/`--stress` | `check_all.sh` |
+| `browser_smoke_cross.mjs` | Optional Firefox/WebKit smoke via Playwright | `p0_check.sh` |
+| `budget_check.mjs` | J5 budgets: corpus time, module size, determinism → `compat/j5-budgets.json` | `check_all.sh` |
+| `build_server.mjs` | HTTP build server (`/health`, `POST /build`, `/build-source`, `/build-native`, cache/quota) | tests + manual |
+| `build_server_disk_cache_test.mjs` | Test of the persistent disk cache | `check_all.sh` |
+| `build_server_quota_test.mjs` | Test of the token/IP daily quota (429) | `check_all.sh` |
+| `build_server_test.mjs` | Basic build-server test (miss/hit, health, capabilities) | `check_all.sh` |
+| `build_worker.mjs` | Worker thread for `build_server.mjs` | internal (worker constructor) |
+| `builder_zip.mjs` | Export/import the H5 builder project as a store ZIP + roundtrip self-test | `check_all.sh` |
+| `cargo_probe.mjs` | Cargo probe (lockfile/features/toolchain) for `/probe` | internal + manual |
 | `cargo_probe_test.mjs` | Test `cargo_probe.mjs` | `check_all.sh` |
-| `check_all.sh` | Vollständige Testmatrix (Build, Crates, E2E, C-Backend, Selfhost, Server, Agent) | `gate.sh --full` |
-| `compare_rust100.sh` | rust100-Beispiele gegen rustc 1.100 vergleichen | manuell / `corpus.sh` |
-| `compat_baseline.mjs` | Phase-0-Baseline prüfen und `compat/report.json` schreiben | manuell |
+| `check_all.sh` | Full test matrix (build, crates, E2E, C backend, selfhost, server, agent) | `gate.sh --full` |
+| `compare_rust100.sh` | Compare rust100 examples against rustc 1.100 | manual / `corpus.sh` |
+| `compat_baseline.mjs` | Check the phase-0 baseline and write `compat/report.json` | manual |
 | `compat_baseline_test.mjs` | Test `compat_baseline.mjs` | `check_all.sh` |
-| `corpus.sh` | Korpus-/Orakel-Läufe bündeln | manuell |
-| `deps_matrix.mjs` | F2/F7: `dep:`-Features, target-spezifische Dependencies, Vendor-Fallback | `check_all.sh` |
-| `dist.sh` | `dist/` erzeugen (Wasm + JS-Treiber + Hashes/BUILD-INFO) | Release/manuell |
-| `fuzz_smoke.mjs` | I3: deterministische Fuzz-Mutationen über den CLI-Compiler | `check_all.sh` |
-| `gate.sh` | Gate-Stufen `--quick`/`--full` | Einstiegspunkt |
-| `j1_checklist.mjs` | J1: C1–C12-Checkliste auf Testsuiten abbilden → `compat/j1-checklist.json` | `check_all.sh` |
-| `j2_std_report.mjs` | J2: Std-API-Report (belegt/fehlend) → `compat/j2-std-report.json` | `check_all.sh` |
-| `memory_report.sh` | Speicher-/Modulgrößen-Report | manuell |
-| `native_c_agent.mjs` | E1/E5/B4: `emit-c` + clang → Shared Library, statische Lib, Binary, Cross-Objekt/-Archiv, macOS-`.app`; Selbsttest ohne Argumente; Timeout/ZIP-Limit | `check_all.sh` + manuell |
-| `native_repro.mjs` | N6: zwei Läufe (Host + Cross) → SHA-256-Vergleich, `compat/n6-native-repro.json` | `check_all.sh` + manuell |
-| `native_sign.mjs` | E6: Codesign-/Notary-Scaffold (dry-run, `compat/e6-signing.json`) | manuell |
-| `p0_check.sh` | Browser-P0: Speicher-Test + Standard/Offline/Stress + Cross + `summary` | wöchentlich |
-| `builder_storage_test.mjs` | H5/H6: Versionen/Telemetrie ohne Browser (Grenzen, Pfad-/PII-Filter, keine Netz-APIs) → `compat/builder-storage.json` | `p0_check.sh` |
-| `ci/workflow_check.mjs` | REL-1: Workflow-YAML, Pins, Matrix, keine Secrets → `compat/ci-workflows.json` | CI + manuell |
-| `ci/repro.mjs` | REL-2: zwei Release-Bäume, SHA256-Vergleich → `compat/rel-repro.json` | CI + manuell |
-| `ci/sbom.mjs` | REL-3: CycloneDX-SBOM, Provenienz, Lizenzen → `release/` | CI + manuell |
-| `ci/sign.mjs` | REL-4: Codesign/Notary/Windows-Signatur als Dry-Run → `compat/rel-signing.json` | CI + manuell |
-| `ci/compiler_wasm.mjs` | REL-5: `compiler.wasm` aus `selfhost_project_zip` | CI + manuell |
-| `ci/native_assets.mjs` | REL-5: native Demo-Assets (Host + Cross) → `release/native/` | intern |
-| `ci/release.mjs` | REL-5: Release-Orchestrierung | CI + manuell |
-| `ci/verify.mjs` | REL-6: Release-/Matrix-/Repro-Verifikation → `compat/rel-verify.json` | CI + manuell |
-| `ci/zip_asset.mjs` | REL-5: deterministische Release-ZIPs | Publish-Job |
-| `ci/selftest.mjs` | REL-1/2/3/4/6: Gesamtlauf → `compat/rel-selftest.json` | CI + manuell |
-| `ci/ci_local.mjs` | REL-9: Host-/Linux-CI real ausführen, Workflow-Parität → `compat/rel-ci.json` | CI + manuell |
-| `ci/Dockerfile.ci` | REL-9: Linux-CI-Image (rust 1.100.0, Node 22, clang, python3, ruby, musl multiarch) | lokal/CI |
-| `ci/setup_linux.sh` | REL-9: Linux-Runner musl-Header + clang-Wrapper | CI (Linux) |
-| `ci/repro_platform.mjs` | REL-10: plattformübergreifender Portable-Hash → `compat/rel-repro-platform.json` | CI + manuell |
-| `ci/sign_preflight.mjs` | REL-11: Owner-Env-Namen/Format ohne Secrets → `compat/rel-signing-env.json` | CI + manuell |
-| `ci/release_assets.mjs` | REL-12: Toolchain-Addon + Cross-Assets → `release/ASSETS.json` | `release.mjs` |
-| `ci/release_reports.mjs` | REL-14: `j6-release.json` + i4-Konsistenz → `compat/rel-consistency.json` | `release.mjs` |
-| `platform_matrix.mjs` | J4/E3/E5: ELF/COFF/Mach-O-Objekte, statische Archive, Shared+Link (7/9, MSVC-Skip) und Manifeste für 9 Targets inkl. Toolchain-Provider/Version | `check_all.sh` |
-| `public_sync.sh` | Öffentliches Staging (C + docs + dist, Sanitizer/PII/Frische-Guard) | Owner/Freitag |
-| `release.sh` | J6: Release-Artefakte, SBOM, Hashes, Attestation, Manifest | Release |
-| `release_verify.mjs` | Release-Manifest/Artefakte verifizieren (inkl. `n6-native-repro.json`, falls vorhanden) → `compat/i4-release.json` | `check_all.sh` |
-| `rust_build_agent.mjs` | Kanonischer Rust-Agent (cargo → wasm32, cdylib-Patch, HTTP/CLI) | `check_all.sh` (Test) |
+| `corpus.sh` | Bundle corpus/oracle runs | manual |
+| `deps_matrix.mjs` | F2/F7: `dep:` features, target-specific dependencies, vendor fallback | `check_all.sh` |
+| `dist.sh` | Create `dist/` (Wasm + JS driver + hashes/BUILD-INFO) | release/manual |
+| `fuzz_smoke.mjs` | I3: deterministic fuzz mutations through the CLI compiler | `check_all.sh` |
+| `gate.sh` | Gate levels `--quick`/`--full` | entry point |
+| `j1_checklist.mjs` | J1: map the C1–C12 checklist onto test suites → `compat/j1-checklist.json` | `check_all.sh` |
+| `j2_std_report.mjs` | J2: std API report (covered/missing) → `compat/j2-std-report.json` | `check_all.sh` |
+| `memory_report.sh` | Memory/module size report | manual |
+| `native_c_agent.mjs` | E1/E5/B4: `emit-c` + clang → shared library, static lib, binary, cross object/archive, macOS `.app`; self-test without arguments; timeout/ZIP limit | `check_all.sh` + manual |
+| `native_repro.mjs` | N6: two runs (host + cross) → SHA-256 comparison, `compat/n6-native-repro.json` | `check_all.sh` + manual |
+| `native_sign.mjs` | E6: codesign/notary scaffold (dry run, `compat/e6-signing.json`) | manual |
+| `p0_check.sh` | Browser P0: storage test + standard/offline/stress + cross + `summary` | weekly |
+| `builder_storage_test.mjs` | H5/H6: versions/telemetry without a browser (limits, path/PII filter, no network APIs) → `compat/builder-storage.json` | `p0_check.sh` |
+| `ci/workflow_check.mjs` | REL-1: workflow YAML, pins, matrix, no secrets → `compat/ci-workflows.json` | CI + manual |
+| `ci/repro.mjs` | REL-2: two release trees, SHA256 comparison → `compat/rel-repro.json` | CI + manual |
+| `ci/sbom.mjs` | REL-3: CycloneDX SBOM, provenance, licenses → `release/` (internal) | CI + manual |
+| `ci/sign.mjs` | REL-4: codesign/notary/Windows signing as a dry run → `compat/rel-signing.json` | CI + manual |
+| `ci/compiler_wasm.mjs` | REL-5: `compiler.wasm` from `selfhost_project_zip` | CI + manual |
+| `ci/native_assets.mjs` | REL-5: native demo assets (host + cross) → `release/native/` (internal) | internal |
+| `ci/release.mjs` | REL-5: release orchestration | CI + manual |
+| `ci/verify.mjs` | REL-6: release/matrix/repro verification → `compat/rel-verify.json` | CI + manual |
+| `ci/zip_asset.mjs` | REL-5: deterministic release ZIPs | publish job |
+| `ci/selftest.mjs` | REL-1/2/3/4/6: overall run → `compat/rel-selftest.json` | CI + manual |
+| `ci/ci_local.mjs` | REL-9: actually run host/Linux CI, workflow parity → `compat/rel-ci.json` | CI + manual |
+| `ci/Dockerfile.ci` | REL-9: Linux CI image (rust 1.100.0, Node 22, clang, python3, ruby, musl multiarch) | local/CI |
+| `ci/setup_linux.sh` | REL-9: Linux runner musl headers + clang wrapper | CI (Linux) |
+| `ci/repro_platform.mjs` | REL-10: cross-platform portable hash → `compat/rel-repro-platform.json` | CI + manual |
+| `ci/sign_preflight.mjs` | REL-11: owner env names/format without secrets → `compat/rel-signing-env.json` | CI + manual |
+| `ci/release_assets.mjs` | REL-12: toolchain addon + cross assets → `release/ASSETS.json` (internal) | `release.mjs` |
+| `ci/release_reports.mjs` | REL-14: `j6-release.json` + i4 consistency → `compat/rel-consistency.json` | `release.mjs` |
+| `platform_matrix.mjs` | J4/E3/E5: ELF/COFF/Mach-O objects, static archives, shared+link (7/9, MSVC skip), and manifests for 9 targets incl. toolchain provider/version | `check_all.sh` |
+| `public_sync.sh` | Public staging (C + docs + dist, sanitizer/PII/freshness guard) | owner/Friday |
+| `release.sh` | J6: release artifacts, SBOM, hashes, attestation, manifest | release |
+| `release_verify.mjs` | Verify the release manifest/artifacts (incl. `n6-native-repro.json` if present) → `compat/i4-release.json` | `check_all.sh` |
+| `rust_build_agent.mjs` | Canonical Rust agent (cargo → wasm32, cdylib patch, HTTP/CLI) | `check_all.sh` (test) |
 | `rust_build_agent_test.mjs` | Test `rust_build_agent.mjs` | `check_all.sh` |
-| `rust_runner.mjs` | Browser-taugliche Runner-API (`createRunner`/`compile`/`run`) | Tests/Worker |
-| `rust_runner.worker.mjs` | Web-Worker-Protokoll (`init`/`compile`/`run`/`eval`) | dynamisch aus `examples/web_runner/` |
-| `rust_runner_cli.mjs` | Runner-CLI (Datei → ausführen) | manuell |
-| `rust_runner_node.mjs` | Node-Backend des Runners | intern |
-| `rust_runner_test.mjs` | Runner-Tests | manuell/`check_all.sh` |
-| `selfhost_bootstrap.mjs` | Bootstrap-Lauf: `compiler.wasm` + Quelltext → Ausgabewasm | manuell |
-| `selfhost_build.mjs` | Projekt (Verzeichnis/ZIP) → ZIP via `compiler.wasm` (inkl. Manifest/Glue) | Selfhost-Tests |
-| `selfhost_compile.mjs` | Einzeldatei → `compiler.wasm` → Ausgabewasm | Selfhost-Tests |
-| `selfhost_compile_worker.mjs` | Worker-Wrapper um `selfhost_compile.mjs` (Stack-Limit, Speicherreport) | intern |
-| `selfhost_fixpoint.mjs` | Fixpoint `c2 == c3` (Worker, Messung) | `selfhost_fixpoint`-Test |
-| `selfhost_lint.sh` | Lint der Selfhost-Stilregeln (`docs/development.md`) | manuell |
-| `selfhost_pathdeps_test.mjs` | Pfad-Deps/Workspace-Parität Rust-Backend ↔ JS-Treiber | `check_all.sh` |
-| `selfhost_worker.mjs` | Worker für `selfhost_build.mjs` | intern |
-| `selfhost_zip.mjs` | Store-ZIP-Writer/Reader (inkl. ZIP64-Extra) | intern |
-| `snapshot.sh` | Snapshot der heißen Compiler-Dateien vor einem Batch | manuell |
-| `std_api_matrix.mjs` | Phase-0-Std-API-Matrix → `compat/std-api-matrix.json` | manuell |
+| `rust_runner.mjs` | Browser-compatible runner API (`createRunner`/`compile`/`run`) | tests/worker |
+| `rust_runner.worker.mjs` | Web worker protocol (`init`/`compile`/`run`/`eval`) | dynamically from `examples/web_runner/` |
+| `rust_runner_cli.mjs` | Runner CLI (file → run) | manual |
+| `rust_runner_node.mjs` | Node backend of the runner | internal |
+| `rust_runner_test.mjs` | Runner tests | manual/`check_all.sh` |
+| `selfhost_bootstrap.mjs` | Bootstrap run: `compiler.wasm` + source → output Wasm | manual |
+| `selfhost_build.mjs` | Project (directory/ZIP) → ZIP via `compiler.wasm` (incl. manifest/glue) | selfhost tests |
+| `selfhost_compile.mjs` | Single file → `compiler.wasm` → output Wasm | selfhost tests |
+| `selfhost_compile_worker.mjs` | Worker wrapper around `selfhost_compile.mjs` (stack limit, memory report) | internal |
+| `selfhost_fixpoint.mjs` | Fixpoint `c2 == c3` (worker, measurement) | `selfhost_fixpoint` test |
+| `selfhost_lint.sh` | Lint of the selfhost style rules (`docs/development.md`) | manual |
+| `selfhost_pathdeps_test.mjs` | Path deps/workspace parity Rust backend ↔ JS driver | `check_all.sh` |
+| `selfhost_worker.mjs` | Worker for `selfhost_build.mjs` | internal |
+| `selfhost_zip.mjs` | Store ZIP writer/reader (incl. ZIP64 extra) | internal |
+| `snapshot.sh` | Snapshot of the hot compiler files before a batch | manual |
+| `std_api_matrix.mjs` | Phase-0 std API matrix → `compat/std-api-matrix.json` | manual |
 | `std_api_matrix_test.mjs` | Test `std_api_matrix.mjs` | `check_all.sh` |
-| `tauri_scaffold.mjs` | G1: Tauri-2-Projektgerüst erzeugen | `check_all.sh` |
-| `fetch_toolchain.mjs` | Gepinnte Toolchain herunterladen/aus Cache installieren (SHA256, Offline, `--from-file`) | manuell/CI |
-| `toolchains.mjs` | Toolchain-/Target-Inventur (Capabilities) | `check_all.sh` |
-| `wasm_frames.mjs` | Wasm-Locals/Frames je Funktion analysieren | manuell |
-| `wasm_vfs.mjs` | In-Memory-VFS für D4-`fs`-Tests | manuell |
+| `tauri_scaffold.mjs` | G1: generate a Tauri 2 project scaffold | `check_all.sh` |
+| `fetch_toolchain.mjs` | Download/install the pinned toolchain (cache, SHA256, offline, `--from-file`) | manual/CI |
+| `toolchains.mjs` | Toolchain/target inventory (capabilities) | `check_all.sh` |
+| `wasm_frames.mjs` | Analyze Wasm locals/frames per function | manual |
+| `wasm_vfs.mjs` | In-memory VFS for D4 `fs` tests | manual |

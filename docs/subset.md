@@ -1,148 +1,148 @@
-# Rust-Teilmenge
+# Rust subset
 
-wasmRUST unterstützt eine **definierte Teilmenge** von Rust, nicht die ganze
-Sprache und nicht das ganze Ökosystem. Dieses Dokument beschreibt den aktuellen
-Stand (Version siehe [`../VERSION`](../VERSION)). Es ist die ausführliche
-Referenz; die eingebaute Kurzfassung `subset_doc()` im Compiler ist historisch
-und nicht maßgeblich.
+wasmRUST supports a **defined subset** of Rust, not the whole
+language and not the whole ecosystem. This document describes the current
+state (version see [`../VERSION`](../VERSION)). It is the detailed
+reference; the built-in short version `subset_doc()` in the compiler is historical
+and not authoritative.
 
-## Projekt-Tiers
+## Project tiers
 
-| Tier | Bedeutung | Status |
+| Tier | Meaning | Status |
 |---|---|---|
-| **T0** | keine externen Abhängigkeiten, keine Build-Skripte | voll unterstützt |
-| **T1** | nur Pfad-Abhängigkeiten/Workspace-Member | voll unterstützt |
-| **T2** | Standardbibliothek/System-APIs | Teilmenge (dieses Dokument) |
-| **T3** | Registry-/Vendor-Abhängigkeiten | `vendor/<name>` bzw. `.cargo/config.toml`; `[lib] path`, `package`-Aliase, Feature-Isolation |
-| **T4** | `build.rs`, Proc-Macros, native Deps (`links`, `staticlib`) | **wird abgelehnt** |
+| **T0** | no external dependencies, no build scripts | fully supported |
+| **T1** | path dependencies/workspace members only | fully supported |
+| **T2** | standard library/system APIs | subset (this document) |
+| **T3** | registry/vendor dependencies | `vendor/<name>` or `.cargo/config.toml`; `[lib] path`, `package` aliases, feature isolation |
+| **T4** | `build.rs`, proc macros, native deps (`links`, `staticlib`) | **rejected** |
 
-`probe` klassifiziert ein Projekt; `build`/`check` lehnen T4 und Registry-Deps
-ohne Vendor-Quellen ab. `--allow-unsupported` erzwingt den Versuch.
+`probe` classifies a project; `build`/`check` reject T4 and registry deps
+without vendor sources. `--allow-unsupported` forces the attempt.
 
-T3 ist mit **105 Fällen (102 grün, 3 offen)** getestet. Offen sind
-`workspace-default-members` (wird ignoriert), `members = ["crates/*"]`
-(Glob) und `package.build = false` (bleibt T4).
+T3 is tested with **105 cases (102 green, 3 open)**. Open are
+`workspace-default-members` (ignored), `members = ["crates/*"]`
+(glob), and `package.build = false` (remains T4).
 
 ## Items
 
-- **Funktionen:** `fn`, `pub`, `extern "C"`, `#[no_mangle]`, Generics,
-  `where`-Klauseln, Lifetimes werden übersprungen, `&self`/`&mut self`,
-  `&mut`-Parameter mit Copy-back, mehrere Rückgabewerte über Tupel/Structs.
-- **Structs:** benannte Felder, skalare Felder, `String`, `Vec<T>`, `Option<T>`,
-  benannte Struct-/Enum-Felder, `Box`-Felder, `#[derive(...)]` (u. a. Debug,
-  Clone, PartialEq), Struct-Literale, Update-Syntax `..basis`, Feld-Ketten.
-- **Enums:** Unit-, Tupel- und Struct-Varianten; Payloads aus Skalaren, Strings,
-  Vecs, Options, Box, benannten Structs/Enums, Tupeln; `#[default]`;
-  synthetische `__opt_*` für Option.
-- **Impls:** inhärente Methoden, Trait-Impls, generische Impls, assoziierte
-  Funktionen/Konstanten, `Self`, Methoden auf Primitiven (Teilmenge).
-- **Traits:** Deklarationen, Supertraits, Default-Methoden, Bounds
-  (`PartialEq`, `PartialOrd`, `Eq`, `Ord`, `Copy`, `Clone`, `Default`, u. a.),
-  Operator-Traits (`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`), `Display`, `Debug`,
-  `Iterator`-Implementierungen, `From`/`Into`/`TryFrom`/`TryInto`, `Error`.
-- **Module:** `mod x;`, Inline-Module, `#[path]`, `use`-Gruppen, Glob-Importe,
-  `as`-Aliase, `pub`/`pub(crate)`/`pub(in ...)`, verschachtelte Pfade,
+- **Functions:** `fn`, `pub`, `extern "C"`, `#[no_mangle]`, generics,
+  `where` clauses, lifetimes are skipped, `&self`/`&mut self`,
+  `&mut` parameters with copy-back, multiple return values via tuples/structs.
+- **Structs:** named fields, scalar fields, `String`, `Vec<T>`, `Option<T>`,
+  named struct/enum fields, `Box` fields, `#[derive(...)]` (including Debug,
+  Clone, PartialEq), struct literals, update syntax `..base`, field chains.
+- **Enums:** unit, tuple, and struct variants; payloads from scalars, strings,
+  Vecs, Options, Box, named structs/enums, tuples; `#[default]`;
+  synthetic `__opt_*` for Option.
+- **Impls:** inherent methods, trait impls, generic impls, associated
+  functions/constants, `Self`, methods on primitives (subset).
+- **Traits:** declarations, supertraits, default methods, bounds
+  (`PartialEq`, `PartialOrd`, `Eq`, `Ord`, `Copy`, `Clone`, `Default`, among others),
+  operator traits (`Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`), `Display`, `Debug`,
+  `Iterator` implementations, `From`/`Into`/`TryFrom`/`TryInto`, `Error`.
+- **Modules:** `mod x;`, inline modules, `#[path]`, `use` groups, glob imports,
+  `as` aliases, `pub`/`pub(crate)`/`pub(in ...)`, nested paths,
   `crate::`/`self::`/`super::`.
-- **Konstanten/Statics:** `const`, `const fn`-Teilmenge, Const-Eval (Arithmetik,
-  Kontrollfluss, Enum-Werte, Schleifen, Zuweisungen), `static`, `static mut`
-  als typisierte Wasm-Globals.
-- **Makros:** `macro_rules!`-Teilmenge (0–2 Parameter, Literal-Muster,
-  Fragment-Spezifizierer, Repetitionen, Literal-Präfixe vor Repetitionen mit
-  `,`/`;`-Separatoren, Hygiene-lite); Standardmakros
+- **Constants/statics:** `const`, `const fn` subset, const eval (arithmetic,
+  control flow, enum values, loops, assignments), `static`, `static mut`
+  as typed Wasm globals.
+- **Macros:** `macro_rules!` subset (0–2 parameters, literal patterns,
+  fragment specifiers, repetitions, literal prefixes before repetitions with
+  `,`/`;` separators, hygiene-lite); standard macros
   `format!`, `vec!`, `matches!`, `assert!`, `assert_eq!`, `assert_ne!`,
   `panic!`, `todo!`, `unimplemented!`, `include_str!`, `include_bytes!`,
   `include!`, `concat!`, `stringify!`, `write!`, `writeln!`, `cfg!`.
-- **Attribute:** `#[no_mangle]`, `#[derive(...)]`, `#[cfg(...)]`/`cfg_attr`,
-  `#[path]`, `#[default]`, Lint-/Item-Attribute (`allow`, `warn`, `deny`,
+- **Attributes:** `#[no_mangle]`, `#[derive(...)]`, `#[cfg(...)]`/`cfg_attr`,
+  `#[path]`, `#[default]`, lint/item attributes (`allow`, `warn`, `deny`,
   `forbid`, `expect`, `doc`, `must_use`, `inline`, `cold`, `track_caller`,
-  `non_exhaustive`, `deprecated`, `repr`, `rustfmt::skip`) werden toleriert.
+  `non_exhaustive`, `deprecated`, `repr`, `rustfmt::skip`) are tolerated.
   `export_name`, `link_section`, `global_allocator`, `panic_handler`, `start`,
-  `target_feature`, `test` bleiben Fehler.
+  `target_feature`, `test` remain errors.
 
-## Statements und Kontrollfluss
+## Statements and control flow
 
-- `let`/`let mut` mit/ohne Annotation, Shadowing, Block-Scopes.
-- Zuweisung, Compound-Zuweisung (`+=`, `-=`, `*=`, `/=`, `%=`, Bit-/Shift-
-  Varianten), Feld-/Index-Zuweisung.
+- `let`/`let mut` with/without annotation, shadowing, block scopes.
+- Assignment, compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`, bit/shift
+  variants), field/index assignment.
 - `if`/`else`/`else if`, `if let`, `else if let`, `while`, `while let`, `loop`,
-  `for` über Ranges und Iteratoren, `break`/`continue` (auch mit Wert bei
+  `for` over ranges and iterators, `break`/`continue` (also with a value in
   `loop`), `return`, `let-else`.
 - `match`:
-  - Enum-Varianten (unit/Tupel/Struct), verschachtelte Muster, Or-Patterns,
-    Guards, `@`-Bindungen, Catch-all, `..`-Rest, Slice-Muster,
-    Referenzmuster, Literale (int/String/Bool), Tupel;
-  - verschachtelte Enum-Payload-Gleichheit (`E::V(Inner::U)`,
-    `E::V(Inner::M(5))`), auch in `matches!` und `Vec<Struct>`-Vergleichen;
-    tiefere Kombinationen sind noch offen;
-  - Exhaustiveness-Prüfung; nicht abgedeckte Varianten sind ein Compile-Fehler;
-  - `match` als Statement und als Ausdruck.
-- Blöcke als Ausdruck, Tail-Ausdrücke, frühe Returns, divergierende Zweige.
+  - enum variants (unit/tuple/struct), nested patterns, or-patterns,
+    guards, `@` bindings, catch-all, `..` rest, slice patterns,
+    reference patterns, literals (int/String/bool), tuples;
+  - nested enum payload equality (`E::V(Inner::U)`,
+    `E::V(Inner::M(5))`), also in `matches!` and `Vec<Struct>` comparisons;
+    deeper combinations are still open;
+  - exhaustiveness checking; uncovered variants are a compile error;
+  - `match` as a statement and as an expression.
+- Blocks as expressions, tail expressions, early returns, diverging branches.
 
-## Ausdrücke
+## Expressions
 
-- Arithmetik, Vergleich, Bit-Operationen, `&&`/`||` (Short-Circuit), unäres
-  `-`/`!`, `as`-Casts (inkl. saturierender Float→Int-Casts).
-- Funktions-/Methodenaufrufe, Feld-/Index-Zugriff, Ketten, Tupel, Arrays,
-  Struct-/Enum-Literale, `vec![...]`/`vec![x; n]`, Ranges `a..b`/`a..=b`.
-- Closures (Ausdrucks- und Block-Body, Tupel-Parameter, `return` in
-  Selektoren/Folds), Iterator-Adapter (siehe unten).
-- `?` auf `Option`/`Result`, `unwrap`/`expect`/`unwrap_or`/`unwrap_or_else`/
-  `map`/`map_err`/`and_then`-Teilmengen, `matches!`.
-- Result-Lokale mit skalaren, String- und benannten Payloads; `match res`
-  (Statement und Ausdruck), `if let Ok/Err`; `?` mit `From`-Konvertierung,
-  wenn die Payload-Slots zusammenpassen.
-- `format!` mit `{}`, `{:?}`, `{:#?}`, Breite, Füllzeichen, Ausrichtung,
-  `{:x}`/`{:X}`/`{:b}`, Float-Präzision, benannte Argumente; `Display`/`Debug`
-  für eigene Typen (derive oder explizit).
-- `panic!`/`assert!`/`unreachable!` erzeugen einen Trap (ohne Panic-Meldung).
+- Arithmetic, comparison, bit operations, `&&`/`||` (short-circuit), unary
+  `-`/`!`, `as` casts (including saturating float→int casts).
+- Function/method calls, field/index access, chains, tuples, arrays,
+  struct/enum literals, `vec![...]`/`vec![x; n]`, ranges `a..b`/`a..=b`.
+- Closures (expression and block body, tuple parameters, `return` in
+  selectors/folds), iterator adapters (see below).
+- `?` on `Option`/`Result`, `unwrap`/`expect`/`unwrap_or`/`unwrap_or_else`/
+  `map`/`map_err`/`and_then` subsets, `matches!`.
+- Result locals with scalar, String, and named payloads; `match res`
+  (statement and expression), `if let Ok/Err`; `?` with `From` conversion
+  when the payload slots match.
+- `format!` with `{}`, `{:?}`, `{:#?}`, width, fill character, alignment,
+  `{:x}`/`{:X}`/`{:b}`, float precision, named arguments; `Display`/`Debug`
+  for own types (derive or explicit).
+- `panic!`/`assert!`/`unreachable!` produce a trap (without a panic message).
 
-## Async und Futures (Teilmenge)
+## Async and futures (subset)
 
-- `async fn`, `async`/`async move`-Blöcke, `.await`, `block_on` für
-  ready-Futures, `join!`-Executor.
-- Yields in Schleifen/`if`/`match`/`while let` werden als Zustandsmaschine
-  loweriert; verschachtelte Schleifen und Yields in `if let` sind abgedeckt.
-- Kein echter IO-/Timer-/Thread-Executor, keine Netz-/Datei-Futures; die
-  Future-Trait-Objekte sind auf die ready-Teilmenge beschränkt.
+- `async fn`, `async`/`async move` blocks, `.await`, `block_on` for
+  ready futures, `join!` executor.
+- Yields in loops/`if`/`match`/`while let` are lowered as a state machine;
+  nested loops and yields in `if let` are covered.
+- No real IO/timer/thread executor, no net/file futures; the
+  future trait objects are limited to the ready subset.
 
-## Trait-Objekte und `impl Trait`
+## Trait objects and `impl Trait`
 
-- `dyn Trait` wird statisch dispatchet (Teilmenge), inkl. `&mut dyn` mit
-  Copy-back; keine echten Vtable-/Dynamic-Dispatch-Semantik.
-- `impl Trait`-Rückgaben für skalare/String-Teilmenge; generische Funktionen
-  werden monomorphisiert.
-- Assoziierte Typen/Konstanten werden toleriert/aufgelöst, soweit die
-  Teilmenge sie braucht; GATs sind nicht unterstützt.
+- `dyn Trait` is dispatched statically (subset), including `&mut dyn` with
+  copy-back; no real vtable/dynamic dispatch semantics.
+- `impl Trait` returns for the scalar/String subset; generic functions
+  are monomorphized.
+- Associated types/constants are tolerated/resolved as far as the
+  subset needs them; GATs are not supported.
 
-## Typen
+## Types
 
-| Typ | Unterstützung |
+| Type | Support |
 |---|---|
-| `i32`, `i64`, `f32`, `f64`, `bool` | voll |
-| `u8`/`u16`/`u32`/`u64`/`usize`/`isize` | über `i32`/`i64` (Cast/Normalisierung) |
-| `char` | als `i32`-Codepunkt (ASCII-Praxis) |
-| `String`, `&str` | 2 Slots `(ptr,len)`; viele Methoden |
-| `Vec<T>`, `VecDeque`, `LinkedList`, `BinaryHeap` | Vec-Repräsentation; Teilmenge |
-| `HashMap`, `BTreeMap`, `HashSet`, `BTreeSet` | Vec-basiert; Teilmenge |
-| `Option<T>`, `Result<T,E>` | synthetische Enums; Payloads skalar/String/Struct/Enum/Vec; Result-Lokale/`match res`; **Unit-Ok `Result<(), E>` vollständig** (`Ok(())`/`Err(())`, Match, `if let`, Return, `?`) |
-| Tupel, Arrays, `[T; N]`, Const-Generics | Teilmenge |
-| `Box<T>` | 1-Zeiger-Modell; `Box::new`, Deref-Lesen, Box-Felder in Structs/Vec-Elementen (Vergleich über Pointees) |
-| `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>` | Wert-Subset, **kein** Refcount/Sharing |
-| `Cow<str>`, `Cow<[T]>` | Wert-Subset |
-| `MaybeUninit<T>` | skalares Subset |
-| eigene Structs/Enums | voll im Rahmen der Feld-/Payload-Regeln |
+| `i32`, `i64`, `f32`, `f64`, `bool` | full |
+| `u8`/`u16`/`u32`/`u64`/`usize`/`isize` | via `i32`/`i64` (cast/normalization) |
+| `char` | as an `i32` code point (ASCII practice) |
+| `String`, `&str` | 2 slots `(ptr,len)`; many methods |
+| `Vec<T>`, `VecDeque`, `LinkedList`, `BinaryHeap` | Vec representation; subset |
+| `HashMap`, `BTreeMap`, `HashSet`, `BTreeSet` | Vec-based; subset |
+| `Option<T>`, `Result<T,E>` | synthetic enums; payloads scalar/String/struct/enum/Vec; Result locals/`match res`; **Unit-Ok `Result<(), E>` complete** (`Ok(())`/`Err(())`, match, `if let`, return, `?`) |
+| Tuples, arrays, `[T; N]`, const generics | subset |
+| `Box<T>` | 1-pointer model; `Box::new`, deref reads, Box fields in structs/Vec elements (comparison via pointees) |
+| `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>` | value subset, **no** refcount/sharing |
+| `Cow<str>`, `Cow<[T]>` | value subset |
+| `MaybeUninit<T>` | scalar subset |
+| own structs/enums | fully within the field/payload rules |
 
-## Standardbibliothek (Auszug)
+## Standard library (excerpt)
 
 - **String:** `new`, `from`, `len`, `is_empty`, `push`, `push_str`, `pop`,
   `clear`, `clone`, `as_str`, `to_string`, `find`, `rfind`, `contains`,
-  `starts_with`, `ends_with`, `trim`/`trim_start`/`trim_end` (ASCII-WS),
+  `starts_with`, `ends_with`, `trim`/`trim_start`/`trim_end` (ASCII WS),
   `split`/`splitn`/`rsplitn`/`split_once`/`rsplit_once`/`split_terminator`/
   `split_whitespace`, `lines`, `chars`, `bytes`, `replace`, `replacen`,
   `to_uppercase`/`to_lowercase` (ASCII), `repeat`, `insert`, `insert_str`,
   `remove`, `truncate`, `retain`, `replace_range`, `strip_prefix`/`strip_suffix`,
-  `get(a..b)`, `parse`-Teilmengen, `from_utf8`/`from_utf8_lossy`/`Utf8Error`;
-  **char-Muster** (ASCII) in `split`/`splitn`/`rsplit`/`find`/`rfind`/
+  `get(a..b)`, `parse` subsets, `from_utf8`/`from_utf8_lossy`/`Utf8Error`;
+  **char patterns** (ASCII) in `split`/`splitn`/`rsplit`/`find`/`rfind`/
   `contains`/`starts_with`/`ends_with`/`replace`/`strip_prefix`/`strip_suffix`.
 - **Vec:** `new`, `with_capacity`, `push`/`pop`, `insert`/`remove`/`swap_remove`,
   `len`/`is_empty`/`clear`/`truncate`/`resize`, `get`/`first`/`last`,
@@ -153,147 +153,147 @@ T3 ist mit **105 Fällen (102 grün, 3 offen)** getestet. Offen sind
   `take_while`/`skip_while`/`take(n).count`/`skip(n).count`/`rev().count`/
   `bytes().count`/`filter(..).min`/`max`/`min_by`/`max_by`/`zip`/`chain`/
   `position`/`rposition`/`find`; `Vec<Vec<T>>::push(vec![…])`;
-  `v[i].len()/is_empty()`, `v[i][j]` lesen/schreiben,
+  `v[i].len()/is_empty()`, `v[i][j]` read/write,
   `filter(..).position/find/last/any/all/sum`.
 - **Option/Result:** `is_some`/`is_none`, `unwrap`/`expect`, `unwrap_or`/
-  `Result`-Lokale/Methoden und `match` `Ok`/`Err`,
+  `Result` locals/methods and `match` `Ok`/`Err`,
   `unwrap_or_else`/`unwrap_or_default`, `map`/`map_err`, `and_then`, `filter`
-  (skalare Payloads), `ok_or`/`ok_or_else`, `?`, `is_ok`/`is_err`.
-- **Formatierung:** `format!`, `write!`/`writeln!`, `Display`/`Debug` (derive
-  und explizit), Breite/Ausrichtung/Füllzeichen, Hex/Bin/Oktal, Float-Präzision,
-  `{:e}`/`{:E}`-Teilmenge.
+  (scalar payloads), `ok_or`/`ok_or_else`, `?`, `is_ok`/`is_err`.
+- **Formatting:** `format!`, `write!`/`writeln!`, `Display`/`Debug` (derive
+  and explicit), width/alignment/fill character, hex/bin/octal, float precision,
+  `{:e}`/`{:E}` subset.
 - **fs/VFS:** `fs::write`, `read_to_string`, `exists`, `remove_file`,
   `remove_dir`, `remove_dir_all`, `create_dir_all`, `read_dir`, `rename`,
-  `copy`, `file_size`/`is_dir`/`is_file`; In-Memory-VFS und OPFS-Anbindung.
-- **mem/Drop:** `swap`, `replace`, `take`, `forget`, `drop`, `ManuallyDrop`-
-  Subset, `needs_drop`; `Drop`-Trait und automatische Scope-/Overwrite-Drops
-  für die Teilmenge (Struct-/Enum-Felder, Vec-Elemente, Bind-Drops).
-- **Rc/Cell:** `Rc::new`, `Rc::clone` (Wertkopie), `strong_count` = 1,
-  `Cell::get/set/replace`, `RefCell::borrow/borrow_mut` (Wert-Subset).
+  `copy`, `file_size`/`is_dir`/`is_file`; in-memory VFS and OPFS binding.
+- **mem/Drop:** `swap`, `replace`, `take`, `forget`, `drop`, `ManuallyDrop`
+  subset, `needs_drop`; `Drop` trait and automatic scope/overwrite drops
+  for the subset (struct/enum fields, Vec elements, bind drops).
+- **Rc/Cell:** `Rc::new`, `Rc::clone` (value copy), `strong_count` = 1,
+  `Cell::get/set/replace`, `RefCell::borrow/borrow_mut` (value subset).
 
-## Nicht unterstützt (bewusst)
+## Not supported (intentional)
 
-- **T4:** `build.rs`, Proc-Macros, native Link-Dependencies.
-- **Registry-Crates** ohne `vendor/<name>`-Quellen.
-- **Ganzes Rust/LLVM:** keine beliebigen Sprachfeatures, keine Makro-Expansion
-  außerhalb der Teilmenge, kein `unsafe`-Vollprogramm.
-- **Threads/Netz/Zeit/Prozess:** `std::thread`, `std::net`, `std::time`,
-  `std::process`, echte Dateisystem-Sandbox jenseits der VFS.
-- **Echte Trait-Objekt-Vtables**, GATs, vollständige Refcount-/Sharing-Semantik
-  (`Rc`/`Arc` sind Wert-Subset, kein Sharing/Refcount; der `Drop`-Trait selbst
-  wird für die Teilmenge unterstützt).
-- **Panic-Meldungen:** `panic!`/`assert!` trappen ohne Text.
-- **Unicode-Vollabdeckung:** Case/Trim/Format sind ASCII-praktisch; keine
-  vollständige Unicode-Locale-/Normalisierungs-Schicht.
-- **Performanz:** Maps/Sets sind Vec-basiert (O(n)); BTree-Sortierung ist
-  insertion-sortiert. Für kleine/mittlere Projekte gedacht.
+- **T4:** `build.rs`, proc macros, native link dependencies.
+- **Registry crates** without `vendor/<name>` sources.
+- **All of Rust/LLVM:** no arbitrary language features, no macro expansion
+  outside the subset, no full `unsafe` program.
+- **Threads/net/time/process:** `std::thread`, `std::net`, `std::time`,
+  `std::process`, a real filesystem sandbox beyond the VFS.
+- **Real trait-object vtables**, GATs, full refcount/sharing semantics
+  (`Rc`/`Arc` are a value subset, no sharing/refcount; the `Drop` trait itself
+  is supported for the subset).
+- **Panic messages:** `panic!`/`assert!` trap without text.
+- **Full Unicode coverage:** case/trim/format are ASCII-practical; no
+  full Unicode locale/normalization layer.
+- **Performance:** maps/sets are Vec-based (O(n)); BTree sorting is
+  insertion-sorted. Intended for small/medium projects.
 
-## Bekannte Einzelgrenzen (v2.613)
+## Known individual limits (v2.613)
 
-Diese Fälle sind bewusst noch offen und werden sauber abgelehnt; sie sind
-nicht als „geht schon“ zu lesen:
+These cases are deliberately still open and are rejected cleanly; they are
+not to be read as "already works":
 
-- **Unit-Ok:** `Result<(), E>` ist vollständig unterstützt (Oracle O68,
-  9/9 Formen grün); keine Grenze mehr in Annotation/Lokale/`match`/`if let`.
-- **Adapterketten:** verkettete Option-/Result-Adapter wie `ok_or`,
-  `ok_or_else`, `map_err`, `and_then`, `filter`, `take` (Oracle O21);
-  Einzelformen und getestete Ketten bleiben verfügbar.
-- **D6 Plattform:** `std::time::Duration` ist implementiert (from_*/as_*/
-  subsec_*/checked_*, Arithmetik; Oracle 8/8). **`std::env` ist wasm-statisch
-  implementiert** (`var`=Err, `var_os`=None, `args()`=0, `set_var`/`remove_var`
-  trappen). **`SystemTime`/`UNIX_EPOCH`/`duration_since` ist implementiert.**
-  **`std::path` ist implementiert:** `Path`/`PathBuf` als String-Alias,
+- **Unit-Ok:** `Result<(), E>` is fully supported (oracle O68,
+  9/9 forms green); no limit remains in annotation/local/`match`/`if let`.
+- **Adapter chains:** chained Option/Result adapters such as `ok_or`,
+  `ok_or_else`, `map_err`, `and_then`, `filter`, `take` (oracle O21);
+  individual forms and tested chains remain available.
+- **D6 platform:** `std::time::Duration` is implemented (from_*/as_*/
+  subsec_*/checked_*, arithmetic; oracle 8/8). **`std::env` is implemented
+  WASM-static** (`var`=Err, `var_os`=None, `args()`=0, `set_var`/`remove_var`
+  trap). **`SystemTime`/`UNIX_EPOCH`/`duration_since` is implemented.**
+  **`std::path` is implemented:** `Path`/`PathBuf` as a String alias,
   `Path::new`, `file_name`/`extension`/`file_stem`/`parent`, `components()`,
   `starts_with`, `to_string_lossy`; `is_absolute` = rustc-wasm (`false`).
-  Export-Signaturen mit `Option`/`Result`/`String`/`Vec` werden unter
-  `#![deny(improper_ctypes_definitions)]` abgelehnt (6/6 compile_fail).
-  D6: **28 grün / 0 rot / 6 abgelehnt** (Oracle, v2.613).
-  `SystemTime::now()` ist auf `wasm32-unknown-unknown` ohnehin
-  unimplementiert.
-- **D7 Async-Randfälle:** Async-Closures (`|x| async move { .. }`),
-  async-Funktionen mit Struct-Rückgabe und `await` in Nicht-`async`-fn sind
-  offen (Oracle O32/O33). `async fn`/Blöcke, `.await`, `block_on` und
-  `join!` für Ready-Futures funktionieren.
-- **Vec-Index-Bounds:** Der R8-Befund las vor dem Fix bei `v[i]` außerhalb
-  der Grenzen OOB und lieferte 0. Seit dem Kern-Fix prüft das Lesen für
-  Skalar, String-Paare und Bytes `0 <= i < len` und trappt bei OOB
-  (rustc-Parität; `vec_index_oob`, `vec_string_read_oob` und
-  `vec_byte_read_oob` grün). Seit dem String-Store-Fix prüft auch
-  `v[i] = s` auf `Vec<String>` die Grenzen (`vec_string_store_oob` grün).
-  **Bounds-Fälle 23/23 grün (11 Pfadklassen abgedeckt):** `StoreIndex`
-  skalar/Named/Byte, `LoadAt` Named, Doppelindex-Lesen (innen/außen),
-  Doppelindex-Store und `StrSlice` (Ober-/Untergrenze); dort ist kein
-  Bounds-Check vorhanden.
-- **`entry()`-Bindungsform (behoben):** `let mut c = m.entry(k).or_insert(0); *c += 1;`
-  in einer Schleife zählt nicht in die Map zurück (Map bleibt 0; rustc
-  zählt korrekt). Das ist ein offener P0-Kernbefund (Oracle
-  `entry_count_explicit`/`map_entry_count`, Differential
-  `btree_entry_default`). Das skaliert (100 Schlüssel: 0 statt 100) und
-  zeigt sich in der Mischform als exakt ein fehlender Zähler (1221 statt
-  1222). **Nicht betroffen:** die Statement-Form
-  `m.entry(k).or_insert(v);` und
-  `and_modify(|v| *v += 1).or_insert(1)` funktionieren.
-  `*m.entry(k).or_default() += 1` ist parse-rot.
-- **String-Felder:** `feld.push_str(..)`/`feld.as_str()` auf einem lokalen
-  String-Feld sind noch offen (Apps-Findings P0). `push_str` auf einer lokalen
-  `String`-Variable funktioniert; `as_str` auf einer lokalen String-Variablen
-  ist ebenfalls offen (P1).
-- **Tupel-String:** Tupel-Rückgaben mit `String`-Elementen
-  (`-> (String, String)`) sind noch offen; zwei getrennte Rückgaben oder ein
-  Struct sind die Umgehung.
-- **`Vec<char>`:** `collect::<Vec<char>>()` ist offen; `Vec<i32>` mit
-  Codepunkten oder `chars()`-Schleifen sind die Umgehung.
+  Export signatures with `Option`/`Result`/`String`/`Vec` are rejected under
+  `#![deny(improper_ctypes_definitions)]` (6/6 compile_fail).
+  D6: **28 green / 0 red / 6 rejected** (oracle, v2.613).
+  `SystemTime::now()` is unimplemented on
+  `wasm32-unknown-unknown` anyway.
+- **D7 async edge cases:** async closures (`|x| async move { .. }`),
+  async functions with struct returns, and `await` in non-`async` fns are
+  open (oracle O32/O33). `async fn`/blocks, `.await`, `block_on`, and
+  `join!` for ready futures work.
+- **Vec index bounds:** before the fix, the R8 finding read OOB at `v[i]`
+  outside the bounds and returned 0. Since the core fix, reads check
+  `0 <= i < len` for scalars, String pairs, and bytes and trap on OOB
+  (rustc parity; `vec_index_oob`, `vec_string_read_oob`, and
+  `vec_byte_read_oob` green). Since the String-store fix, `v[i] = s` on
+  `Vec<String>` also checks the bounds (`vec_string_store_oob` green).
+  **Bounds cases 23/23 green (11 path classes covered):** `StoreIndex`
+  scalar/named/byte, `LoadAt` named, double-index reads (inner/outer),
+  double-index store, and `StrSlice` (upper/lower bound); there is no
+  bounds check there.
+- **`entry()` binding form (fixed):** `let mut c = m.entry(k).or_insert(0); *c += 1;`
+  in a loop does not count back into the map (map stays 0; rustc
+  counts correctly). This is an open P0 core finding (oracle
+  `entry_count_explicit`/`map_entry_count`, differential
+  `btree_entry_default`). It scales (100 keys: 0 instead of 100) and
+  shows up in the mixed form as exactly one missing counter (1221 instead of
+  1222). **Not affected:** the statement form
+  `m.entry(k).or_insert(v);` and
+  `and_modify(|v| *v += 1).or_insert(1)` work.
+  `*m.entry(k).or_default() += 1` is parse-red.
+- **String fields:** `field.push_str(..)`/`field.as_str()` on a local
+  String field are still open (apps findings P0). `push_str` on a local
+  `String` variable works; `as_str` on a local String variable
+  is also open (P1).
+- **Tuple String:** tuple returns with `String` elements
+  (`-> (String, String)`) are still open; two separate returns or a
+  struct are the workaround.
+- **`Vec<char>`:** `collect::<Vec<char>>()` is open; `Vec<i32>` with
+  code points or `chars()` loops are the workaround.
 
-## Semantische Grenzen
+## Semantic limits
 
-- **Float-Literale:** exakte 5^k-Kürzung, sonst korrekt gerundete
-  Einzeldivision; extrem lange Mantissen (>2^53) können 1 ulp abweichen.
-- **Float-Formatierung:** Teilmenge; große Magnituden/Exponenten ggf. Traps
-  oder abweichende Darstellung.
-- **Integer:** Rust-Überlaufverhalten der Teilmenge; Division durch Null und
-  `INT_MIN / -1` trappen.
-- **Strings:** ASCII-Trim/Case; `replace` mit leerem Muster ist ein Trap.
-- **Vec-Index-Speicher:** Lesen `v[i]` (Skalar/String/Bytes) und
-  Schreiben `v[i] = s` auf `Vec<String>` sind bounds-geprüft (OOB
-  trappt); `StoreIndex` skalar/Named/Byte, `LoadAt`, Doppelindex-Store
-  und `StrSlice` bleiben ungeprüft (siehe Einzelgrenzen).
-- **`push_str`/`push(char)`-Performance:** jeder Aufruf alloziert einen neuen Puffer
-  (kein amortisiertes Wachstum); wiederholtes Anhängen in Schleifen ist
-  O(n²) und treibt den Bump-Allocator. Messreihe: 5k×2 ~250 MiB,
-  10k×1 (`push(char)`) ~500 MiB, 10k×4 Zeichen (`char_iter_loop`)
-  Stage 1 amortisiert String-Lokale/Parameter (40k/100k → 42–46 ms, 64 MiB); Fallback O(n²) für Felder/Vec/&mut/Rückgaben.
-  Große Texte in einem Zug bzw. mit `format!` aufbauen.
-- **Maps:** Einfügereihenfolge bei HashMap; BTree iteriert sortiert.
-- **Speicher:** Bump-Allocator, kein Freigeben; Guest-Memory wächst bis 2 GiB.
-  Große Projekte brauchen entsprechend Memory.
+- **Float literals:** exact 5^k truncation, otherwise correctly rounded
+  single division; extremely long mantissas (>2^53) may deviate by 1 ulp.
+- **Float formatting:** subset; large magnitudes/exponents may trap
+  or render differently.
+- **Integers:** Rust overflow behavior of the subset; division by zero and
+  `INT_MIN / -1` trap.
+- **Strings:** ASCII trim/case; `replace` with an empty pattern is a trap.
+- **Vec index memory:** reads `v[i]` (scalar/String/bytes) and
+  writes `v[i] = s` on `Vec<String>` are bounds-checked (OOB
+  traps); `StoreIndex` scalar/named/byte, `LoadAt`, double-index store,
+  and `StrSlice` remain unchecked (see individual limits).
+- **`push_str`/`push(char)` performance:** every call allocates a new buffer
+  (no amortized growth); repeated appending in loops is
+  O(n²) and drives the bump allocator. Measurement series: 5k×2 ~250 MiB,
+  10k×1 (`push(char)`) ~500 MiB, 10k×4 characters (`char_iter_loop`);
+  Stage 1 amortizes String locals/parameters (40k/100k → 42–46 ms, 64 MiB); fallback O(n²) for fields/Vec/&mut/returns.
+  Build large texts in one go or with `format!`.
+- **Maps:** insertion order for HashMap; BTree iterates sorted.
+- **Memory:** bump allocator, no freeing; guest memory grows up to 2 GiB.
+  Large projects need corresponding memory.
 
-## Selfhost-Teilmenge
+## Selfhost subset
 
-Der Compiler selbst muss in der Teilmenge bleiben. Für Änderungen an
-`crates/compiler/src` gilt zusätzlich:
+The compiler itself must stay within the subset. For changes to
+`crates/compiler/src`, additionally:
 
-- keine neuen Crates/Abhängigkeiten im Kern (nur CLI/Tests/Tools dürfen
-  Komfort-Crates nutzen),
-- keine `HashMap`/Iterator-Adapter/`Box`-Muster, die der Selfhost nicht
-  unterstützt (siehe `development.md`),
-- deutsche Fehlermeldungen, explizite Fehlertypen statt `anyhow`,
-- neue Sprachfeatures nur mit Tests in der eigenen Teilmenge,
-- nach Änderungen Fixpoint/Selfhost-Gate laufen lassen.
+- no new crates/dependencies in the core (only CLI/tests/tools may use
+  convenience crates),
+- no `HashMap`/iterator adapters/`Box` patterns that selfhost does not
+  support (see `development.md`),
+- German error messages, explicit error types instead of `anyhow`,
+- new language features only with tests in the subset itself,
+- run the fixpoint/selfhost gate after changes.
 
-## Unterstützung prüfen
+## Checking support
 
 ```sh
-wasmrustwasm check projekt.zip --json
-wasmrustwasm probe projekt.zip
+wasmrustwasm check project.zip --json
+wasmrustwasm probe project.zip
 ```
 
-Für den Browser: Projekt in den Builder laden; Fehler nennen Phase und Stelle.
-Die Testkorpusse (T0/T1/T2/T3) liegen unter `examples/` und werden über
-`scripts/corpus.sh --report` geprüft.
+For the browser: load the project into the builder; errors name the phase and
+location. The test corpora (T0/T1/T2/T3) live under `examples/` and are
+checked via `scripts/corpus.sh --report`.
 
-## Weiterlesen
+## Further reading
 
-- [`tutorial-t0.md`](tutorial-t0.md) — erster Build
-- [`std-api.md`](std-api.md) — Std-APIs und offene Punkte
-- [`native.md`](native.md) — nativer Pfad
-- [`deployment.md`](deployment.md) — Auslieferung
+- [`tutorial-t0.md`](tutorial-t0.md) — first build
+- [`std-api.md`](std-api.md) — std APIs and open items
+- [`native.md`](native.md) — native path
+- [`deployment.md`](deployment.md) — delivery

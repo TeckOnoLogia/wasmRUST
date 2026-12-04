@@ -116,14 +116,14 @@ export function readZip(bytes) {
         }
     }
     if (eocd < 0) {
-        throw new Error('zip: EOCD fehlt');
+        throw new Error('zip: EOCD missing');
     }
     const count = readU16(buf, eocd + 10);
     let p = readU32(buf, eocd + 16);
     const out = new Map();
     for (let i = 0; i < count; i++) {
         if (readU32(buf, p) !== 0x02014b50) {
-            throw new Error('zip: central-header ungueltig');
+            throw new Error('zip: invalid central header');
         }
         const method = readU16(buf, p + 10);
         let csize = readU32(buf, p + 20);
@@ -168,10 +168,10 @@ export function readZip(bytes) {
         } else if (method === 8) {
             data = inflateRawSync(raw);
         } else {
-            throw new Error('zip: methode ' + method + ' nicht unterstuetzt');
+            throw new Error('zip: method ' + method + ' not supported');
         }
         if (data.length !== usize && method === 0) {
-            throw new Error('zip: groesse passt nicht fuer ' + name);
+            throw new Error('zip: size mismatch for ' + name);
         }
         out.set(name, data);
         p += 46 + nameLen + extraLen + commentLen;

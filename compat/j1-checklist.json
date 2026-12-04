@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j1-checklist",
-  "generated": "2026-12-04T18:17:57.490Z",
+  "generated": "2026-12-04T21:14:45.108Z",
   "release": "1.100.0",
   "goal_synced": true,
   "suites": {
@@ -10,7 +10,7 @@
     "format": 33,
     "patterns": 11,
     "traits": 17,
-    "regressions": 372,
+    "regressions": 380,
     "compile_fail": 124,
     "e2e": 56
   },
@@ -82,40 +82,40 @@
   "items": [
     {
       "id": "C1",
-      "title": "Module, Pfade, Privacy",
+      "title": "Modules, paths, privacy",
       "status": "partial",
       "suites": [
         "e2e",
         "regressions"
       ],
-      "note": "Marker/Mangling/pub-Privacy/use-as (e2e), 3-Dateien-Projekte",
+      "note": "marker/mangling/pub privacy/use-as (e2e), 3-file projects",
       "goal_status": "partial"
     },
     {
       "id": "C2",
-      "title": "Generics, Monomorphisierung",
+      "title": "Generics, monomorphization",
       "status": "partial",
       "suites": [
         "regressions",
         "iterators"
       ],
-      "note": "generische Fn/Struct/Enum/Methoden, Vec<T>/Option<T>; Const-Generics offen",
+      "note": "generic fn/struct/enum/methods, Vec<T>/Option<T>; const generics open",
       "goal_status": "partial"
     },
     {
       "id": "C3",
-      "title": "Traits, Derives, Display/Debug",
+      "title": "Traits, derives, Display/Debug",
       "status": "partial",
       "suites": [
         "traits",
         "format"
       ],
-      "note": "impl for, Bounds-Teilmenge, Display/Debug-Subset, {:#}/{:#?}",
+      "note": "impl for, trait bound subset, Display/Debug subset, {:#}/{:#?}",
       "goal_status": "partial"
     },
     {
       "id": "C4",
-      "title": "Closures, Iteratoren",
+      "title": "Closures, iterators",
       "status": "partial",
       "suites": [
         "iterators"
@@ -125,83 +125,83 @@
     },
     {
       "id": "C5",
-      "title": "Pattern, Enums, Exhaustiveness",
+      "title": "Patterns, enums, exhaustiveness",
       "status": "partial",
       "suites": [
         "patterns"
       ],
-      "note": "Guards, @-Binds, Exhaustiveness, while-let",
+      "note": "guards, @ binds, exhaustiveness, while-let",
       "goal_status": "partial"
     },
     {
       "id": "C6",
-      "title": "Const-Eval, Statics",
+      "title": "Const eval, statics",
       "status": "partial",
       "suites": [
         "regressions"
       ],
-      "note": "const-Arithmetik, static-Inline (v2.273); Promotion offen",
+      "note": "const arithmetic, static inlining (v2.273); promotion open",
       "goal_status": "partial"
     },
     {
       "id": "C7",
-      "title": "macro_rules, Builtins",
+      "title": "macro_rules, builtins",
       "status": "partial",
       "suites": [
         "regressions",
         "compile_fail"
       ],
-      "note": "macros_rules-Subset (0-2 Parameter), asserts/format/write/cfg!",
+      "note": "macro_rules subset (0-2 parameters), asserts/format/write/cfg!",
       "goal_status": "partial"
     },
     {
       "id": "C8",
-      "title": "Borrow-Check, NLL",
+      "title": "Borrow check, NLL",
       "status": "partial",
       "suites": [
         "compile_fail"
       ],
-      "note": "Move/NLL/Loop/Teil-Moves als Compile-Fail-Korpus",
+      "note": "move/NLL/loop/partial moves as compile-fail corpus",
       "goal_status": "partial"
     },
     {
       "id": "C9",
-      "title": "Unsafe, Pointer, FFI",
+      "title": "Unsafe, pointers, FFI",
       "status": "partial",
       "suites": [],
-      "note": "nur toleriert (unsafe-Blöcke), keine Pointer-Semantik",
+      "note": "tolerated only (unsafe blocks), no pointer semantics",
       "goal_status": "partial"
     },
     {
       "id": "C10",
-      "title": "Drop/RAII, Panic",
+      "title": "Drop/RAII, panic",
       "status": "partial",
       "suites": [
         "compile_fail"
       ],
-      "note": "panic!/unreachable!-Lowering; kein Drop",
+      "note": "panic!/unreachable! lowering; no Drop",
       "goal_status": "partial"
     },
     {
       "id": "C11",
-      "title": "Fehlerbehandlung, ?-Ketten",
+      "title": "Error handling, ? chains",
       "status": "partial",
       "suites": [
         "regressions",
         "compile_fail"
       ],
-      "note": "From/Into/TryFrom, From in ?-Ketten, if let Ok/Err (v2.276/277)",
+      "note": "From/Into/TryFrom, From in ? chains, if let Ok/Err (v2.276/277)",
       "goal_status": "partial"
     },
     {
       "id": "C12",
-      "title": "Attribute, cfg, Features",
+      "title": "Attributes, cfg, features",
       "status": "partial",
       "suites": [
         "e2e",
         "regressions"
       ],
-      "note": "derive/cfg-Filter, features aus Manifest + --features (v2.278/279)",
+      "note": "derive/cfg filtering, features from manifest + --features (v2.278/279)",
       "goal_status": "partial"
     }
   ]

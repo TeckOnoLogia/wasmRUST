@@ -108,8 +108,8 @@ attestation = {
     'date': datetime.date.today().isoformat(),
     'license': 'MIT',
     'signed': False,
-    'reason': 'keine signaturzertifikate/Apple-ID vorhanden (Owner-Input); '
-              'attestation = sha256-bind der artefakte',
+    'reason': 'no signing certificates/Apple ID available (owner input); '
+              'attestation = sha256 binding of the artifacts',
     'toolchain': {'rustc': rustc_v, 'node': node_v},
     'checksums_file': {'name': 'SHA256SUMS', 'sha256': sums_sha},
     'artifacts': artifacts,
@@ -122,13 +122,13 @@ with open(os.path.join(out, 'ATTESTATION.json'), 'w', encoding='utf-8') as f:
 
 with open(os.path.join(out, 'CHECKSUMS.txt'), 'w', encoding='utf-8') as f:
     f.write('# wasmrustwasm release ' + ver + ' ' + datetime.date.today().isoformat() + '\n')
-    f.write('# license MIT, signed: false (attestation siehe ATTESTATION.json)\n')
+    f.write('# license MIT, signed: false (attestation see ATTESTATION.json)\n')
     for a in artifacts:
         f.write(a['sha256'] + '  ' + a['name'] + '\n')
     f.write(sha256(os.path.join(out, 'ATTESTATION.json')) + '  ATTESTATION.json\n')
 
-print('release ' + ver + ': ' + str(len(artifacts)) + ' artefakte, ' +
-      str(len(packages)) + ' pakete, attestation + checksums')
+print('release ' + ver + ': ' + str(len(artifacts)) + ' artifacts, ' +
+      str(len(packages)) + ' packages, attestation + checksums')
 PY
 
 echo "OK $OUT (version $VER)"

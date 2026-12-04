@@ -3,7 +3,7 @@
 #   scripts/snapshot.sh <version>   -> /tmp/snap_<version>/
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ver="${1:?version fehlt}"
+ver="${1:?version missing}"
 dir="/tmp/snap_${ver}"
 rm -rf "$dir"
 mkdir -p "$dir"

@@ -50,7 +50,7 @@ export function validateToolchainManifest(manifest, source) {
         localProblems.push(source + ': ' + message);
     };
     if (!manifest || typeof manifest !== 'object') {
-        fail('schema', 'manifest fehlt/kein objekt');
+        fail('schema', 'manifest missing/not an object');
         return { ok: false, checks, problems: localProblems, hosts: [], targets: [] };
     }
     checks.schema = manifest.schema === 1;
@@ -58,37 +58,37 @@ export function validateToolchainManifest(manifest, source) {
     checks.kind = manifest.kind === 'zig';
     if (!checks.kind) fail('kind', 'kind != zig');
     checks.version = typeof manifest.version === 'string' && manifest.version !== '';
-    if (!checks.version) fail('version', 'version fehlt');
+    if (!checks.version) fail('version', 'version missing');
     checks.license = typeof manifest.license === 'string' && manifest.license !== '';
-    if (!checks.license) fail('license', 'license fehlt');
+    if (!checks.license) fail('license', 'license missing');
     const urls = manifest.urls && typeof manifest.urls === 'object' ? manifest.urls : {};
     const hosts = Object.keys(urls).sort();
     checks.hosts = hosts.length > 0;
-    if (!checks.hosts) fail('hosts', 'keine host-eintraege');
+    if (!checks.hosts) fail('hosts', 'no host entries');
     let bad = 0;
     for (const host of hosts) {
         const e = urls[host] ?? {};
         const before = localProblems.length;
         if (!/^https:\/\/|^file:\/\//.test(String(e.url ?? ''))) {
-            fail('url:' + host, 'url muss https:// oder file:// sein');
+            fail('url:' + host, 'url must be https:// or file://');
         }
         if (!/^[0-9a-f]{64}$/i.test(String(e.sha256 ?? ''))) {
-            fail('sha256:' + host, 'sha256 ungueltig');
+            fail('sha256:' + host, 'sha256 invalid');
         }
         if (!Number.isInteger(e.bytes) || e.bytes <= 0 || e.bytes > 512 * 1024 * 1024) {
-            fail('bytes:' + host, 'bytes ungueltig/zu gross');
+            fail('bytes:' + host, 'bytes invalid/too large');
         }
         if (!['zip', 'tar.xz'].includes(String(e.archive ?? ''))) {
-            fail('archive:' + host, 'archive nur zip/tar.xz');
+            fail('archive:' + host, 'archive must be zip/tar.xz');
         }
-        if (!safePath(String(e.root ?? ''))) fail('root:' + host, 'root nicht sicher');
-        if (!safePath(String(e.binary ?? ''))) fail('binary:' + host, 'binary nicht sicher');
+        if (!safePath(String(e.root ?? ''))) fail('root:' + host, 'root not safe');
+        if (!safePath(String(e.binary ?? ''))) fail('binary:' + host, 'binary not safe');
         if (localProblems.length > before) bad += 1;
     }
     checks.entries = bad === 0;
     const targets = Array.isArray(manifest.targets) ? manifest.targets : [];
     checks.targets = targets.length > 0;
-    if (!checks.targets) fail('targets', 'targets fehlt/leer');
+    if (!checks.targets) fail('targets', 'targets missing/empty');
     const ok = localProblems.length === 0;
     return { ok, checks, problems: localProblems, hosts, targets };
 }
@@ -105,7 +105,7 @@ function formatForTarget(entry) {
 const manifestPath = 'toolchains/zig.json';
 let toolchain = null;
 if (!exists(manifestPath)) {
-    skips.push('toolchains/zig.json fehlt (Toolchain-Addon nicht geprueft)');
+    skips.push('toolchains/zig.json missing (toolchain addon not checked)');
 } else {
     const manifest = readJson(manifestPath);
     const validation = validateToolchainManifest(manifest, manifestPath);
@@ -135,10 +135,10 @@ if (!exists(manifestPath)) {
         targets: validation.targets,
         archives,
         binaryIncluded: false,
-        cacheHint: '~/.cache/wasmrustwasm/toolchains (SHA256-geprueft, nicht im Repo)',
+        cacheHint: '~/.cache/wasmrustwasm/toolchains (SHA256-verified, not in the repo)',
         notes: [
-            'Nur Manifest + Pruefsummen; Zig-Binaerdateien werden bei Bedarf geladen.',
-            'Cross-Shared/-Link nutzt das Addon; ohne Addon bleibt der Schritt skip.',
+            'Manifest + checksums only; Zig binaries are downloaded on demand.',
+            'Cross-shared/-link uses the addon; without the addon the step stays skip.',
         ],
     };
 }
@@ -146,10 +146,10 @@ if (!exists(manifestPath)) {
 const nativeIndexPath = join(releaseDir, 'native', 'index.json');
 const nativeIndex = exists(nativeIndexPath) ? readJson(nativeIndexPath) : null;
 if (!nativeIndex) {
-    if (allowMissingNative) skips.push('native-assets per --allow-missing-native uebersprungen');
-    else problems.push('release/native/index.json fehlt');
+    if (allowMissingNative) skips.push('native-assets skipped via --allow-missing-native');
+    else problems.push('release/native/index.json missing');
 } else if (nativeIndex.skipped === true) {
-    skips.push('native-assets skip: ' + (nativeIndex.reason ?? 'unbekannt'));
+    skips.push('native-assets skip: ' + (nativeIndex.reason ?? 'unknown'));
 }
 
 const nativeTargets = [];
@@ -247,15 +247,15 @@ const assets = {
         (Boolean(nativeIndex) || allowMissingNative) &&
         (nativeIndex?.ok === true || nativeIndex?.skipped === true || !nativeIndex),
     notes: [
-        'Toolchain-Addon nur als Manifest/Pruefsummen, keine Binaerdateien im Repo',
-        'Cross-Artefakte unter native/<triple>/; Host separat unter native/host/',
-        'ASSETS.json ist plattformabhaengig (Host-Hashes) und bleibt aus dem portable-Vergleich',
+        'Toolchain addon only as manifest/checksums, no binaries in the repo',
+        'Cross artifacts under native/<triple>/; host separately under native/host/',
+        'ASSETS.json is platform-dependent (host hashes) and is excluded from the portable comparison',
     ],
 };
 
 if (writeRelease) {
     if (!exists(releaseDir)) {
-        console.error('REL-12 assets: release-verzeichnis fehlt: ' + releaseDir);
+        console.error('REL-12 assets: release directory missing: ' + releaseDir);
         process.exit(1);
     }
     if (toolchain) writeJson(join(releaseDir, 'TOOLCHAIN-ADDON.json'), toolchain);
@@ -286,11 +286,11 @@ writeJson(reportPath, {
 });
 
 console.log(
-    'REL-12 assets: ' + (assets.ok ? 'ok' : 'FEHLER (' + problems.length + ')') +
-    ' — toolchain ' + (toolchain?.version ?? 'fehlt') +
+    'REL-12 assets: ' + (assets.ok ? 'ok' : 'ERROR (' + problems.length + ')') +
+    ' — toolchain ' + (toolchain?.version ?? 'missing') +
     ', native ' + (nativeSummary?.okTargets ?? 0) + '/' + (nativeSummary?.targets ?? 0) +
     ', cross ' + (crossSummary?.okTargets ?? 0) + '/' + (crossSummary?.targets ?? 0) +
-    ', ' + nativeArtifacts + ' artefakte -> ' + reportPath,
+    ', ' + nativeArtifacts + ' artifacts -> ' + reportPath,
 );
 for (const p of problems) console.error('  ' + p);
 process.exit(assets.ok ? 0 : 1);

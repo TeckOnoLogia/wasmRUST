@@ -45,7 +45,7 @@ async function waitReady(port) {
         }
         await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error('server nicht bereit: ' + port);
+    throw new Error('server not ready: ' + port);
 }
 
 async function build(port) {
@@ -54,7 +54,7 @@ async function build(port) {
         headers: { 'content-type': 'application/zip' },
         body: projectZip,
     });
-    if (!r.ok) throw new Error('build fehlgeschlagen: ' + r.status + ' ' + (await r.text()));
+    if (!r.ok) throw new Error('build failed: ' + r.status + ' ' + (await r.text()));
     return { cache: r.headers.get('x-cache'), zip: Buffer.from(await r.arrayBuffer()) };
 }
 
@@ -68,22 +68,22 @@ function stop(child) {
 let server = start(port1);
 try {
     const h1 = await waitReady(port1);
-    if (h1.diskCache !== true) throw new Error('diskCache nicht aktiv');
-    if (h1.builds !== 0) throw new Error('builds startet nicht bei 0');
+    if (h1.diskCache !== true) throw new Error('diskCache not active');
+    if (h1.builds !== 0) throw new Error('builds does not start at 0');
     const first = await build(port1);
-    if (first.cache !== 'miss') throw new Error('erster build ohne miss: ' + first.cache);
+    if (first.cache !== 'miss') throw new Error('first build without miss: ' + first.cache);
     const h2 = await waitReady(port1);
-    if (h2.builds !== 1) throw new Error('builds nach erstem build: ' + h2.builds);
+    if (h2.builds !== 1) throw new Error('builds after first build: ' + h2.builds);
     await stop(server);
 
     server = start(port2);
     const h3 = await waitReady(port2);
-    if (h3.builds !== 0) throw new Error('neuer server hat gebaut: ' + h3.builds);
+    if (h3.builds !== 0) throw new Error('new server built: ' + h3.builds);
     const second = await build(port2);
-    if (second.cache !== 'disk') throw new Error('kein disk-hit: ' + second.cache);
-    if (!first.zip.equals(second.zip)) throw new Error('disk-zip weicht ab');
+    if (second.cache !== 'disk') throw new Error('no disk hit: ' + second.cache);
+    if (!first.zip.equals(second.zip)) throw new Error('disk zip differs');
     const h4 = await waitReady(port2);
-    if (h4.builds !== 0) throw new Error('disk-hit hat gebaut: ' + h4.builds);
+    if (h4.builds !== 0) throw new Error('disk hit built: ' + h4.builds);
     const otherZip = writeZipStore([
         { name: 'Cargo.toml', data: Buffer.from('[package]\nname = "other"\nversion = "0.1.0"\n') },
         { name: 'src/lib.rs', data: Buffer.from('#[no_mangle]\npub extern "C" fn run(n: i32) -> i32 { n + 3 }\n') },
@@ -93,7 +93,7 @@ try {
         headers: { 'content-type': 'application/zip' },
         body: otherZip,
     });
-    if (!other.ok) throw new Error('zweiter build fehlgeschlagen: ' + other.status);
+    if (!other.ok) throw new Error('second build failed: ' + other.status);
     const h5 = await waitReady(port2);
     if (h5.diskFiles !== 1) throw new Error('cache-prune: diskFiles=' + h5.diskFiles);
     console.log('disk-cache=ok bytes=' + second.zip.length + ' prune=' + h5.diskFiles);

@@ -1,25 +1,25 @@
-# Bauen und Testen
+# Building and testing
 
-## Voraussetzungen
+## Prerequisites
 
-| Werkzeug | Version | Wofür |
+| Tool | Version | Purpose |
 |---|---|---|
-| Rust/Cargo | **1.100.0** (Toolchain) | Compiler, CLI, Tests |
-| `wasm32-unknown-unknown` | Target zu 1.100.0 | Selfhost-/Browser-Wasm |
-| Node.js | 20+ (getestet mit 22) | Selfhost-Treiber, Browser-Smoke, JS-API |
-| clang | optional | C-Backend (`emit-c`, `build-native`) |
-| Chrome/Chromium | optional | Browser-Smoke/P0 |
-| Playwright | optional | Firefox/WebKit-Cross-Smoke |
+| Rust/Cargo | **1.100.0** (toolchain) | Compiler, CLI, tests |
+| `wasm32-unknown-unknown` | target for 1.100.0 | Selfhost/browser Wasm |
+| Node.js | 20+ (tested with 22) | Selfhost drivers, browser smoke, JS API |
+| clang | optional | C backend (`emit-c`, `build-native`) |
+| Chrome/Chromium | optional | Browser smoke/P0 |
+| Playwright | optional | Firefox/WebKit cross smoke |
 
 ```sh
 rustup toolchain install 1.100.0
 rustup target add wasm32-unknown-unknown --toolchain 1.100.0
 ```
 
-Der Cargo-Aufruf im Projekt ist `cargo +1.100.0`. Ein älterer Default-Rustc ist
-kein Problem, solange die 1.100.0-Toolchain installiert ist.
+The Cargo invocation in the project is `cargo +1.100.0`. An older default rustc
+is not a problem as long as the 1.100.0 toolchain is installed.
 
-## Schnellstart
+## Quick start
 
 ```sh
 cargo +1.100.0 build --workspace
@@ -27,119 +27,119 @@ cargo +1.100.0 test -p compiler
 ./target/debug/wasmrustwasm --help
 ```
 
-## Artefakte
+## Artifacts
 
-| Pfad | Bedeutung |
+| Path | Meaning |
 |---|---|
 | `target/debug/wasmrustwasm` | native CLI |
-| `target/wasmrustwasm/compiler_project.wasm` | Selfhost-Project-Test |
-| `target/wasmrustwasm/compiler.wasm` | kanonischer Compiler-Stand |
-| `dist/` | veröffentlichbares Paket (Wasm + JS + Hashes) |
-| `compat/*.json` | Reports (Korpus, Browser, Budgets, Std-Matrix) |
+| `target/wasmrustwasm/compiler_project.wasm` | selfhost project test |
+| `target/wasmrustwasm/compiler.wasm` | canonical compiler state |
+| `dist/` | publishable package (Wasm + JS + hashes) |
+| `compat/*.json` | reports (corpus, browser, budgets, std matrix) |
 
-## Tests und Gates
+## Tests and gates
 
 ```sh
-# Kern-Suite
+# core suite
 cargo +1.100.0 test -p compiler
 cargo +1.100.0 test -p wasmrustwasm
 cargo +1.100.0 test -p backend
 cargo +1.100.0 test -p backend-wasmrustwasm
 
-# C-Backend (braucht clang)
+# C backend (needs clang)
 cargo +1.100.0 test -p backend-c --test native_c -- --ignored
 cargo +1.100.0 test -p backend-c --test native_differential
 
-# schnelles Gate: Build + Compiler + rust100 + Selfhost-Smoke/Whole
+# quick gate: build + compiler + rust100 + selfhost smoke/whole
 ./scripts/gate.sh --quick
 
-# volles Gate: zusätzlich check_all (Browser, C, Korpus, Agenten)
+# full gate: additionally check_all (browser, C, corpus, agents)
 ./scripts/gate.sh --full
 
-# Korpus-Report (T0–T3 + Compile-Fail)
+# corpus report (T0–T3 + compile-fail)
 ./scripts/corpus.sh --report
 ```
 
-`check_all.sh` baut alles, führt die Compiler-/CLI-/C-Suiten aus, baut
-`compiler_project.wasm`, kopiert es nach `compiler.wasm`, prüft Browser-Smoke,
-rust100, Compat und die Agenten-/Server-Tests.
+`check_all.sh` builds everything, runs the compiler/CLI/C suites, builds
+`compiler_project.wasm`, copies it to `compiler.wasm`, checks browser smoke,
+rust100, compat, and the agent/server tests.
 
-## Selfhost / Fixpoint
+## Selfhost / fixpoint
 
-Der Selfhost-Test kompiliert den Compiler-Quelltext (9 Dateien + Bootstrap-Entry)
-mit dem nativen Compiler zu `compiler_project.wasm` und prüft, dass dieser
-Compiler ein Projekt bauen kann. Der Fixpoint-Test kompiliert den Quelltext
-zusätzlich mit dem erzeugten Wasm und vergleicht `c2 == c3`:
+The selfhost test compiles the compiler source (9 files + bootstrap entry)
+with the native compiler to `compiler_project.wasm` and checks that this
+compiler can build a project. The fixpoint test additionally compiles the
+source with the generated Wasm and compares `c2 == c3`:
 
 ```sh
 cargo +1.100.0 test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
 cargo +1.100.0 test -p compiler --test selfhost selfhost_fixpoint -- --ignored --nocapture
 ```
 
-Der Fixpoint ist der stärkste Nachweis für die Selfhost-Teilmenge. Er dauert
-einige Sekunden bis Minuten und braucht viel Stack (der Test setzt die
-Thread-Stackgröße selbst).
+The fixpoint is the strongest proof for the selfhost subset. It takes
+a few seconds to minutes and needs a lot of stack (the test sets the
+thread stack size itself).
 
-## `dist/` erzeugen
+## Creating `dist/`
 
 ```sh
 ./scripts/dist.sh
 # -> dist/compiler.wasm, dist/wasmrust.js, SHA256SUMS, BUILD-INFO.txt, ...
 ```
 
-`dist.sh` kopiert **nur** einen bereits gebauten Compiler. Es prüft:
+`dist.sh` copies **only** an already-built compiler. It checks:
 
-1. `target/wasmrustwasm/compiler.wasm` existiert,
-2. keine Datei in `crates/compiler/src` ist neuer als das Wasm.
+1. `target/wasmrustwasm/compiler.wasm` exists,
+2. no file in `crates/compiler/src` is newer than the Wasm.
 
-Ist das Wasm veraltet, bricht das Skript ab. Dann zuerst:
+If the Wasm is stale, the script aborts. Then first:
 
 ```sh
 ./scripts/check_all.sh
-# oder gezielt:
+# or specifically:
 cargo +1.100.0 test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
 cp target/wasmrustwasm/compiler_project.wasm target/wasmrustwasm/compiler.wasm
 ```
 
-`dist/README.md` enthält die Kurzanleitung; `dist/example.mjs` ist ein
-Node-Minimalbeispiel (`run(5) = 6`).
+`dist/README.md` contains the quick guide; `dist/example.mjs` is a
+minimal Node example (`run(5) = 6`).
 
-## Öffentliches Staging
+## Public staging
 
 ```sh
-./scripts/public_sync.sh --check     # baut staging + Browser-Smoke, kein Push
-./scripts/public_sync.sh --push      # nur Freitag/Owner, setzt Remote voraus
+./scripts/public_sync.sh --check     # builds staging + browser smoke, no push
+./scripts/public_sync.sh --push      # Friday/owner only, requires a remote
 ```
 
-Das Skript kopiert den vollständigen Quelltext (C), `compat/`, `docs/` und
-`dist/`, sanitizt Pfade, prüft auf interne MDs/PII und schreibt eine
-öffentliche `README.md`. `--no-wasm` erzeugt ein Staging ohne `dist/compiler.wasm`
-(für schlanke Snapshots; der Builder funktioniert dann nicht).
+The script copies the complete source (C), `compat/`, `docs/`, and
+`dist/`, sanitizes paths, checks for internal MDs/PII, and writes a
+public `README.md`. `--no-wasm` produces a staging area without
+`dist/compiler.wasm` (for lean snapshots; the builder then does not work).
 
 ## Release
 
-`scripts/release.sh` und `scripts/release_verify.mjs` bauen/prüfen ein
-Release-Artefakt (Attestation, Hashes). Für den normalen Alltag reicht
-`dist.sh`; das Release-Skript ist für signierte/versionierte Pakete gedacht.
+`scripts/release.sh` and `scripts/release_verify.mjs` build/verify a
+release artifact (attestation, hashes). For normal everyday use, `dist.sh`
+is enough; the release script is intended for signed/versioned packages.
 
-## Fehlerbehebung
+## Troubleshooting
 
-| Symptom | Ursache / Lösung |
+| Symptom | Cause / solution |
 |---|---|
-| `compiler.wasm fehlt` | `check_all`/Selfhost-Build laufen lassen |
-| `compiler.wasm ist älter als ...` | Quelltext geändert; neu bauen (Guard) |
-| Browser-Smoke: `SKIP (kein Chrome)` | Chrome installieren oder `CHROME_BIN` setzen |
-| `wasm-bindgen`-Fehler | `GlueMode::Bindgen` nur mit wasm-bindgen; Standard ist Minimal |
-| C-Backend: `clang` fehlt | clang installieren oder Test überspringen |
-| Selfhost: Stack overflow | Test nutzt großen Thread-Stack; Node-Treiber ggf. `--stack-size` |
-| `memory.grow`/OOM | Budgets prüfen; große Projekte brauchen mehr Guest-Memory |
-| OPFS nicht verfügbar | sicherer Kontext (https/localhost) nötig |
+| `compiler.wasm fehlt` | Run `check_all`/the selfhost build |
+| `compiler.wasm ist älter als ...` | Source changed; rebuild (guard) |
+| Browser smoke: `SKIP (kein Chrome)` | Install Chrome or set `CHROME_BIN` |
+| `wasm-bindgen` error | `GlueMode::Bindgen` only with wasm-bindgen; default is minimal |
+| C backend: `clang` missing | Install clang or skip the test |
+| Selfhost: stack overflow | Test uses a large thread stack; Node driver may need `--stack-size` |
+| `memory.grow`/OOM | Check budgets; large projects need more guest memory |
+| OPFS unavailable | Secure context (https/localhost) required |
 
-## Weiterlesen
+## Further reading
 
-- [`testing.md`](testing.md) — Testpyramide und Orakel
-- [`usage.md`](usage.md) — CLI und JS-API
-- [`dist.md`](dist.md) — das fertige Paket
-- [`tutorial-t0.md`](tutorial-t0.md) — erster Build
-- [`deployment.md`](deployment.md) — Auslieferung
-- [`native.md`](native.md) — nativer Pfad
+- [`testing.md`](testing.md) — test pyramid and oracle
+- [`usage.md`](usage.md) — CLI and JS API
+- [`dist.md`](dist.md) — the ready-to-use package
+- [`tutorial-t0.md`](tutorial-t0.md) — first build
+- [`deployment.md`](deployment.md) — deployment
+- [`native.md`](native.md) — native path

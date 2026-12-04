@@ -32,15 +32,15 @@ for (let i = 0; i < argv.length; i++) {
     else if (!wasmPath) { wasmPath = a; }
 }
 if (!wasmPath) {
-    console.error('gebrauch: node scripts/wasm_vfs.mjs <modul.wasm> --mount <dir> [--out <dir>] [--call run] [--arg N]');
+    console.error('usage: node scripts/wasm_vfs.mjs <module.wasm> --mount <dir> [--out <dir>] [--call run] [--arg N]');
     process.exit(2);
 }
 
 const bytes = readFileSync(wasmPath);
 const { instance } = await WebAssembly.instantiate(bytes, {});
 const e = instance.exports;
-if (!e.memory) { console.error('modul exportiert kein memory'); process.exit(2); }
-if (typeof e.alloc !== 'function') { console.error('modul exportiert kein alloc'); process.exit(2); }
+if (!e.memory) { console.error('module does not export memory'); process.exit(2); }
+if (typeof e.alloc !== 'function') { console.error('module does not export alloc'); process.exit(2); }
 
 const enc = new TextEncoder();
 
@@ -92,7 +92,7 @@ function flush(dir) {
         const name = Buffer.from(memU8().slice(np, np + nl)).toString('utf8');
         const data = Buffer.from(memU8().slice(dp, dp + dl));
         if (name.indexOf('..') >= 0 || name.startsWith('/')) {
-            console.error('vfs: unsicherer name verworfen: ' + name);
+            console.error('vfs: unsafe name discarded: ' + name);
         } else {
             const dst = join(dir, name);
             mkdirSync(dirname(dst), { recursive: true });
@@ -111,10 +111,10 @@ if (mountDir) {
         seeded++;
     }
 }
-if (!quiet) { console.log('vfs: ' + seeded + ' datei(en) gemountet'); }
+if (!quiet) { console.log('vfs: mounted ' + seeded + ' file(s)'); }
 
 if (typeof e[callName] !== 'function') {
-    console.error("export '" + callName + "' fehlt im modul");
+    console.error("export '" + callName + "' missing in module");
     process.exit(2);
 }
 const result = e[callName](argN);
@@ -122,5 +122,5 @@ console.log('RESULT ' + result);
 
 if (outDir) {
     const n = flush(outDir);
-    if (!quiet) { console.log('vfs: ' + n + ' datei(en) zurueckgeschrieben nach ' + outDir); }
+    if (!quiet) { console.log('vfs: wrote back ' + n + ' file(s) to ' + outDir); }
 }

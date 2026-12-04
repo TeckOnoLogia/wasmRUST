@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "kind": "i4-release-verify",
-  "generated": "2026-12-04T18:21:59.015Z",
-  "dir": "a",
+  "generated": "2026-12-04T21:15:02.664Z",
+  "dir": "release",
   "checks": {
     "datei_manifest.json": true,
     "datei_SBOM.json": true,

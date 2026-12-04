@@ -34,7 +34,7 @@ let srcLimit = false;
 try {
     smallSrc.compile(limitedSrc);
 } catch (e) {
-    srcLimit = String(e.message).includes('quelle');
+    srcLimit = String(e.message).includes('source');
 }
 const smallWasm = await createRunner(new Uint8Array(readFileSync(wasmPath)), { maxWasmBytes: 16 });
 let wasmLimit = false;
@@ -48,15 +48,15 @@ let memLimit = false;
 try {
     smallMem.compile(limitedSrc);
 } catch (e) {
-    memLimit = String(e.message).includes('speicher');
+    memLimit = String(e.message).includes('memory');
 }
-console.log('limits=' + (srcLimit && wasmLimit && memLimit ? 'ok' : 'fehler'));
+console.log('limits=' + (srcLimit && wasmLimit && memLimit ? 'ok' : 'error'));
 
 console.log('direct=' + direct);
 console.log('cli=' + cli);
 console.log('eval5=' + eval5);
 console.log('evalneg=' + evalNeg);
-console.log('error=' + (err.length > 0 ? 'ja' : 'nein'));
+console.log('error=' + (err.length > 0 ? 'yes' : 'no'));
 if (!srcLimit || !wasmLimit || !memLimit || direct !== 6 || cli !== '6' || eval5 !== 16 || evalNeg !== 3 || err.length === 0) {
     console.error('FAIL');
     process.exit(1);

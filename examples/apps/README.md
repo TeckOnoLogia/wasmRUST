@@ -1,83 +1,85 @@
-# T2-Apps
+# T2 apps
 
-Zusammenhängende Programme aus der wasmRUST-Teilmenge, die gegen
-rustc 1.100.0 (`wasm32-unknown-unknown`) verglichen werden. Keine
-Feature-Häppchen: jede App hat Parsing, Datenstrukturen, Fehler-/Randpfade
-und eine deterministische Checksumme. Stand Runde 9: **49 App-Dateien +
-`app_matrix_nested`-Regression = 50 Harness-Apps, 50/50 grün** (45 Bestand
-inkl. Regression + 5 neue).
+Cohesive programs from the wasmRUST subset that are compared against
+rustc 1.100.0 (`wasm32-unknown-unknown`). No feature snippets: every app has
+parsing, data structures, error/edge paths, and a deterministic checksum.
+As of round 9: **49 app files + the `app_matrix_nested` regression = 50
+harness apps, 50/50 green** (45 existing including the regression + 5 new).
 
-## Konventionen
+## Conventions
 
 - Export: `#[no_mangle] pub extern "C" fn run(n: i32) -> i32`.
-- `n` wählt Szenario/Eingabe (negative/kleine/große Werte); keine
-  String-Argumente (CLI-ABI ist numerisch).
-- Keine externen Dateien, kein Netz, keine Uhrzeit, kein Zufall.
-- Ausgabe ist eine stabile `i32`-Checksumme; rustc und wasmRUST müssen
-  exakt dieselben Werte liefern.
+- `n` selects scenario/input (negative/small/large values); no
+  String arguments (the CLI ABI is numeric).
+- No external files, no network, no clock, no randomness.
+- The output is a stable `i32` checksum; rustc and wasmRUST must produce
+  exactly the same values.
 
 ## Apps
 
-| Datei | Inhalt | Status |
+| File | Content | Status |
 |---|---|---|
-| `app_json.rs` | JSON-Teilmenge: Objekte/Arrays/Strings/Zahlen/Bool/Null, Escapes, Tiefe | grün |
-| `app_ini.rs` | INI-Parser: Sections, Kommentare, Duplikate (last-wins), Defaults | grün |
-| `app_text_report.rs` | Zeilen/Wörter/Zeichen/Vokale, BTreeMap-Frequenz, Top-N, Satzzeichen | grün |
-| `app_calculator.rs` | Tokenizer + rekursiver Abstieg (`+ - * / %`, Klammern, unär) | grün |
-| `app_csv.rs` | CSV: Header, Split/Trim, Zahlen, Filter, Summen, Sortierung | grün |
-| `app_matrix.rs` | Matrix row-major (`Vec<i32>`): Multiplikation/Transpose/Spur | grün |
-| `app_matrix_nested.rs` | gleiche App mit `Vec<Vec<i32>>`-Parametern | grün (seit v2.607) |
-| `app_inventory.rs` | Structs/Enums/HashMap, Gruppen/Summen (bestehend) | grün |
-| `app_text_stats.rs` | Wörter/Zeichen/Vokale + Frequenz (bestehend) | grün |
-| `app_ops.rs` | Index/IndexMut/Deref/Display (bestehend) | grün |
-| `app_state_machine.rs` | Zustandsmaschine mit Events, Transitionen, Historie/Energie | grün |
-| `app_bank.rs` | Bank-Simulation: Konten, Deposit/Withdraw/Transfer, Fehlerpfade | grün |
-| `app_config_merge.rs` | Zwei Configs parsen/mergen, Remove, Defaults, BTreeMap | grün |
-| `app_json_pretty.rs` | JSON tokenisieren und mit Einrückung pretty-printen | grün |
-| `app_csv_group.rs` | CSV nach Kategorie gruppieren (Summe/Count/Max, Sortierung) | grün |
-| `app_ledger.rs` | Ledger: Konten, Buchungen, Transfers, Gebühren, Journal/Top-3 | grün |
-| `app_scheduler.rs` | Scheduler: Prioritäten, Fristen, Status, Sortierung/Simulation | grün |
-| `app_template.rs` | Template-Engine: `{{platzhalter}}`, BTreeMap, fehlende Werte | grün |
-| `app_orders.rs` | Orders: CSV-Gruppen, Rabattstaffel, Min/Max, Fehlerzeilen | grün |
-| `app_diff.rs` | Diff: Zeilen-/Wort-Präfixe, Wortmengen, Zeichendifferenz | grün |
-| `app_logmerge.rs` | Zwei sortierte Log-Streams mischen, Level filtern, Histogramm | grün |
-| `app_quiz.rs` | Quiz: Fragen/Themen, Punkte, Antworten, BTreeMap-Auswertung | grün |
-| `app_route.rs` | Routing: Adjazenzmatrix, BFS-Distanzen, erreichbare Knoten | grün |
-| `app_pricing.rs` | Staffelpreise, Mengenrabatt, Steuer, Rundung, Belegformat | grün |
-| `app_report.rs` | Verkaufsreport: Gruppierung, Top-N, Prozentwerte, Sortierung | grün |
-| `app_maze.rs` | Gitter-Maze: Wände, BFS-Distanzen, kürzester Pfad | grün |
-| `app_roster.rs` | Personal-Roster: Rollen, Stunden, Score, BTreeMap-Sortierung | grün |
-| `app_audit.rs` | Audit-Regeln: Event-Log, Verletzungen, Benutzer-/Action-Map | grün |
-| `app_markdown.rs` | Mini-Markdown → HTML (`#`, Listen, `**fett**`, `` `code` ``) | grün |
-| `app_invoice.rs` | Rechnung: Positionen, Steuersätze, Rabatt, Versand, Rundung | grün |
-| `app_sudoku.rs` | Sudoku: Zeilen/Spalten/Boxen validieren, Kandidaten/Signatur | grün |
-| `app_chat.rs` | Chat: Nachrichten klassifizieren, Wörter/Zeichen/Mentions/Tags | grün |
-| `app_wiki.rs` | Wiki: `[[Links]]`, Backlinks, Orphans, fehlende Ziele | grün |
-| `app_game.rs` | Tic-Tac-Toe-Simulation plus begrenztes Minimax | grün |
-| `app_metrics.rs` | Messreihe: Median/Perzentile/Histogramm; `stress(size)` | grün |
-| `app_calendar.rs` | Kalender: Schaltjahre, Monatslängen, Wochentage, Datums-Addition, Werktage | grün |
-| `app_graph_metrics.rs` | Graph: Grad, Dichte, BFS, Komponenten, Durchmesser, Gewichte | grün |
-| `app_payroll.rs` | Payroll: Überstunden, Steuerstufen, Bonus, Sortierung/Summen | grün |
-| `app_search.rs` | Suche: Tokenisierung, invertierter Index, Prefix-/Substring-Score, Ranking | grün |
-| `app_pipeline.rs` | Event-Pipeline: Parsing, Validierung, Filter, Scoring, Aggregation | grün |
-| `app_budget.rs` | Budget: Kategorien, Plan/Ist, Überschreitungen, Sparquote, Top-Abweichung | grün |
-| `app_survey.rs` | Umfrage: Likert 1..5, Häufigkeiten/Promille, Modus, NPS, Label-Längen | grün |
-| `app_timesheet.rs` | Timesheet: Minuten, 15-min-Rundung, Überstunden, Projekt-/Tagessummen | grün |
-| `app_catalog.rs` | Katalog: Preise/Bestand, Sortierung, Substring-Suche, Median/Spannweite | grün |
-| `app_checklist.rs` | Checkliste: Status-Automat, gewichteter Fortschritt, Prioritäten, Reopen | grün |
-| `app_contacts.rs` | Kontaktbuch: Gruppen, Dubletten, Score, Bulk-Import (Entry-/push_str-Muster) | grün |
-| `app_gradebook.rs` | Notenbuch: Schüler/Fächer, Buchstaben-Noten, Bestehensquote, Fach-Ranking | grün |
-| `app_leaderboard.rs` | Leaderboard: Spieler/Spiele, Punktebuckets, Rangfolge, Entry-Bindungsform | grün |
-| `app_recipe.rs` | Rezept: Zutaten-/Schritt-Parsing, Skalierung, Einkaufsliste (String-Entry mit `and_modify`) | grün |
-| `app_ticket.rs` | Ticketsystem: Queues, Prioritäten, Status-Automat, SLA, Bearbeiter | grün |
+| `app_json.rs` | JSON subset: objects/arrays/strings/numbers/bool/null, escapes, depth | green |
+| `app_ini.rs` | INI parser: sections, comments, duplicates (last-wins), defaults | green |
+| `app_text_report.rs` | Lines/words/characters/vowels, BTreeMap frequency, top-N, punctuation | green |
+| `app_calculator.rs` | Tokenizer + recursive descent (`+ - * / %`, parentheses, unary) | green |
+| `app_csv.rs` | CSV: header, split/trim, numbers, filter, sums, sorting | green |
+| `app_matrix.rs` | Matrix row-major (`Vec<i32>`): multiplication/transpose/trace | green |
+| `app_matrix_nested.rs` | Same app with `Vec<Vec<i32>>` parameters | green (since v2.607) |
+| `app_inventory.rs` | Structs/enums/HashMap, groups/sums (existing) | green |
+| `app_text_stats.rs` | Words/characters/vowels + frequency (existing) | green |
+| `app_ops.rs` | Index/IndexMut/Deref/Display (existing) | green |
+| `app_state_machine.rs` | State machine with events, transitions, history/energy | green |
+| `app_bank.rs` | Bank simulation: accounts, deposit/withdraw/transfer, error paths | green |
+| `app_config_merge.rs` | Parse/merge two configs, remove, defaults, BTreeMap | green |
+| `app_json_pretty.rs` | Tokenize JSON and pretty-print with indentation | green |
+| `app_csv_group.rs` | Group CSV by category (sum/count/max, sorting) | green |
+| `app_ledger.rs` | Ledger: accounts, postings, transfers, fees, journal/top-3 | green |
+| `app_scheduler.rs` | Scheduler: priorities, deadlines, status, sorting/simulation | green |
+| `app_template.rs` | Template engine: `{{placeholder}}`, BTreeMap, missing values | green |
+| `app_orders.rs` | Orders: CSV groups, discount tiers, min/max, error lines | green |
+| `app_diff.rs` | Diff: line/word prefixes, word sets, character difference | green |
+| `app_logmerge.rs` | Merge two sorted log streams, filter levels, histogram | green |
+| `app_quiz.rs` | Quiz: questions/topics, points, answers, BTreeMap evaluation | green |
+| `app_route.rs` | Routing: adjacency matrix, BFS distances, reachable nodes | green |
+| `app_pricing.rs` | Tiered prices, volume discount, tax, rounding, receipt format | green |
+| `app_report.rs` | Sales report: grouping, top-N, percentages, sorting | green |
+| `app_maze.rs` | Grid maze: walls, BFS distances, shortest path | green |
+| `app_roster.rs` | Staff roster: roles, hours, score, BTreeMap sorting | green |
+| `app_audit.rs` | Audit rules: event log, violations, user/action map | green |
+| `app_markdown.rs` | Mini-Markdown → HTML (`#`, lists, `**bold**`, `` `code` ``) | green |
+| `app_invoice.rs` | Invoice: line items, tax rates, discount, shipping, rounding | green |
+| `app_sudoku.rs` | Sudoku: validate rows/columns/boxes, candidates/signature | green |
+| `app_chat.rs` | Chat: classify messages, words/characters/mentions/tags | green |
+| `app_wiki.rs` | Wiki: `[[links]]`, backlinks, orphans, missing targets | green |
+| `app_game.rs` | Tic-tac-toe simulation plus bounded minimax | green |
+| `app_metrics.rs` | Measurement series: median/percentiles/histogram; `stress(size)` | green |
+| `app_calendar.rs` | Calendar: leap years, month lengths, weekdays, date addition, business days | green |
+| `app_graph_metrics.rs` | Graph: degree, density, BFS, components, diameter, weights | green |
+| `app_payroll.rs` | Payroll: overtime, tax brackets, bonus, sorting/sums | green |
+| `app_search.rs` | Search: tokenization, inverted index, prefix/substring score, ranking | green |
+| `app_pipeline.rs` | Event pipeline: parsing, validation, filters, scoring, aggregation | green |
+| `app_budget.rs` | Budget: categories, plan/actual, overruns, savings rate, top deviation | green |
+| `app_survey.rs` | Survey: Likert 1..5, frequencies/per-mille, mode, NPS, label lengths | green |
+| `app_timesheet.rs` | Timesheet: minutes, 15-minute rounding, overtime, project/daily sums | green |
+| `app_catalog.rs` | Catalog: prices/stock, sorting, substring search, median/range | green |
+| `app_checklist.rs` | Checklist: status automaton, weighted progress, priorities, reopen | green |
+| `app_contacts.rs` | Contact book: groups, duplicates, score, bulk import (entry/`push_str` patterns) | green |
+| `app_gradebook.rs` | Gradebook: students/subjects, letter grades, pass rate, subject ranking | green |
+| `app_leaderboard.rs` | Leaderboard: players/games, point buckets, ranking, entry binding form | green |
+| `app_recipe.rs` | Recipe: ingredient/step parsing, scaling, shopping list (String entry with `and_modify`) | green |
+| `app_ticket.rs` | Ticket system: queues, priorities, status automaton, SLA, assignees | green |
 
-## Bauen/Vergleichen
+## Building/comparing
+
+The runner scripts under `apps/` (internal, not part of this public snapshot)
+perform the full comparison and the reports:
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/target"
 cargo +1.100.0 build --workspace
 
-# rustc-Referenz
+# rustc reference
 rustc +1.100.0 --edition 2021 --target wasm32-unknown-unknown \
   --crate-type=cdylib -C opt-level=s -o /tmp/app.wasm examples/apps/app_json.rs
 
@@ -85,11 +87,11 @@ rustc +1.100.0 --edition 2021 --target wasm32-unknown-unknown \
 ./target/debug/wasmrustwasm check examples/apps/app_json.rs --json
 ./target/debug/wasmrustwasm ir-emit examples/apps/app_json.rs -o /tmp/app-ours.wasm
 
-# kompletter Vergleich + Reports (50 Apps)
+# full comparison + reports (50 apps)
 node apps/run_apps.mjs
 node apps/stress_limits.mjs
 
-# CLI-Smoke (APP-47)
+# CLI smoke (APP-47)
 ./target/debug/wasmrustwasm run examples/apps/app_contacts.rs --arg 5
 ./target/debug/wasmrustwasm test examples/apps/app_contacts.rs
 ./target/debug/wasmrustwasm run examples/apps/app_gradebook.rs --arg 5
@@ -102,39 +104,39 @@ node apps/stress_limits.mjs
 ./target/debug/wasmrustwasm test examples/apps/app_ticket.rs
 ```
 
-## Subset-Hinweise (aus dem App-Bau)
+## Subset notes (from building the apps)
 
-Die Apps umgehen bewusst noch offene Grenzen; minimale Repros stehen unter
-`apps/findings/`:
+The apps deliberately work around limits that are still open; minimal repros
+are under `apps/findings/` (internal):
 
-- `Vec<Vec<T>>` als Funktionsparameter — **seit v2.607 grün**.
+- `Vec<Vec<T>>` as a function parameter — **green since v2.607**.
 - `continue` in `for ... lines()/split()`.
-- Methodenketten direkt auf String-Rückgaben (`f().len()`).
-- `String::parse::<i32>()` (INI/CSV parsen Ziffern manuell).
-- `for` über `String::as_bytes()`.
-- `Result`-Lokale für Fehlerpfade (Apps nutzen `if let` direkt auf Aufrufen).
-- String-Feld-Methoden (`push_str`, `as_str` im Ordnungsvergleich) auf
-  Struct-Variablen/-Feldern.
-- `Vec<Struct>::swap`/`sort_by`, `Vec::push(<Call>)`, Compound-Zuweisung auf
-  `v[i].feld`.
-- `String::as_str()` auf lokalen Strings im Ordnungsvergleich; Feldzugriff
-  auf `clone()` eines Vec-Elements.
-- Enum-Werte aus `if`-Ausdrücken bzw. Enum-Feld-Zuweisung aus einem Aufruf.
-- Mehrzeiliges `String::from(...,)` mit Trailing-Comma.
-- Tupel-Rückgabe mit `String`-Elementen; `Vec<char>` per `collect` aus `chars()`.
-- `*m.entry(k).or_default() += 1` (Compound auf Entry-Aufruf) ist Parser-Grenze;
-  Workaround: `let mut c = m.entry(k).or_insert(0); *c += 1;` (Entry-Bindungsform,
-  seit dem P0-Fix mit Write-back) oder `and_modify(..).or_insert(..)`.
+- Method chains directly on String returns (`f().len()`).
+- `String::parse::<i32>()` (INI/CSV parse digits manually).
+- `for` over `String::as_bytes()`.
+- `Result` locals for error paths (apps use `if let` directly on calls).
+- String field methods (`push_str`, `as_str` in ordering comparisons) on
+  struct variables/fields.
+- `Vec<Struct>::swap`/`sort_by`, `Vec::push(<call>)`, compound assignment on
+  `v[i].field`.
+- `String::as_str()` on local strings in ordering comparisons; field access
+  on `clone()` of a Vec element.
+- Enum values from `if` expressions or enum field assignment from a call.
+- Multi-line `String::from(...,)` with trailing comma.
+- Tuple return with `String` elements; `Vec<char>` via `collect` from `chars()`.
+- `*m.entry(k).or_default() += 1` (compound on entry call) is a parser limit;
+  workaround: `let mut c = m.entry(k).or_insert(0); *c += 1;` (entry binding form,
+  since the P0 fix with write-back) or `and_modify(..).or_insert(..)`.
 
-Runde 4/5/6/7 haben keine neuen Kern-Grenzen gefunden; Runde 8 fand drei neue
-Enum-/Vec-Grenzen (`enum_if_init`, `enum_assign_call`, `vec_sort_by_struct`).
-Runde 9 nutzt die P0-Muster (`entry(..).and_modify(..).or_insert(..)`,
-Entry-Bindungsform, `push_str`-Aufbau in lokalen Strings/Parametern) und fand
-eine neue P2-Grenze: die Entry-Bindungsform ohne `let mut`
-(`entry_binding_mutless`). Performance-Beobachtung: ein String-Scan
-(`chars()`/`split()`/`as_str()`-Ordnungsvergleich) nach dem `push_str`-Aufbau
-deaktiviert die Amortisierung und fällt auf O(n²) zurück (Details:
-`apps/STRESS.md`, APP-44).
+Rounds 4/5/6/7 found no new core limits; round 8 found three new
+enum/Vec limits (`enum_if_init`, `enum_assign_call`, `vec_sort_by_struct`).
+Round 9 uses the P0 patterns (`entry(..).and_modify(..).or_insert(..)`,
+entry binding form, `push_str` construction in local strings/parameters) and
+found a new P2 limit: the entry binding form without `let mut`
+(`entry_binding_mutless`). Performance observation: a String scan
+(`chars()`/`split()`/`as_str()` ordering comparison) after `push_str`
+construction disables amortization and falls back to O(n²) (details:
+`apps/STRESS.md` (internal), APP-44).
 
 Details: `apps/REPORT.md`, `apps/APPS.md`, `apps/BASELINE.md`,
-`apps/findings/README.md`.
+`apps/findings/README.md` (internal).

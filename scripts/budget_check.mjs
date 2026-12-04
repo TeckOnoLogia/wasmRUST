@@ -40,7 +40,7 @@ for (const f of corpus) {
         }
     } catch (e) {
         failed += 1;
-        console.error('budget: compile fehlgeschlagen: ' + f);
+        console.error('budget: compile failed: ' + f);
     }
 }
 const totalMs = Date.now() - t0;
@@ -90,10 +90,10 @@ const checks = {
     all_compiled: { programs: corpus.length, failed, ok: failed === 0 },
     guest_peak_mib: guest
         ? { value: guest.peak_mib, budget: GUEST_BUDGET_MIB, ok: guest.peak_mib <= GUEST_BUDGET_MIB, source: stagePath }
-        : { value: 0, budget: GUEST_BUDGET_MIB, ok: true, skipped: 'arena-stage.json fehlt (compiler.wasm nicht gebaut)' },
+        : { value: 0, budget: GUEST_BUDGET_MIB, ok: true, skipped: 'arena-stage.json missing (compiler.wasm not built)' },
     guest_stack_budget: guest
         ? { node_stack_kb: guest.node_stack_kb ?? 4000, stages: guestStageDetail, ok: guestStageOk }
-        : { ok: true, skipped: 'kein Gast-Stack-Report' },
+        : { ok: true, skipped: 'no guest stack report' },
 };
 const okAll = Object.values(checks).every((c) => c.ok);
 const report = {
@@ -106,11 +106,11 @@ const report = {
 };
 writeFileSync('compat/j5-budgets.json', JSON.stringify(report, null, 2) + '\n');
 console.log(
-    'J5: ' + corpus.length + ' programme in ' + totalMs + ' ms (budget ' + BUDGET_MS + '), ' +
-    'max modul ' + maxBytes + ' B (budget ' + BUDGET_BYTES + '), determinismus ' +
-    (deterministic ? 'ok' : 'FEHLER') + ', Gast-Peak ' +
-    (guest ? guest.peak_mib + ' MiB (budget ' + GUEST_BUDGET_MIB + ')' : 'uebersprungen') +
-    ', Gast-Stack ' + (guest ? (guestStageOk ? 'ok' : 'FEHLER') : 'uebersprungen') +
+    'J5: ' + corpus.length + ' programs in ' + totalMs + ' ms (budget ' + BUDGET_MS + '), ' +
+    'max module ' + maxBytes + ' B (budget ' + BUDGET_BYTES + '), determinism ' +
+    (deterministic ? 'ok' : 'FAIL') + ', guest peak ' +
+    (guest ? guest.peak_mib + ' MiB (budget ' + GUEST_BUDGET_MIB + ')' : 'skipped') +
+    ', guest stack ' + (guest ? (guestStageOk ? 'ok' : 'FAIL') : 'skipped') +
     ' -> compat/j5-budgets.json',
 );
 process.exit(okAll ? 0 : 1);

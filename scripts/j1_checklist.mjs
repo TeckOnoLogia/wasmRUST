@@ -44,30 +44,30 @@ const corpusApps = countRs('examples/apps');
 const corpusT3 = countRs('examples/t3');
 
 const items = [
-    { id: 'C1', title: 'Module, Pfade, Privacy', status: 'partial', suites: ['e2e', 'regressions'],
-      note: 'Marker/Mangling/pub-Privacy/use-as (e2e), 3-Dateien-Projekte' },
-    { id: 'C2', title: 'Generics, Monomorphisierung', status: 'partial', suites: ['regressions', 'iterators'],
-      note: 'generische Fn/Struct/Enum/Methoden, Vec<T>/Option<T>; Const-Generics offen' },
-    { id: 'C3', title: 'Traits, Derives, Display/Debug', status: 'partial', suites: ['traits', 'format'],
-      note: 'impl for, Bounds-Teilmenge, Display/Debug-Subset, {:#}/{:#?}' },
-    { id: 'C4', title: 'Closures, Iteratoren', status: 'partial', suites: ['iterators'],
+    { id: 'C1', title: 'Modules, paths, privacy', status: 'partial', suites: ['e2e', 'regressions'],
+      note: 'marker/mangling/pub privacy/use-as (e2e), 3-file projects' },
+    { id: 'C2', title: 'Generics, monomorphization', status: 'partial', suites: ['regressions', 'iterators'],
+      note: 'generic fn/struct/enum/methods, Vec<T>/Option<T>; const generics open' },
+    { id: 'C3', title: 'Traits, derives, Display/Debug', status: 'partial', suites: ['traits', 'format'],
+      note: 'impl for, trait bound subset, Display/Debug subset, {:#}/{:#?}' },
+    { id: 'C4', title: 'Closures, iterators', status: 'partial', suites: ['iterators'],
       note: 'map/filter/fold/sum/zip/min/max, take/skip' },
-    { id: 'C5', title: 'Pattern, Enums, Exhaustiveness', status: 'partial', suites: ['patterns'],
-      note: 'Guards, @-Binds, Exhaustiveness, while-let' },
-    { id: 'C6', title: 'Const-Eval, Statics', status: 'partial', suites: ['regressions'],
-      note: 'const-Arithmetik, static-Inline (v2.273); Promotion offen' },
-    { id: 'C7', title: 'macro_rules, Builtins', status: 'partial', suites: ['regressions', 'compile_fail'],
-      note: 'macros_rules-Subset (0-2 Parameter), asserts/format/write/cfg!' },
-    { id: 'C8', title: 'Borrow-Check, NLL', status: 'partial', suites: ['compile_fail'],
-      note: 'Move/NLL/Loop/Teil-Moves als Compile-Fail-Korpus' },
-    { id: 'C9', title: 'Unsafe, Pointer, FFI', status: 'partial', suites: [],
-      note: 'nur toleriert (unsafe-Blöcke), keine Pointer-Semantik' },
-    { id: 'C10', title: 'Drop/RAII, Panic', status: 'partial', suites: ['compile_fail'],
-      note: 'panic!/unreachable!-Lowering; kein Drop' },
-    { id: 'C11', title: 'Fehlerbehandlung, ?-Ketten', status: 'partial', suites: ['regressions', 'compile_fail'],
-      note: 'From/Into/TryFrom, From in ?-Ketten, if let Ok/Err (v2.276/277)' },
-    { id: 'C12', title: 'Attribute, cfg, Features', status: 'partial', suites: ['e2e', 'regressions'],
-      note: 'derive/cfg-Filter, features aus Manifest + --features (v2.278/279)' },
+    { id: 'C5', title: 'Patterns, enums, exhaustiveness', status: 'partial', suites: ['patterns'],
+      note: 'guards, @ binds, exhaustiveness, while-let' },
+    { id: 'C6', title: 'Const eval, statics', status: 'partial', suites: ['regressions'],
+      note: 'const arithmetic, static inlining (v2.273); promotion open' },
+    { id: 'C7', title: 'macro_rules, builtins', status: 'partial', suites: ['regressions', 'compile_fail'],
+      note: 'macro_rules subset (0-2 parameters), asserts/format/write/cfg!' },
+    { id: 'C8', title: 'Borrow check, NLL', status: 'partial', suites: ['compile_fail'],
+      note: 'move/NLL/loop/partial moves as compile-fail corpus' },
+    { id: 'C9', title: 'Unsafe, pointers, FFI', status: 'partial', suites: [],
+      note: 'tolerated only (unsafe blocks), no pointer semantics' },
+    { id: 'C10', title: 'Drop/RAII, panic', status: 'partial', suites: ['compile_fail'],
+      note: 'panic!/unreachable! lowering; no Drop' },
+    { id: 'C11', title: 'Error handling, ? chains', status: 'partial', suites: ['regressions', 'compile_fail'],
+      note: 'From/Into/TryFrom, From in ? chains, if let Ok/Err (v2.276/277)' },
+    { id: 'C12', title: 'Attributes, cfg, features', status: 'partial', suites: ['e2e', 'regressions'],
+      note: 'derive/cfg filtering, features from manifest + --features (v2.278/279)' },
 ];
 
 function goalStatuses() {
@@ -93,7 +93,7 @@ for (const it of items) {
     }
 }
 if (goalAvailable && missingGoals.length > 0) {
-    console.error('J1: Status fehlt fuer: ' + missingGoals.join(', '));
+    console.error('J1: missing status for: ' + missingGoals.join(', '));
     process.exit(1);
 }
 
@@ -120,8 +120,8 @@ const report = {
 writeFileSync('compat/j1-checklist.json', JSON.stringify(report, null, 2) + '\n');
 const totalTests = Object.values(suiteCounts).reduce((a, b) => a + b, 0);
 console.log(
-    'J1: ' + items.length + ' checklisten-items (' +
-    (goalAvailable ? 'Checkliste synchron' : 'ohne Sync') + '), ' + totalTests +
-    ' tests in ' + Object.keys(suiteCounts).length + ' suiten, korpus ' +
-    report.corpus.total + ' programme -> compat/j1-checklist.json',
+    'J1: ' + items.length + ' checklist items (' +
+    (goalAvailable ? 'checklist synced' : 'without sync') + '), ' + totalTests +
+    ' tests in ' + Object.keys(suiteCounts).length + ' suites, corpus ' +
+    report.corpus.total + ' programs -> compat/j1-checklist.json',
 );

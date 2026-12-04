@@ -1,88 +1,88 @@
-# Standardbibliothek — unterstützte APIs
+# Standard library — supported APIs
 
-wasmRUST unterstützt eine **definierte Std-Teilmenge**, nicht die vollständige
-Rust-Standardbibliothek. Dieses Dokument fasst die wichtigsten APIs zusammen.
-Die maschinenlesbare Quelle ist:
+wasmRUST supports a **defined std subset**, not the complete
+Rust standard library. This document summarizes the most important APIs.
+The machine-readable source is:
 
-- `compat/j2-std-report.json` — 146 verifizierte APIs, 16 offene Einträge
-- `compat/std-api-matrix.json` — 1.032 Module / 14.052 Items aus rust-src 1.100
+- `compat/j2-std-report.json` — 146 verified APIs, 16 open entries
+- `compat/std-api-matrix.json` — 1,032 modules / 14,052 items from rust-src 1.100
 
-**Stand:** v2.613 (04.12.2026, inkl. Helper-Runden 13/14).
-„Verifiziert“ heißt: mindestens ein Korpus-/Testfall belegt die API; es ist
-keine Garantie für jeden Sonderfall.
+**Status:** v2.613 (2026-12-04, incl. helper rounds 13/14).
+"Verified" means: at least one corpus/test case covers the API; it is
+not a guarantee for every special case.
 
 ## String / `&str`
 
-| Gruppe | APIs (Auszug) |
+| Group | APIs (excerpt) |
 |---|---|
-| Konstruktion | `String::new`, `String::from`, `str::from_utf8`, `from_utf8_lossy` |
-| Länge/Inhalt | `len`, `is_empty`, `chars`, `bytes`, `as_str`, `as_bytes` |
-| Ändern | `push`, `push_str`, `pop`, `clear`, `insert`, `insert_str`, `remove`, `truncate`, `retain`, `replace_range`, `split_off` |
-| Suchen | `find`, `rfind`, `contains`, `starts_with`, `ends_with`, `split_once`, `rsplit_once`; auch **char-Muster** (`find(':')`, `contains(',')`, …) |
-| Zerlegen | `split`, `splitn`, `rsplitn` (Formen), `split_terminator`, `split_whitespace`, `lines`; char-Trenner (`split(';')`) |
-| Trim/Case | `trim`, `trim_start`, `trim_end`, `trim_matches`, `to_uppercase`, `to_lowercase` (ASCII) |
-| Ersetzen | `replace`, `replacen` (Subset) |
-| Konvertieren | `parse` (Teilmenge), `to_string`, `clone` |
+| Construction | `String::new`, `String::from`, `str::from_utf8`, `from_utf8_lossy` |
+| Length/content | `len`, `is_empty`, `chars`, `bytes`, `as_str`, `as_bytes` |
+| Modifying | `push`, `push_str`, `pop`, `clear`, `insert`, `insert_str`, `remove`, `truncate`, `retain`, `replace_range`, `split_off` |
+| Searching | `find`, `rfind`, `contains`, `starts_with`, `ends_with`, `split_once`, `rsplit_once`; also **char patterns** (`find(':')`, `contains(',')`, …) |
+| Splitting | `split`, `splitn`, `rsplitn` (forms), `split_terminator`, `split_whitespace`, `lines`; char separators (`split(';')`) |
+| Trim/case | `trim`, `trim_start`, `trim_end`, `trim_matches`, `to_uppercase`, `to_lowercase` (ASCII) |
+| Replacing | `replace`, `replacen` (subset) |
+| Converting | `parse` (subset), `to_string`, `clone` |
 
-**Grenzen:** Case/Trim sind ASCII-praktisch; `String::get_mut` und die
-allgemeine `rsplitn`-Methode stehen im j2-Report als offen. `replace` mit
-leerem Muster ist ein Trap.
+**Limits:** case/trim are ASCII-practical; `String::get_mut` and the
+general `rsplitn` method are listed as open in the j2 report. `replace` with an
+empty pattern is a trap.
 
-**Performance:** `push_str`/`push(char)` allozieren pro Aufruf einen neuen Puffer (kein
-amortisiertes Wachstum); wiederholtes Anhängen in Schleifen ist O(n²).
-Messreihe: 5k×2 ~250 MiB, 10k×1 (`push(char)`) ~500 MiB, 10k×4 Zeichen
-Stage 1 amortisiert String-Lokale und by-value `mut String`-Parameter
-(40k/100k → 42–46 ms, 64 MiB); Fallback O(n²) für Felder, `Vec<String>`,
-`&mut`-Param, Rückgaben und Strings mit Kopie/Vergleich/Format.
+**Performance:** `push_str`/`push(char)` allocate a new buffer per call (no
+amortized growth); repeated appending in loops is O(n²).
+Measurement series: 5k×2 ~250 MiB, 10k×1 (`push(char)`) ~500 MiB, 10k×4 characters;
+Stage 1 amortizes String locals and by-value `mut String` parameters
+(40k/100k → 42–46 ms, 64 MiB); fallback O(n²) for fields, `Vec<String>`,
+`&mut` params, returns, and strings with copy/comparison/format.
 
-## `Vec<T>` und Vec-ähnliche Container
+## `Vec<T>` and Vec-like containers
 
-| Gruppe | APIs (Auszug) |
+| Group | APIs (excerpt) |
 |---|---|
-| Konstruktion | `Vec::new`, `with_capacity` |
-| Länge | `len`, `is_empty`, `clear`, `truncate`, `resize` |
-| Elemente | `push`, `pop`, `insert`, `remove`, `swap_remove`, `get`, `first`, `last`; `v[i].len()/is_empty()`, `v[i][j]` lesen/schreiben |
-| Sortieren | `sort`, `sort_by`, `sort_by_key`, `sort_unstable` |
-| Filtern | `retain`, `dedup`, `drain`, `split_off` |
+| Construction | `Vec::new`, `with_capacity` |
+| Length | `len`, `is_empty`, `clear`, `truncate`, `resize` |
+| Elements | `push`, `pop`, `insert`, `remove`, `swap_remove`, `get`, `first`, `last`; `v[i].len()/is_empty()`, `v[i][j]` read/write |
+| Sorting | `sort`, `sort_by`, `sort_by_key`, `sort_unstable` |
+| Filtering | `retain`, `dedup`, `drain`, `split_off` |
 | Iteration | `iter`, `into_iter`, `iter_mut`, `windows`, `chunks` |
-| Sonstiges | `contains`, `extend`, `swap`, `resize` |
+| Other | `contains`, `extend`, `swap`, `resize` |
 
-`VecDeque`, `LinkedList` und `BinaryHeap` werden über die Vec-Repräsentation
-unterstützt (Push/Pop/Front/Back/Peek in der dokumentierten Teilmenge).
-`Vec<u8>` hat Stride 1 (echte Byte-Vektoren). `Vec<Vec<T>>` akzeptiert
-`v.push(vec![…])` direkt, auch leer und als Ausdruck.
+`VecDeque`, `LinkedList`, and `BinaryHeap` are supported via the Vec
+representation (push/pop/front/back/peek in the documented subset).
+`Vec<u8>` has stride 1 (real byte vectors). `Vec<Vec<T>>` accepts
+`v.push(vec![…])` directly, also empty and as an expression.
 
 ## Collections
 
-| Typ | Unterstützung |
+| Type | Support |
 |---|---|
-| `HashMap` | `new`, `insert`, `get`, `get_mut`, `contains_key`, `remove`, `len`, `keys`, `values`, `entry` (Subset) |
-| `BTreeMap` | wie HashMap + sortierte Iteration + `range` + `into_keys`/`into_values` (Subset) |
+| `HashMap` | `new`, `insert`, `get`, `get_mut`, `contains_key`, `remove`, `len`, `keys`, `values`, `entry` (subset) |
+| `BTreeMap` | like HashMap + sorted iteration + `range` + `into_keys`/`into_values` (subset) |
 | `HashSet` | `new`, `insert`, `contains`, `remove`, `len` |
-| `BTreeSet` | wie HashSet + sortierte Iteration |
+| `BTreeSet` | like HashSet + sorted iteration |
 | `VecDeque` | `new`, `push_back`, `push_front`, `pop_front`, `pop_back`, `front`, `back`, `len` |
-| `LinkedList` | Vec-Repräsentation, Push/Pop/Front/Back |
-| `BinaryHeap` | `push`, `pop`/`peek` als Max-Heap-Subset |
+| `LinkedList` | Vec representation, push/pop/front/back |
+| `BinaryHeap` | `push`, `pop`/`peek` as a max-heap subset |
 
-Maps/Sets sind **Vec-basiert** (O(n)); BTree-Container sortieren bei der
-Iteration. Das ist für kleine/mittlere Projekte gedacht, nicht für
-Hochlast-Indexstrukturen.
+Maps/sets are **Vec-based** (O(n)); BTree containers sort during
+iteration. This is intended for small/medium projects, not for
+high-load index structures.
 
 ## `Option` / `Result`
 
-| Typ | APIs |
+| Type | APIs |
 |---|---|
-| `Option` | `is_some`, `is_none`, `unwrap`, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `map`, `and_then(fn)`, `filter(..)`, `take`, `replace` (if-let/Option-Lokale) |
-| `Result` | `is_ok`, `is_err`, `unwrap`, `expect`, `unwrap_or`, `map`, `map_err`, `ok`, `err`; Result-Lokale mit skalar/String/benanntem Payload, `match res` (Statement/Ausdruck), `if let Ok/Err`; **Unit-Ok `Result<(), E>` vollständig** (`Ok(())`/`Err(())`, Match, `if let`, Return, `?`) |
-| `?` | `Option`/`Result`, `From`-Konvertierung in `?`-Ketten (Teilmenge); slot-kompatible Payloads; `ok_or(..)?`/`ok_or_else(..)?` |
+| `Option` | `is_some`, `is_none`, `unwrap`, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `map`, `and_then(fn)`, `filter(..)`, `take`, `replace` (if-let/Option locals) |
+| `Result` | `is_ok`, `is_err`, `unwrap`, `expect`, `unwrap_or`, `map`, `map_err`, `ok`, `err`; Result locals with scalar/String/named payload, `match res` (statement/expression), `if let Ok/Err`; **Unit-Ok `Result<(), E>` complete** (`Ok(())`/`Err(())`, match, `if let`, return, `?`) |
+| `?` | `Option`/`Result`, `From` conversion in `?` chains (subset); slot-compatible payloads; `ok_or(..)?`/`ok_or_else(..)?` |
 
-**Result-Grenzen (v2.613):** `Result<(), E>` (Unit-Ok) ist vollständig;
-verkettete Adapter (`ok_or`, `ok_or_else`, `map_err`, `and_then`, `filter`,
-`take`) werden nur in den dokumentierten Einzel-/Testformen unterstützt.
+**Result limits (v2.613):** `Result<(), E>` (unit-Ok) is complete;
+chained adapters (`ok_or`, `ok_or_else`, `map_err`, `and_then`, `filter`,
+`take`) are supported only in the documented individual/test forms.
 
-## Iteratoren
+## Iterators
 
-Unterstützt werden u. a.:
+Supported include:
 
 - `map`, `filter`, `filter_map`, `fold`, `sum`, `count`, `any`, `all`
 - `take_while(..).count()`, `skip_while(..).count()`
@@ -90,159 +90,160 @@ Unterstützt werden u. a.:
 - `find`, `position`, `rposition`, `min`, `max`, `min_by`, `max_by`, `min_by_key`, `max_by_key`
 - `filter(..).min()/max()`, `filter(..).min_by_key()/max_by_key()`, `filter(..).min_by()/max_by()`
 - `filter(..).position()`, `filter(..).find()`, `filter(..).last()`, `filter(..).any()/all()`, `filter(..).sum()`
-- `enumerate`, `rev`, `take`, `skip`, `zip`, `chain`, `flat_map` (Subset)
-- `for` über Vecs, Ranges, `split`/`lines`/`split_whitespace`, Adapter-Ketten
+- `enumerate`, `rev`, `take`, `skip`, `zip`, `chain`, `flat_map` (subset)
+- `for` over Vecs, ranges, `split`/`lines`/`split_whitespace`, adapter chains
 
-Nicht unterstützt sind beliebige Iterator-Trait-Bounds, generische
-Adapter-Kombinationen außerhalb der getesteten Muster und echte `spawn`-Tasks.
+Not supported are arbitrary iterator trait bounds, generic
+adapter combinations outside the tested patterns, and real `spawn` tasks.
 
 ## Async (D7)
 
-- **Unterstützt:** `async fn`, `async`/`async move`-Blöcke, `.await`,
-  `block_on` und `join!` für Ready-Futures (Subset-Intrinsics), inklusive
-  Yields in Schleifen/`if`/`match`/`while let`.
-- **Offen:** Async-Closures (`|x| async move { .. }`), async-Funktionen mit
-  Struct-Rückgabe, `await` in Nicht-`async`-fn sowie echte Executor-/
-  Spawn-/Waker-Semantik (Oracle O32/O33). Es gibt keinen IO-/Timer-/
-  Thread-Executor.
+- **Supported:** `async fn`, `async`/`async move` blocks, `.await`,
+  `block_on`, and `join!` for ready futures (subset intrinsics), including
+  yields in loops/`if`/`match`/`while let`.
+- **Open:** async closures (`|x| async move { .. }`), async functions with
+  struct returns, `await` in non-`async` fns, as well as real executor/
+  spawn/waker semantics (oracle O32/O33). There is no IO/timer/
+  thread executor.
 
-## Formatierung
+## Formatting
 
 - `format!`, `write!`, `writeln!`, `println!`/`print!`
 - `{}`/`{:?}`/`{:#?}`/`{:#}`
-- Breite, Füllzeichen, Ausrichtung `<`/`>`/`^`
-- `{:x}`/`{:X}`/`{:b}`/`{:o}`, Float-Präzision `{:.p}`, `{:e}`/`{:E}`
-- `Display`/`Debug` (derive und explizit) für die Teilmenge
-- Grenzen: sehr große Float-Magnituden/Präzisionen, vollständige
-  Unicode-Formatierung und beliebige Spec-Kombinationen sind offen.
+- width, fill character, alignment `<`/`>`/`^`
+- `{:x}`/`{:X}`/`{:b}`/`{:o}`, float precision `{:.p}`, `{:e}`/`{:E}`
+- `Display`/`Debug` (derive and explicit) for the subset
+- Limits: very large float magnitudes/precisions, full
+  Unicode formatting, and arbitrary spec combinations are open.
 
-## Dateisystem / VFS
+## Filesystem / VFS
 
-| API | Verhalten |
+| API | Behavior |
 |---|---|
-| `fs::write`, `fs::read_to_string` | In-Memory-VFS |
+| `fs::write`, `fs::read_to_string` | in-memory VFS |
 | `fs::exists`, `fs::remove_file`, `fs::remove_dir`, `fs::remove_dir_all` | VFS |
-| `fs::create_dir`, `fs::create_dir_all` | virtuelle Verzeichnisse |
-| `fs::read_dir` | VFS-Listing, Pfadnormalisierung |
+| `fs::create_dir`, `fs::create_dir_all` | virtual directories |
+| `fs::read_dir` | VFS listing, path normalization |
 | `fs::rename`, `fs::copy` | VFS |
 | `fs::file_size`, `fs::is_dir`, `fs::is_file` | VFS |
 
-Im Browser wird die VFS über OPFS/Service-Worker angebunden; native Läufe
-nutzen den VFS-Mount-Treiber. `std::env`, `time` (außer `Duration`), `thread`, `net`, `Path` und
-`Metadata` sind **nicht** Teil der 1.0-Teilmenge. (Hinweis: `std::path`
-ist seit v2.613 als String-Alias umgesetzt.)
+In the browser, the VFS is bound via OPFS/service worker; native runs
+use the VFS mount driver. `std::env`, `time` (except `Duration`), `thread`, `net`, `Path`, and
+`Metadata` are **not** part of the 1.0 subset. (Note: `std::path`
+has been implemented as a String alias since v2.613.)
 
-**D6-Grenzen:** **`std::time::Duration` ist implementiert** (`from_secs`,
+**D6 limits:** **`std::time::Duration` is implemented** (`from_secs`,
 `from_millis`, `from_micros`, `from_nanos`, `new`, `from_secs_f64/f32`,
 `as_secs/_millis/_micros/_nanos`, `subsec_*`, `as_secs_f64/f32`,
-`checked_add/sub/mul/div`, Arithmetik). **`std::env` ist für wasm-Ziele
-statisch implementiert:** `var` → immer `Err`, `var_os` → `None`,
-`args()` → 0 Argumente, `set_var`/`remove_var` trappen (rustc-wasm-Parität).
-**`SystemTime`/`UNIX_EPOCH` ist implementiert:** `UNIX_EPOCH`,
-`SystemTime`-i64-Nanosekunden, `checked_add`, `duration_since` plus
-`is_ok`/`is_err` und `if let Ok(d)`; `now()` bleibt auf
-`wasm32-unknown-unknown` unimplementiert (Trap). **`std::path` ist als
-String-Alias implementiert:** `Path`/`PathBuf`, `Path::new` (Identität),
+`checked_add/sub/mul/div`, arithmetic). **`std::env` is implemented
+statically for wasm targets:** `var` → always `Err`, `var_os` → `None`,
+`args()` → 0 arguments, `set_var`/`remove_var` trap (rustc-wasm parity).
+**`SystemTime`/`UNIX_EPOCH` is implemented:** `UNIX_EPOCH`,
+`SystemTime` i64 nanoseconds, `checked_add`, `duration_since` plus
+`is_ok`/`is_err` and `if let Ok(d)`; `now()` remains
+unimplemented on `wasm32-unknown-unknown` (trap). **`std::path` is implemented as a
+String alias:** `Path`/`PathBuf`, `Path::new` (identity),
 `file_name`/`extension`/`file_stem`/`parent` (Option<String>),
 `components()` (split), `starts_with`, `to_string_lossy`; `is_absolute`
-matcht rustc-wasm (dort immer `false`). Export-Signaturen mit
-`Option`/`Result`/`String`/`Vec` werden unter
-`#![deny(improper_ctypes_definitions)]` korrekt abgelehnt (alle sechs
-`compile_fail`-Fälle). D6: **28 grün / 0 rot / 6 abgelehnt** (Oracle,
+matches rustc-wasm (always `false` there). Export signatures with
+`Option`/`Result`/`String`/`Vec` are correctly rejected under
+`#![deny(improper_ctypes_definitions)]` (all six
+`compile_fail` cases). D6: **28 green / 0 red / 6 rejected** (oracle,
 v2.613).
 
-## Host-ABI (D4-Prototyp)
+## Host ABI (D4 prototype)
 
-`hostabi/` ist ein hostseitiger Prototyp für `fs`, `path`, `time`, `env` und
-`io` (VFS/OPFS/Node-Adapter, Capabilities, ABI v1). Er ist **nicht** in
-`compiler::compile`, den Emitter oder den Glue-Pfad eingebunden; die
-bestehenden Builtins/VFS bleiben aktiv.
+`hostabi/` (internal, not part of this public snapshot) is a host-side
+prototype for `fs`, `path`, `time`, `env`, and
+`io` (VFS/OPFS/Node adapters, capabilities, ABI v1). It is **not** wired into
+`compiler::compile`, the emitter, or the glue path; the
+existing builtins/VFS remain active.
 
 - Tests: `node hostabi/run_hostabi.mjs` → **141/141 OK**;
-  `node hostabi/demo_hostabi.mjs` ist das End-to-End-Beispiel.
-- ABI v1: `wasmrust.*`-Importe oder HostEnv-Block (Memory-Modus, Zeiger
-  1016), stabile Fehlercodes, Default-Deny-Capabilities (`clock`, `env`,
+  `node hostabi/demo_hostabi.mjs` is the end-to-end example.
+- ABI v1: `wasmrust.*` imports or HostEnv block (memory mode, pointer
+  1016), stable error codes, default-deny capabilities (`clock`, `env`,
   `args`, `cwd`, `fs`, `stdio`).
-- Pfade POSIX/UTF-8 und auf die VFS begrenzt; Env nur per Allowlist (keine
-  `process.env`-Spiegelung); Clock deterministisch (Default fest).
-- `fs_roundtrip` läuft als E2E-Test über Memory, Node-Adapter, Fake-OPFS
-  und Import-ABI. Die File-/Handle-ABI **v1** ist hostseitig fertig
+- Paths POSIX/UTF-8 and limited to the VFS; env only via allowlist (no
+  `process.env` mirroring); clock deterministic (fixed default).
+- `fs_roundtrip` runs as an E2E test across memory, Node adapter, fake OPFS,
+  and import ABI. The file/handle ABI **v1** is finished on the host side
   (`file_open/read/write/seek/tell/flush/close`, `FileTable`, max. 64
-  Handles/128 MiB, Flags/Modus-Deny); im Kern fehlen Handle-Typ und
-  `std::fs::File`/`OpenOptions`. Memory-Modus-Handles sind ABI-2.
-- Die Integrationscheckliste (std-Pfade, Path/Duration/`io::Error`,
-  Result-Signaturen, Result-Match, HostRuntime/Capabilities, Native-libc,
-  Kern-Handle-Typ) steht in `hostabi/INTEGRATION.md`; Details in
-  `hostabi/REPORT.md` und `hostabi/API-MATRIX.md`.
+  handles/128 MiB, flags/mode deny); the core still lacks the handle type and
+  `std::fs::File`/`OpenOptions`. Memory-mode handles are ABI-2.
+- The integration checklist (std paths, Path/Duration/`io::Error`,
+  Result signatures, Result match, HostRuntime/capabilities, native libc,
+  core handle type) is in `hostabi/INTEGRATION.md`; details in
+  `hostabi/REPORT.md` and `hostabi/API-MATRIX.md`.
 
-## Speicher-/Indexgrenzen
+## Memory/index limits
 
-- `v[i]`-Lesen (Skalar/String/Bytes) prüft `0 <= i < len`; OOB → Trap
-  (rustc-Parität, `vec_index_oob`/`vec_string_read_oob`/
-  `vec_byte_read_oob` grün). Seit dem String-Store-Fix prüft auch
-  `v[i] = s` auf `Vec<String>` (`vec_string_store_oob` grün).
-- **Bounds-Fälle 23/23 grün (11 Pfadklassen abgedeckt):** `StoreIndex`
-  skalar/Named/Byte, `LoadAt` Named, Doppelindex-Lesen (innen/außen),
-  Doppelindex-Store und `StrSlice` (Ober-/Untergrenze) sind geprüft.
-  Zusätzlich sind `v[i].len()`/`is_empty()` (Index-/Feld-/VecVec-Pfad)
-  sowie `Vec::with_capacity`-Groessenüberläufe abgesichert (F13/F14).
-- **`entry()`-Bindungsform (behoben):** `let mut c = m.entry(k).or_insert(0);
-  *c += 1;` schreibt zurück; Differential **34/34**, Oracle-Entry-Fälle
-  grün. Offen bleiben Inline-`*m.entry(..) += 1` und String-Entry-Bindungen.
+- `v[i]` reads (scalar/String/bytes) check `0 <= i < len`; OOB → trap
+  (rustc parity, `vec_index_oob`/`vec_string_read_oob`/
+  `vec_byte_read_oob` green). Since the String-store fix, `v[i] = s` on
+  `Vec<String>` is also checked (`vec_string_store_oob` green).
+- **Bounds cases 23/23 green (11 path classes covered):** `StoreIndex`
+  scalar/named/byte, `LoadAt` named, double-index reads (inner/outer),
+  double-index store, and `StrSlice` (upper/lower bound) are checked.
+  Additionally, `v[i].len()`/`is_empty()` (index/field/VecVec path)
+  and `Vec::with_capacity` size overflows are guarded (F13/F14).
+- **`entry()` binding form (fixed):** `let mut c = m.entry(k).or_insert(0);
+  *c += 1;` writes back; differential **34/34**, oracle entry cases
+  green. Open remain inline `*m.entry(..) += 1` and String entry bindings.
 
-## Speicher / smarte Pointer
+## Memory / smart pointers
 
-- `Box<T>`: 1-Zeiger-Modell; `Box::new`, Deref-Lesen, `Box::into_raw`/`from_raw`
-  (C9-Vorbereitung, noch nicht vollständig)
-- `Rc<T>`/`Arc<T>`: Wert-Subset, `clone` = Wertkopie, `strong_count` = 1;
-  **kein** Refcount/Sharing
-- `Cell<T>`/`RefCell<T>`: Wert-Subset (`get`/`set`/`replace`/`borrow`)
-- `Cow<str>`/`Cow<[T]>`: Wert-Subset
-- `mem`: `swap`, `replace`, `take`, `forget`, `drop`, `ManuallyDrop`-Subset,
-  `needs_drop`, `size_of`/`align_of` (skalare Typen)
-- `Drop`-Trait und Auto-Drops für die Teilmenge
+- `Box<T>`: 1-pointer model; `Box::new`, deref reads, `Box::into_raw`/`from_raw`
+  (C9 preparation, not yet complete)
+- `Rc<T>`/`Arc<T>`: value subset, `clone` = value copy, `strong_count` = 1;
+  **no** refcount/sharing
+- `Cell<T>`/`RefCell<T>`: value subset (`get`/`set`/`replace`/`borrow`)
+- `Cow<str>`/`Cow<[T]>`: value subset
+- `mem`: `swap`, `replace`, `take`, `forget`, `drop`, `ManuallyDrop` subset,
+  `needs_drop`, `size_of`/`align_of` (scalar types)
+- `Drop` trait and auto-drops for the subset
 
-## Offene Punkte (j2-Report)
+## Open items (j2 report)
 
-| API/Bereich | Status |
+| API/area | Status |
 |---|---|
-| `Result<(), E>` (Unit-Ok) in Annotation/Lokale/`match`/`if let` | **behoben** (Oracle O68, 9/9 Formen grün) |
-| verkettete Option-/Result-Adapter (`ok_or`, `ok_or_else`, `map_err`, `and_then`, `filter`, `take`) | offen (Oracle O21; Einzelformen vorhanden) |
-| `String::get_mut`, `String::rsplitn` | offen |
-| String-Feld-Methoden (`feld.push_str(..)`, `feld.as_str()` auf lokalem Feld) | offen (Apps-Findings P0; `as_str` auch auf lokaler String-Variable P1) |
-| Tupel-Rückgabe mit `String` | offen (Apps-Finding) |
-| `Vec<char>` per `collect` | offen (Apps-Finding) |
-| `HashMap::iter().next()`, `entry().and_modify` mit String-Defaults | offen (einzelne Formen ggf. vorhanden) |
-| `Rc`/`Arc`-Refcount + Drop | bewusst Wert-Subset |
-| echte Trait-Objekt-Vtables, GATs | offen (C3) |
-| async State-Machine/`spawn` | Teilmenge (Ready-Futures) |
-| Async-Closures, async Struct-Return, `await` in sync fn (D7) | offen (Oracle O32/O33) |
-| `std::time::Duration` (D6) | **implementiert** (from_*/as_*/subsec_*/checked_*, Arithmetik; Oracle 8/8) |
-| `std::env` (`var`/`var_os`/`args`/`set_var`/`remove_var`, wasm-statisch) (D6) | **implementiert** (Err/None/0-Args, set/remove trappen) |
-| `std::path` (`Path`/`PathBuf`) (D6) | **implementiert** (Oracle 7/7) |
-| `SystemTime`/`UNIX_EPOCH`/`duration_since` (D6) | **implementiert** (Oracle 4/4) |
-| Export-ABI-Ablehnung (`Option`/`Result`/`String`/`Vec`) | **implementiert** (deny-Attribut, 6/6) |
-| Export-ABI-Ablehnung (`Option`/`Result`/`String`/`Vec`) | offen (6 compile_fail, v2.613) |
-| `std::thread`, `std::net`, `Metadata` (D4) | offen |
-| Vec-Index-Bounds | 23/23 Orakelfälle grün (Store/Named/Byte/VecVec/LoadAt/StrSlice) |
-| `entry()`-Bindungsform (`let mut c = entry().or_insert(0); *c += 1`) | behoben (Entry-Referenz); Inline-`*m.entry(..) += 1`/String-Bindungen offen |
-| `push_str`/`push(char)`-Wachstum | offen (O(n²), 10k×1 ≈ 500 MiB, 10k×4 ≈ 2,0 GiB Guest) |
-| Unsafe-Pointer-Semantik | offen (C9) |
-| `proc-macros`, `build.rs` | T4, im 1.0-Vertrag abgelehnt |
+| `Result<(), E>` (unit-Ok) in annotation/local/`match`/`if let` | **fixed** (oracle O68, 9/9 forms green) |
+| chained Option/Result adapters (`ok_or`, `ok_or_else`, `map_err`, `and_then`, `filter`, `take`) | open (oracle O21; individual forms available) |
+| `String::get_mut`, `String::rsplitn` | open |
+| String field methods (`field.push_str(..)`, `field.as_str()` on a local field) | open (apps findings P0; `as_str` also on a local String variable P1) |
+| tuple return with `String` | open (apps finding) |
+| `Vec<char>` via `collect` | open (apps finding) |
+| `HashMap::iter().next()`, `entry().and_modify` with String defaults | open (individual forms may be available) |
+| `Rc`/`Arc` refcount + drop | intentionally value subset |
+| real trait-object vtables, GATs | open (C3) |
+| async state machine/`spawn` | subset (ready futures) |
+| async closures, async struct return, `await` in sync fn (D7) | open (oracle O32/O33) |
+| `std::time::Duration` (D6) | **implemented** (from_*/as_*/subsec_*/checked_*, arithmetic; oracle 8/8) |
+| `std::env` (`var`/`var_os`/`args`/`set_var`/`remove_var`, WASM-static) (D6) | **implemented** (Err/None/0 args, set/remove trap) |
+| `std::path` (`Path`/`PathBuf`) (D6) | **implemented** (oracle 7/7) |
+| `SystemTime`/`UNIX_EPOCH`/`duration_since` (D6) | **implemented** (oracle 4/4) |
+| export ABI rejection (`Option`/`Result`/`String`/`Vec`) | **implemented** (deny attribute, 6/6) |
+| export ABI rejection (`Option`/`Result`/`String`/`Vec`) | open (6 compile_fail, v2.613) |
+| `std::thread`, `std::net`, `Metadata` (D4) | open |
+| Vec index bounds | 23/23 oracle cases green (store/named/byte/VecVec/LoadAt/StrSlice) |
+| `entry()` binding form (`let mut c = entry().or_insert(0); *c += 1`) | fixed (entry reference); inline `*m.entry(..) += 1`/String bindings open |
+| `push_str`/`push(char)` growth | open (O(n²), 10k×1 ≈ 500 MiB, 10k×4 ≈ 2.0 GiB guest) |
+| unsafe pointer semantics | open (C9) |
+| `proc-macros`, `build.rs` | T4, rejected in the 1.0 contract |
 
-## Wie prüfe ich eine API?
+## How do I check an API?
 
 ```sh
-wasmrustwasm check projekt.zip --json
-wasmrustwasm build projekt.zip -o out.zip
+wasmrustwasm check project.zip --json
+wasmrustwasm build project.zip -o out.zip
 ```
 
-Bei fehlender API nennt der Typecheck die Methode und den Empfängertyp.
-Für neue APIs: [`development.md`](development.md) und [`testing.md`](testing.md).
+If an API is missing, the typecheck names the method and the receiver type.
+For new APIs: [`development.md`](development.md) and [`testing.md`](testing.md).
 
-## Quellen
+## Sources
 
 - `compat/j2-std-report.json` (146/16)
-- `compat/std-api-matrix.json` (1.032 Module)
-- [`subset.md`](subset.md) — Sprach-/Std-Grenzen
-- [`usage.md`](usage.md) — CLI/JS-API
+- `compat/std-api-matrix.json` (1,032 modules)
+- [`subset.md`](subset.md) — language/std limits
+- [`usage.md`](usage.md) — CLI/JS API

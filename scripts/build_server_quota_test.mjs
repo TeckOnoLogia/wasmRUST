@@ -27,18 +27,18 @@ async function waitReady() {
         }
         await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error('server nicht bereit');
+    throw new Error('server not ready');
 }
 try {
     const h = await waitReady();
-    if (h.quota !== 1) throw new Error('health quota falsch: ' + h.quota);
+    if (h.quota !== 1) throw new Error('health quota wrong: ' + h.quota);
     const headers = { 'content-type': 'application/zip', authorization: 'Bearer ' + token };
     const r1 = await fetch(base + '/build?name=q', { method: 'POST', headers, body: projectZip });
-    if (!r1.ok) throw new Error('erster build fehlgeschlagen: ' + r1.status);
+    if (!r1.ok) throw new Error('first build failed: ' + r1.status);
     const r2 = await fetch(base + '/build?name=q', { method: 'POST', headers, body: projectZip });
-    if (r2.status !== 429) throw new Error('quota nicht erzwungen: ' + r2.status);
+    if (r2.status !== 429) throw new Error('quota not enforced: ' + r2.status);
     const text = await r2.text();
-    if (!text.includes('quota')) throw new Error('quota-fehlertext fehlt: ' + text);
+    if (!text.includes('quota')) throw new Error('quota error text missing: ' + text);
     console.log('quota=ok');
 } finally {
     child.kill('SIGINT');

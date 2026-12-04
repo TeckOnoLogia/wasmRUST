@@ -171,7 +171,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002283647066189192,
         "compile": 0.051202058329278384,
@@ -236,7 +236,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0023511514157722297,
         "compile": 0.14185987130670788,
@@ -303,7 +303,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0016729910088416173,
         "compile": 0.125131161881215,
@@ -368,7 +368,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0013885381692121121,
         "compile": 0.14060062946955784,
@@ -435,7 +435,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0018090938447171592,
         "compile": 0.1481431361107195,
@@ -502,7 +502,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0026257878906438023,
         "compile": 0.093252358205738,
@@ -569,7 +569,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.003021032149894669,
         "compile": 0.09563054824758817,
@@ -636,7 +636,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0014555279231541047,
         "compile": 0.16162262737546443,
@@ -701,7 +701,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.004713796470008539,
         "compile": 0.10477050371040235,
@@ -770,7 +770,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0030481307517788883,
         "compile": 0.08049827615842797,
@@ -835,7 +835,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0021879184332128,
         "compile": 0.0830299497831853,
@@ -900,7 +900,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002842974219053404,
         "compile": 0.10018363266947042,
@@ -965,7 +965,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002503662835096552,
         "compile": 0.08987543797969486,
@@ -1032,7 +1032,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0019159775569384512,
         "compile": 0.14931503176920896,
@@ -1099,7 +1099,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.003513389926260888,
         "compile": 0.09159090479385289,
@@ -1166,7 +1166,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0019711998247822376,
         "compile": 0.13503701027625734,
@@ -1231,7 +1231,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0025827312011369955,
         "compile": 0.09703675617406536,
@@ -1296,7 +1296,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0016618421641624017,
         "compile": 0.08603879759913603,
@@ -1363,7 +1363,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0031549028132405446,
         "compile": 0.08017759204758908,
@@ -1428,7 +1428,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.004778197373049946,
         "compile": 0.1578346368989465,
@@ -1493,7 +1493,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0015795406184945203,
         "compile": 0.12141800342653374,
@@ -1560,7 +1560,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0034156760772659734,
         "compile": 0.08819247488480597,
@@ -1627,7 +1627,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.004465884212860805,
         "compile": 0.08622592953010633,
@@ -1694,7 +1694,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0019010484079730779,
         "compile": 0.13067088162083745,
@@ -1761,7 +1761,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002707082202032322,
         "compile": 0.08501860667581049,
@@ -1826,7 +1826,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0011577944016648285,
         "compile": 0.13242737124431073,
@@ -1893,7 +1893,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0013411715976036072,
         "compile": 0.1435623965368467,
@@ -1962,7 +1962,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.001254443078246664,
         "compile": 0.09344528624777718,
@@ -2027,7 +2027,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0008250480602958084,
         "compile": 0.14100882412176532,
@@ -2094,7 +2094,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0035322763461904543,
         "compile": 0.0972577155303986,
@@ -2161,7 +2161,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0029342281194372705,
         "compile": 0.12772260029134708,
@@ -2228,7 +2228,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.00311279258945317,
         "compile": 0.09554300224209264,
@@ -2295,7 +2295,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0018475448576045432,
         "compile": 0.14233029109142978,
@@ -2362,7 +2362,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002719505372885786,
         "compile": 0.0840492275024728,
@@ -2429,7 +2429,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.004211885207822231,
         "compile": 0.07768099819267008,
@@ -2496,7 +2496,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.003219127688540689,
         "compile": 0.12213233752710974,
@@ -2563,7 +2563,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002606051472307447,
         "compile": 0.0795683923088134,
@@ -2630,7 +2630,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0018596800454090548,
         "compile": 0.1321753078728078,
@@ -2695,7 +2695,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.00226391229191708,
         "compile": 0.13458396447443294,
@@ -2762,7 +2762,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.00233772930968697,
         "compile": 0.08994227980171045,
@@ -2827,7 +2827,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0010626614139581608,
         "compile": 0.1558206206780601,
@@ -2894,7 +2894,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0022711716756891294,
         "compile": 0.1298247376759292,
@@ -2961,7 +2961,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0011887039447383634,
         "compile": 0.13582161819840927,
@@ -3028,7 +3028,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0031745226303859365,
         "compile": 0.06705431156841744,
@@ -3093,7 +3093,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002042465364290785,
         "compile": 0.0707283488752144,
@@ -3158,7 +3158,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0016243570895814736,
         "compile": 0.06513292872035409,
@@ -3225,7 +3225,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0036518462316953134,
         "compile": 0.09735207305368046,
@@ -3292,7 +3292,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0017755447226622824,
         "compile": 0.1240319852135204,
@@ -3359,7 +3359,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.002730034695474798,
         "compile": 0.08195551836207658,
@@ -3424,7 +3424,7 @@
       },
       "match": true,
       "first_diff": null,
-      "status": "grün",
+      "status": "green",
       "ratios": {
         "size": 0.0010236142377816576,
         "compile": 0.08506217802376045,

@@ -135,4 +135,4 @@ const report = {
     all_ok: allOk,
 };
 writeFileSync(join(root, 'compat', 'arena-stage.json'), JSON.stringify(report, null, 2) + '\n');
-console.log('arena-stage: peak ' + peak + ' MiB, alle stufen ' + (allOk ? 'ok' : 'FEHLER') + ' -> compat/arena-stage.json');
+console.log('arena-stage: peak ' + peak + ' MiB, all stages ' + (allOk ? 'ok' : 'FAIL') + ' -> compat/arena-stage.json');

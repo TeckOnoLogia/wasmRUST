@@ -1,96 +1,96 @@
-# wasmRUST im Browser (serverlos)
+# wasmRUST in the browser (serverless)
 
-wasmRUST ist ein eigenständiger Compiler für eine Rust-Teilmenge, der direkt
-WebAssembly emittiert. Der **Browser-Builder** kompiliert ein Projekt (T0/T1)
-komplett im Browser — ohne Build-Server, ohne cargo, ohne externe Dienste.
-Das Ergebnis ist ein `.wasm`, das sofort in der Seite instanziiert und ausgeführt
-werden kann.
+wasmRUST is a standalone compiler for a Rust subset that emits WebAssembly
+directly. The **browser builder** compiles a project (T0/T1) entirely in the
+browser — without a build server, without cargo, without external services.
+The result is a `.wasm` that can be instantiated and executed in the page
+immediately.
 
 - Builder: `examples/builder_web/`
-- Fertiges Paket: `dist/` (`compiler.wasm` + `wasmrust.js`)
-- Technischer Smoke: `scripts/browser_smoke.mjs` (Headless-Chrome)
-- Zielplattform: `wasm32-unknown-unknown` (Browser/Worker); native Targets sind
-  ein separates Ziel (`build-native`, C-Backend).
+- Ready-to-use package: `dist/` (`compiler.wasm` + `wasmrust.js`)
+- Technical smoke: `scripts/browser_smoke.mjs` (headless Chrome)
+- Target platform: `wasm32-unknown-unknown` (browser/worker); native targets are
+  a separate goal (`build-native`, C backend).
 
-## Schnellstart (lokal)
+## Quick start (local)
 
 ```sh
-# im Repository-Root: Wasm + JS-Treiber erzeugen
+# in the repository root: generate Wasm + JS driver
 ./scripts/dist.sh
 
-# statischen Server starten
+# start a static server
 python3 -m http.server 8000
 # Browser: http://localhost:8000/examples/builder_web/
 ```
 
-Der Builder sucht `compiler.wasm`/`wasmrust.js` relativ zu `app.mjs` in
-`../../dist/`, `../dist/`, `./dist/` und lokalen/Repo-Fallbacks
+The builder looks for `compiler.wasm`/`wasmrust.js` relative to `app.mjs` in
+`../../dist/`, `../dist/`, `./dist/`, and local/repo fallbacks
 (`./compiler.wasm`, `./wasmrust.js`, `../../target/wasmrustwasm/compiler.wasm`,
-`../../scripts/rust_runner.mjs`). Details und Deployment-Layouts:
-[`Statisches Deployment`](#statisches-deployment). Beides ist per URL
-überschreibbar:
+`../../scripts/rust_runner.mjs`). Details and deployment layouts:
+[`Static deployment`](#static-deployment). Both can be overridden via URL:
 
 ```
 /examples/builder_web/?compiler=/dist/compiler.wasm&runner=/dist/wasmrust.js
 ```
 
-Alternativ lässt sich `compiler.wasm` im UI per Datei-Auswahl laden.
+Alternatively, `compiler.wasm` can be loaded in the UI via a file picker.
 
-## Aufbau
+## Structure
 
 ```
 index.html
   └─ app.mjs
-       ├─ zip.mjs        Projekt-ZIP (Store)
-       ├─ opfs.mjs       Persistenz (OPFS/localStorage)
+       ├─ zip.mjs        project ZIP (store)
+       ├─ opfs.mjs       persistence (OPFS/localStorage)
        └─ build_worker.mjs
             └─ import(dist/wasmrust.js)
                  └─ createRunner(dist/compiler.wasm)
 ```
 
-Der Compiler läuft als importfreies WebAssembly-Modul in einem Web-Worker. Die
-Seite bleibt bedienbar; Compile-Fortschritt, Abbruch und Speicherwerte werden
-über `postMessage` übertragen.
+The compiler runs as an import-free WebAssembly module in a web worker. The
+page stays usable; compile progress, cancellation, and memory values are
+transmitted via `postMessage`.
 
-## Funktionen
+## Features
 
-- Mehrdatei-Projekte (`src/lib.rs` zuerst; `mod x;`-Zeilen werden beim
-  In-Browser-Konkatenieren entfernt).
-- Bauen/Abbrechen, Fortschrittsbalken und Fehlerpanel.
-- Ergebnis: Compile-Dauer, Quell-/WASM-Größe, Compiler-Memory (initial → Peak;
-  WebAssembly-Memory wächst nur, der Wert nach dem Build ist der High-Water-Mark).
-- Vorschau: `run(n)` direkt im Browser.
-- Download: `<name>.wasm`, generiertes `loader.js` und **alles als ZIP**
+- Multi-file projects (`src/lib.rs` first; `mod x;` lines are removed during
+  in-browser concatenation).
+- Build/cancel, progress bar, and error panel.
+- Result: compile duration, source/WASM size, compiler memory (initial → peak;
+  WebAssembly memory only grows, so the value after the build is the high-water
+  mark).
+- Preview: `run(n)` directly in the browser.
+- Download: `<name>.wasm`, generated `loader.js`, and **everything as a ZIP**
   (wasm + loader + README).
-- Projekt-Import (auch per Drag-&-Drop)/-Export als Store-ZIP (Methode 0).
-- Persistenz über **OPFS** mit `localStorage`-Fallback und Speicherverbrauchs-
-  Anzeige („Projekt zurücksetzen“ löscht den aktuellen Stand; die Versionsliste
-  bleibt separat löschbar).
-- **Lokale Versionen:** bis zu 8 Snapshots in `localStorage` (Name, Dateien,
-  aktive Datei, Zeit); Speichern/Wiederherstellen/Löschen/Export als JSON.
-  Keine Cloud, keine externen Dienste (`versions.mjs`).
-- **Opt-in-Diagnose:** standardmäßig aus; lokaler Ringpuffer (max. 50
-  Ereignisse) mit Build-Dauer/-Größen/Speicher/Phase/Fehlerlänge, ohne
-  Quelltext, URLs, Projektnamen oder Fehlertexte. Export/Löschen nur auf Klick
+- Project import (also via drag & drop)/export as a store ZIP (method 0).
+- Persistence via **OPFS** with `localStorage` fallback and storage-usage
+  display ("Projekt zurücksetzen" deletes the current state; the version list
+  remains separately deletable).
+- **Local versions:** up to 8 snapshots in `localStorage` (name, files,
+  active file, time); save/restore/delete/export as JSON.
+  No cloud, no external services (`versions.mjs`).
+- **Opt-in diagnostics:** off by default; local ring buffer (max. 50
+  events) with build duration/sizes/memory/phase/error length, without
+  source text, URLs, project names, or error texts. Export/delete only on click
   (`telemetry.mjs`).
-- **Offline** über Service Worker `sw.js` (network-first, Cache-Fallback);
-  Update-Hinweis mit Reload-Button; `?nosw=1` deaktiviert ihn.
+- **Offline** via service worker `sw.js` (network-first, cache fallback);
+  update notice with reload button; `?nosw=1` disables it.
 
-## Statisches Deployment
+## Static deployment
 
-Der Builder ist rein statisch: keine Server-Logik, keine Datenbank, keine
-externen Dienste. Er sucht `compiler.wasm`/`wasmrust.js` relativ zu `app.mjs`
-in dieser Reihenfolge:
+The builder is purely static: no server logic, no database, no external
+services. It looks for `compiler.wasm`/`wasmrust.js` relative to `app.mjs`
+in this order:
 
-1. `../../dist/…` (Repo-Layout, Host-Root),
-2. `../dist/…` (GitHub-Pages-Projekt-Site `/repo/builder/` + `/repo/dist/`),
-3. `./dist/…` (Builder am Site-Root, z. B. `/repo/` + `/repo/dist/`),
-4. lokale Fallbacks (`./compiler.wasm`, `./wasmrust.js`, Repo-`target/`/`scripts/`).
+1. `../../dist/…` (repo layout, host root),
+2. `../dist/…` (GitHub Pages project site `/repo/builder/` + `/repo/dist/`),
+3. `./dist/…` (builder at the site root, e.g. `/repo/` + `/repo/dist/`),
+4. local fallbacks (`./compiler.wasm`, `./wasmrust.js`, repo `target/`/`scripts/`).
 
-Damit funktioniert das empfohlene Layout `builder/` + `dist/` ohne
-Query-Parameter.
+This makes the recommended `builder/` + `dist/` layout work without query
+parameters.
 
-### Layout `builder/` + `dist/` (empfohlen)
+### Layout `builder/` + `dist/` (recommended)
 
 ```
 website/
@@ -99,15 +99,15 @@ website/
   dist/               compiler.wasm, wasmrust.js
 ```
 
-Liegen die Dateien woanders, beide URLs explizit setzen:
+If the files are located elsewhere, set both URLs explicitly:
 
 ```
-/builder/?compiler=/pfad/compiler.wasm&runner=/pfad/wasmrust.js
+/builder/?compiler=/path/compiler.wasm&runner=/path/wasmrust.js
 ```
 
-Alle URLs müssen **same-origin** sein (CSP `default-src 'self'`).
+All URLs must be **same-origin** (CSP `default-src 'self'`).
 
-### Paket zusammenstellen (Copy & Paste)
+### Assembling the package (copy & paste)
 
 ```sh
 ./scripts/dist.sh
@@ -121,7 +121,7 @@ cp examples/builder_web/index.html examples/builder_web/app.mjs \
 cp dist/compiler.wasm dist/wasmrust.js site/dist/
 ```
 
-Lokal prüfen:
+Verify locally:
 
 ```sh
 python3 -m http.server 8000 --directory site
@@ -130,12 +130,13 @@ curl -sI http://localhost:8000/dist/compiler.wasm | grep -i content-type
 # Browser: http://localhost:8000/builder/
 ```
 
-Python liefert `.wasm` je nach Version als `application/octet-stream`. Der
-Builder lädt Bytes und funktioniert auch damit; `instantiateStreaming` und
-andere Werkzeuge erwarten aber `application/wasm` — im Zweifel nginx nehmen.
-HTTPS ist für OPFS und Service Worker Pflicht; `localhost` ist ausgenommen.
+Depending on the version, Python serves `.wasm` as `application/octet-stream`.
+The builder loads bytes and works with that too; however,
+`instantiateStreaming` and other tools expect `application/wasm` — when in
+doubt, use nginx. HTTPS is mandatory for OPFS and service workers; `localhost`
+is exempt.
 
-### nginx (MIME, CSP, HTTPS, Cache)
+### nginx (MIME, CSP, HTTPS, cache)
 
 `/etc/nginx/sites-available/wasmrust`:
 
@@ -156,7 +157,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/wasm.example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/wasm.example.org/privkey.pem;
 
-    # wasm + ES-Module korrekt ausliefern (mime.types bleibt aktiv)
+    # serve wasm + ES modules correctly (mime.types stays active)
     location ~* \.wasm$ {
         types { application/wasm wasm; }
         default_type application/wasm;
@@ -166,8 +167,8 @@ server {
         default_type text/javascript;
     }
 
-    # Gleiche Policy wie die Meta-CSP im Builder. add_header wird pro
-    # Location vererbt/überschrieben — deshalb zentral auf Server-Ebene.
+    # Same policy as the meta CSP in the builder. add_header is inherited/
+    # overridden per location — so keep it central at server level.
     add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
@@ -184,20 +185,20 @@ server {
 }
 ```
 
-Aktivieren (die `ssl_certificate`-Pfade müssen vor `nginx -t` existieren):
+Enable (the `ssl_certificate` paths must exist before `nginx -t`):
 
 ```sh
-# Nur beim ersten Mal, ohne laufendes nginx auf Port 80:
+# Only the first time, without a running nginx on port 80:
 sudo certbot certonly --standalone -d wasm.example.org
 sudo ln -sf /etc/nginx/sites-available/wasmrust /etc/nginx/sites-enabled/wasmrust
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Alternative: den TLS-Block zunächst weglassen, nur Port 80 aktivieren und
-`sudo certbot --nginx -d wasm.example.org` die TLS-Zeilen ergänzen lassen.
-Danach die Header-/MIME-Locations aus dem Beispiel übernehmen.
+Alternative: omit the TLS block initially, enable only port 80, and let
+`sudo certbot --nginx -d wasm.example.org` add the TLS lines. Then adopt the
+header/MIME locations from the example.
 
-Prüfen:
+Verify:
 
 ```sh
 curl -sI https://wasm.example.org/builder/ | grep -i '^content-security-policy'
@@ -206,33 +207,33 @@ curl -sI https://wasm.example.org/dist/compiler.wasm | grep -iE '^(content-type|
 # cache-control: no-cache
 ```
 
-Die Meta-CSP in `index.html` bleibt als zweite Schicht aktiv.
-`frame-ancestors`, `X-Content-Type-Options` und `Permissions-Policy` lassen sich
-nur per HTTP-Header setzen. `compiler.wasm`/`wasmrust.js` nach einem Update
-atomar ersetzen und die Cache-Version in `sw.js` erhöhen.
+The meta CSP in `index.html` remains active as a second layer.
+`frame-ancestors`, `X-Content-Type-Options`, and `Permissions-Policy` can only
+be set via HTTP headers. Replace `compiler.wasm`/`wasmrust.js` atomically after
+an update and increase the cache version in `sw.js`.
 
 ### GitHub Pages
 
-Pages liefert HTTPS und `.wasm` als `application/wasm`, erlaubt aber **keine
-eigenen Response-Header**. Es gilt die Meta-CSP aus `index.html`;
-`frame-ancestors`/`nosniff` fehlen dort systembedingt.
+Pages provides HTTPS and `.wasm` as `application/wasm`, but allows **no custom
+response headers**. The meta CSP from `index.html` applies;
+`frame-ancestors`/`nosniff` are missing there by design.
 
-1. Inhalt von `site/` (siehe oben) in den Pages-Branch bzw. `/docs` legen:
-   `builder/`, `dist/`, optional `.nojekyll`.
-2. Pages auf Branch/Ordner stellen; URL:
+1. Put the contents of `site/` (see above) into the Pages branch or `/docs`:
+   `builder/`, `dist/`, optionally `.nojekyll`.
+2. Set Pages to branch/folder; URL:
    `https://<user>.github.io/<repo>/builder/`.
-3. Prüfen:
+3. Verify:
 
    ```sh
    curl -sI https://<user>.github.io/<repo>/dist/compiler.wasm | grep -i content-type
    # content-type: application/wasm
    ```
 
-4. Unterpfad-Layouts funktionieren mit den Default-Pfaden, solange `builder/`
-   und `dist/` nebeneinander liegen (im Standard-Smoke als `builderSubpath`
-   geprüft); sonst `?compiler=…&runner=…` setzen.
+4. Subpath layouts work with the default paths as long as `builder/`
+   and `dist/` are side by side (checked in the standard smoke as
+   `builderSubpath`); otherwise set `?compiler=…&runner=…`.
 
-Minimaler Actions-Workflow (optional):
+Minimal Actions workflow (optional):
 
 ```yaml
 name: pages
@@ -253,8 +254,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: dist/ bereitstellen
         run: |
-          # Variante A: Release-Artefakt nach dist/ entpacken.
-          # Variante B: selbst bauen (Toolchain siehe docs/building.md):
+          # Variant A: unpack the release artifact into dist/.
+          # Variant B: build it yourself (toolchain see docs/building.md):
           #   cargo +1.100.0 test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
           #   cp target/wasmrustwasm/compiler_project.wasm target/wasmrustwasm/compiler.wasm
           #   ./scripts/dist.sh
@@ -272,128 +273,128 @@ jobs:
         uses: actions/deploy-pages@v4
 ```
 
-`dist.sh` braucht ein frisches `target/wasmrustwasm/compiler.wasm`; im CI
-vorher den Selfhost-/Gate-Build laufen lassen oder das Release-Paket nutzen
-(Toolchain und Gates: [`building.md`](building.md)).
+`dist.sh` needs a fresh `target/wasmrustwasm/compiler.wasm`; in CI, run the
+selfhost/gate build first or use the release package
+(toolchain and gates: [`building.md`](building.md)).
 
-### Deployment-Check
+### Deployment check
 
-Der Standard-Smoke prüft zusätzlich zwei Layouts ohne
+The standard smoke additionally checks two layouts without
 `?compiler=`/`?runner=`:
 
-- `builderDefaults` — Root-Layout `/builder/` + `/dist/`,
-- `builderSubpath` — GitHub-Pages-Projekt-Site `/repo/builder/` + `/repo/dist/`
-  (ohne `/dist` am Domain-Root).
+- `builderDefaults` — root layout `/builder/` + `/dist/`,
+- `builderSubpath` — GitHub Pages project site `/repo/builder/` + `/repo/dist/`
+  (without `/dist` at the domain root).
 
-Beide landen in `compat/browser-smoke.json`; der Builder muss jeweils
-`dist/compiler.wasm` und `dist/wasmrust.js` laden.
+Both end up in `compat/browser-smoke.json`; the builder must load
+`dist/compiler.wasm` and `dist/wasmrust.js` in each case.
 
 ```sh
 node scripts/browser_smoke.mjs --require
 # ... builder-web ok, defaults ok, subpath ok ...
 ```
 
-## Service Worker / Offline
+## Service worker / offline
 
-- Der SW wird von `examples/builder_web/sw.js` registriert; sein Scope ist das
-  Builder-Verzeichnis. Er kontrolliert die Builder-Seite und cached **same-origin**
-  Antworten, auch außerhalb des Scope-Pfads (z. B. `/dist/compiler.wasm`).
-- Erster Besuch (online): Seite laden, einmal bauen → Compiler/Treiber liegen im
-  Cache. Danach funktioniert ein Reload ohne Netz weiter.
-- Externe/Cross-Origin-URLs werden nicht gecacht.
-- Cache-Version in `sw.js` (`VERSION`, aktuell `v5`) bei Änderungen an den
-  Builder-Dateien erhöhen; `telemetry.mjs`/`versions.mjs` sind im Precache.
-  Alte Caches werden beim Aktivieren gelöscht.
-- `?nosw=1` deaktiviert die Registrierung (nützlich für Debug/Cross-Tests).
+- The SW is registered by `examples/builder_web/sw.js`; its scope is the
+  builder directory. It controls the builder page and caches **same-origin**
+  responses, also outside the scope path (e.g. `/dist/compiler.wasm`).
+- First visit (online): load the page, build once → compiler/driver are in the
+  cache. After that, a reload works without a network.
+- External/cross-origin URLs are not cached.
+- Increase the cache version in `sw.js` (`VERSION`, currently `v5`) when
+  builder files change; `telemetry.mjs`/`versions.mjs` are in the precache.
+  Old caches are deleted on activation.
+- `?nosw=1` disables registration (useful for debugging/cross tests).
 
-## Budgets und Messwerte
+## Budgets and measurements
 
-| Größe | Wert (Chrome Headless) | Budget |
+| Metric | Value (Chrome headless) | Budget |
 |---|---|---|
-| `compiler.wasm` | ~18,6 MB (~2,4 MB gzip) | ≤ 16 MB gzip |
-| Compile T0-Beispiel | ~0,5 s | < 5 s |
-| App-Probe (`app_inventory.rs`) | ~0,7 s, 64 MiB Peak | – |
-| Stress (20.000 Funktionen, 1,1 MB) | ~1,3–1,4 s, **~230 MiB Peak** | < 30 s, < 1 GiB |
-| Mobile-Budget | Standard/Big 64 MiB, Stress ~230 MiB | **≤ 512 MiB** |
+| `compiler.wasm` | ~18.6 MB (~2.4 MB gzip) | ≤ 16 MB gzip |
+| Compile T0 example | ~0.5 s | < 5 s |
+| App probe (`app_inventory.rs`) | ~0.7 s, 64 MiB peak | – |
+| Stress (20,000 functions, 1.1 MB) | ~1.3–1.4 s, **~230 MiB peak** | < 30 s, < 1 GiB |
+| Mobile budget | standard/big 64 MiB, stress ~230 MiB | **≤ 512 MiB** |
 
-Der Peak für sehr große Quellen (Compiler-Quelltext) wird außerhalb des Browsers
-über `scripts/arena_stage_probe.mjs` gemessen. Das Guest-Gesamtbudget ist 2 GiB;
-die Reserve ist 2048 MiB − Guest-Peak. Der Smoke meldet `guest.mobileOk` für das
-512-MiB-Budget.
+The peak for very large sources (compiler source) is measured outside the
+browser via `scripts/arena_stage_probe.mjs`. The total guest budget is 2 GiB;
+the reserve is 2048 MiB − guest peak. The smoke reports `guest.mobileOk` for the
+512 MiB budget.
 
-## Browser-Unterstützung
+## Browser support
 
-- **Chrome/Chromium**: getestet (Headless-Smoke in `check_all`).
-- **Firefox**: getestet über Playwright (`firefox 159`, `run(5)=11`, OPFS ok;
-  Cross-Smoke mit `nosw=1`). Voraussetzung:
+- **Chrome/Chromium**: tested (headless smoke in `check_all`).
+- **Firefox**: tested via Playwright (`firefox 159`, `run(5)=11`, OPFS ok;
+  cross smoke with `nosw=1`). Requirement:
   `npm i playwright && npx playwright install firefox`.
-- **Safari/WebKit**: mit Playwright **27.2** getestet. Builder/Worker und Module
-  laden; der Autotest scheitert am ersten Build bei Funktionsaufrufen
-  (Wasm-Stack/`FnCx::infer_call`). P0 führt daher einen dokumentierten Skip
-  (`--allow-known-stack-limit`); der strikte Lauf
-  `node scripts/browser_smoke_cross.mjs --browser webkit --require` bleibt rot,
-  bis die Kern-Frame-Reduktion greift.
-- Benötigt: WebAssembly, ES-Module, Web-Worker; für OPFS/SW einen sicheren Kontext.
+- **Safari/WebKit**: tested with Playwright **27.2**. Builder/worker and modules
+  load; the autotest fails on the first build on function calls
+  (Wasm stack/`FnCx::infer_call`). P0 therefore performs a documented skip
+  (`--allow-known-stack-limit`); the strict run
+  `node scripts/browser_smoke_cross.mjs --browser webkit --require` remains red
+  until the core frame reduction takes effect.
+- Requires: WebAssembly, ES modules, web workers; a secure context for OPFS/SW.
 
-## Sicherheit
+## Security
 
-- Strikte CSP: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
+- Strict CSP: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
   `worker-src 'self'`, `connect-src 'self'`.
-- Kein Host-Zugriff außer den explizit geladenen same-origin-Dateien.
-- Der Compiler läuft als importfreies Wasm im Worker; die Vorschau kann in einem
-  Sandbox-iframe mit eigener CSP laufen.
-- Keine Netzwerk-/Dateisystem-APIs im Compiler; `fs`-Aufrufe laufen über die
-  VFS-ABI (Node-Treiber/OPFS), nicht über das Host-Dateisystem.
-- Diagnose-Telemetrie ist **opt-in**, rein lokal und ohne PII (nur Whitelist-
-  Zahlen/Phase, max. 50 Ereignisse). Projektversionen bleiben lokal
-  (`localStorage`, max. 8, ca. 4 MB); Transfer nur per Export.
-- Keine Capability-Grants ohne explizite Einbindung; der Builder bleibt
-  serverlos und same-origin.
+- No host access except the explicitly loaded same-origin files.
+- The compiler runs as import-free Wasm in the worker; the preview can run in a
+  sandbox iframe with its own CSP.
+- No network/filesystem APIs in the compiler; `fs` calls go through the
+  VFS ABI (Node driver/OPFS), not through the host filesystem.
+- Diagnostic telemetry is **opt-in**, purely local, and without PII (only
+  whitelisted numbers/phase, max. 50 events). Project versions remain local
+  (`localStorage`, max. 8, approx. 4 MB); transfer only via export.
+- No capability grants without explicit integration; the builder remains
+  serverless and same-origin.
 
-## Grenzen
+## Limits
 
-- Nur die dokumentierte Rust-Teilmenge; Details in [`subset.md`](subset.md).
-- Ein Thread; keine Threads/Netz/Zeit im Browser.
-- Panics erzeugen einen Wasm-Trap ohne Meldung.
-- Keine echten Trait-Objekt-vtables/Refcount-`Rc`/`Arc`-Semantik (Wert-Subset).
-- Große Projekte brauchen entsprechend Compiler-Memory; der Peak wird angezeigt.
+- Only the documented Rust subset; details in [`subset.md`](subset.md).
+- One thread; no threads/network/time in the browser.
+- Panics produce a Wasm trap without a message.
+- No real trait object vtables/refcounted `Rc`/`Arc` semantics (value subset).
+- Large projects need corresponding compiler memory; the peak is displayed.
 
 ## Tests
 
 ```sh
-node scripts/browser_smoke.mjs --require            # Standard-Gate (Chrome)
-node scripts/browser_smoke.mjs --require --offline  # inkl. Offline-Reload
-node scripts/browser_smoke.mjs --require --stress   # inkl. 20k-Funktionen-Stress
+node scripts/browser_smoke.mjs --require            # standard gate (Chrome)
+node scripts/browser_smoke.mjs --require --offline  # incl. offline reload
+node scripts/browser_smoke.mjs --require --stress   # incl. 20k-function stress
 node scripts/browser_smoke_cross.mjs --browser firefox --require   # optional
-node scripts/builder_storage_test.mjs                # H5/H6 ohne Browser
+node scripts/builder_storage_test.mjs                # H5/H6 without a browser
 ```
 
-Der Standard-Smoke schreibt `compat/browser-smoke.json`; `--offline`/`--stress`
-ergänzen die Felder `offline`/`stress`. Der Builder-Test nutzt
-`/dist/compiler.wasm` und `/dist/wasmrust.js`. Zusätzlich prüfen
-`builderDefaults` (Root-Layout `/builder/` + `/dist/`) und `builderSubpath`
-(GitHub-Pages-Projekt-Site `/repo/builder/` + `/repo/dist/`) die
-Dokumentations-Defaults ohne Query-Parameter.
+The standard smoke writes `compat/browser-smoke.json`; `--offline`/`--stress`
+add the fields `offline`/`stress`. The builder test uses
+`/dist/compiler.wasm` and `/dist/wasmrust.js`. In addition,
+`builderDefaults` (root layout `/builder/` + `/dist/`) and `builderSubpath`
+(GitHub Pages project site `/repo/builder/` + `/repo/dist/`) check the
+documentation defaults without query parameters.
 
-## P0-Check (wöchentlich)
+## P0 check (weekly)
 
-`scripts/p0_check.sh` führt die Builder-Speicher-Tests (`builder_storage_test.mjs`,
-Ergebnis `compat/builder-storage.json`: Versionen max. 8, Pfad-Filter,
-Telemetrie standardmäßig aus, PII-Filter, keine Netzwerk-APIs), Standard-,
-Offline- und Stress-Smoke aus, dazu Firefox (Pflicht)
-und WebKit (optional, mit dokumentiertem Stack-Skip), und schreibt
-`compat/p0-report.json`. Der Report enthält die Einzelreports plus `summary`
-(u. a. `mobileOk`/`mobilePeakBytes` für das 512-MiB-Budget, `webkitStatus`,
-`builderDefaultsOk`, `builderSubpathOk`, `storageOk`, `offlineOk`,
-`stressOk`). Nicht Teil von `check_all`:
+`scripts/p0_check.sh` runs the builder storage tests (`builder_storage_test.mjs`,
+result `compat/builder-storage.json`: versions max. 8, path filter,
+telemetry off by default, PII filter, no network APIs), the standard,
+offline, and stress smoke, plus Firefox (mandatory)
+and WebKit (optional, with documented stack skip), and writes
+`compat/p0-report.json`. The report contains the individual reports plus
+`summary` (including `mobileOk`/`mobilePeakBytes` for the 512 MiB budget,
+`webkitStatus`, `builderDefaultsOk`, `builderSubpathOk`, `storageOk`, `offlineOk`,
+`stressOk`). Not part of `check_all`:
 
 ```sh
 ./scripts/p0_check.sh
 ```
 
-## Weiterlesen
+## Further reading
 
-- [`dist.md`](dist.md) — das fertige Paket
-- [`usage.md`](usage.md) — JS-API und CLI
-- [`testing.md`](testing.md) — alle Gates
-- `examples/builder_web/README.md` — Builder-Details
+- [`dist.md`](dist.md) — the ready-to-use package
+- [`usage.md`](usage.md) — JS API and CLI
+- [`testing.md`](testing.md) — all gates
+- `examples/builder_web/README.md` — builder details

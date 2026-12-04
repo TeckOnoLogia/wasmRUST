@@ -55,15 +55,15 @@ if [ "$list" = "1" ]; then
     b=$(basename "$f" .rs)
     printf '%s %s\n' "$(kat_of "$b")" "$b"
   done
-  echo "Korpus: $n Programme (t0=$t0 t1=$t1 t2=$t2 t3=$t3)"
+  echo "Corpus: $n programs (t0=$t0 t1=$t1 t2=$t2 t3=$t3)"
   exit 0
 fi
 
 if ! command -v rustc >/dev/null 2>&1; then
-  echo "SKIP: rustc fehlt"; exit 1
+  echo "SKIP: rustc missing"; exit 1
 fi
 if ! rustc +1.100.0 --version >/dev/null 2>&1; then
-  echo "SKIP: rustc 1.100.0 fehlt (rustup)"; exit 1
+  echo "SKIP: rustc 1.100.0 missing (rustup)"; exit 1
 fi
 
 cargo +1.100.0 test -p compiler --test rust100_compare -- --ignored --nocapture >/tmp/corpus.log 2>&1
@@ -110,12 +110,12 @@ if cargo +1.100.0 test -p compiler --test compile_fail >/tmp/corpus_cf.log 2>&1;
   cf=$(grep -oE '[0-9]+ passed' /tmp/corpus_cf.log | head -1 | grep -oE '[0-9]+')
 fi
 
-echo "Korpus: $n Programme, PASS=$pass, FAIL=$fail"
+echo "Corpus: $n programs, PASS=$pass, FAIL=$fail"
 echo "  t0_sprache   : $p0/$t0 PASS"
 echo "  t1_std       : $p1/$t1 PASS"
 echo "  t2_apps      : $p2/$t2 PASS"
 echo "  t3_plattform : $p3/$t3 PASS"
-echo "  cf compile-fail: $cf Tests (muessen 100% gruen sein)"
+echo "  cf compile-fail: $cf tests (must be 100% green)"
 
 if [ "$report" = "1" ]; then
   mkdir -p compat
@@ -136,6 +136,6 @@ fi
 
 if [ "$rc" != "0" ] || [ "$fail" != "0" ] || [ "$pass" -lt "$min" ]; then
   grep -E 'FAIL|PASS$' /tmp/corpus.log | tail -20
-  echo "KORPUS FAIL (min $min)"; exit 1
+  echo "CORPUS FAIL (min $min)"; exit 1
 fi
-echo "KORPUS OK (min $min)"
+echo "CORPUS OK (min $min)"

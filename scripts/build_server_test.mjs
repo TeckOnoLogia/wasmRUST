@@ -35,26 +35,26 @@ async function waitReady() {
         }
         await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error('build-server nicht bereit');
+    throw new Error('build server not ready');
 }
 
 try {
     await waitReady();
     const caps = await fetch(base + '/capabilities');
-    if (!caps.ok) throw new Error('capabilities fehlgeschlagen: ' + caps.status);
+    if (!caps.ok) throw new Error('capabilities failed: ' + caps.status);
     const cap = await caps.json();
-    if (cap.backend !== 'wasmrustwasm') throw new Error('capabilities backend falsch');
+    if (cap.backend !== 'wasmrustwasm') throw new Error('capabilities backend wrong');
     if (!Array.isArray(cap.targets) || cap.targets[0] !== 'wasm32-unknown-unknown') {
-        throw new Error('capabilities targets falsch');
+        throw new Error('capabilities targets wrong');
     }
-    if (!(cap.cacheLimit >= 0)) throw new Error('capabilities cacheLimit fehlt');
-    if (cap.rateLimit !== 6) throw new Error('capabilities rateLimit falsch');
-    if (!cap.host || !cap.host.platform) throw new Error('capabilities host fehlt');
+    if (!(cap.cacheLimit >= 0)) throw new Error('capabilities cacheLimit missing');
+    if (cap.rateLimit !== 6) throw new Error('capabilities rateLimit wrong');
+    if (!cap.host || !cap.host.platform) throw new Error('capabilities host missing');
     if (!cap.toolchains || cap.toolchains.clang !== true) {
-        throw new Error('capabilities toolchains.clang fehlt');
+        throw new Error('capabilities toolchains.clang missing');
     }
     if (!cap.nativeTargets || cap.nativeTargets.wasm32 !== true) {
-        throw new Error('capabilities nativeTargets fehlt');
+        throw new Error('capabilities nativeTargets missing');
     }
     console.log('capabilities=ok');
     const r = await fetch(base + '/build?name=demo', {
@@ -63,40 +63,40 @@ try {
         body: projectZip,
     });
     if (!r.ok) {
-        throw new Error('build fehlgeschlagen: ' + r.status + ' ' + (await r.text()));
+        throw new Error('build failed: ' + r.status + ' ' + (await r.text()));
     }
     const outZip = Buffer.from(await r.arrayBuffer());
     const files = readZip(outZip);
     const wasm = files.get('demo.wasm');
-    if (!wasm) throw new Error('demo.wasm fehlt');
+    if (!wasm) throw new Error('demo.wasm missing');
     if (!files.get('demo.js') || !files.get('demo.d.ts') || !files.get('index.html')) {
-        throw new Error('glue-dateien fehlen');
+        throw new Error('glue files missing');
     }
-    if (!WebAssembly.validate(wasm)) throw new Error('wasm ungültig');
+    if (!WebAssembly.validate(wasm)) throw new Error('wasm invalid');
     const inst = await WebAssembly.instantiate(wasm, {});
     const value = inst.instance.exports.run(5);
     console.log('ok name=' + r.headers.get('x-artifact-name') + ' run(5)=' + value + ' files=' + files.size);
     if (value !== 6) process.exit(1);
-    if (r.headers.get('x-cache') !== 'miss') throw new Error('erster build ohne x-cache=miss');
+    if (r.headers.get('x-cache') !== 'miss') throw new Error('first build without x-cache=miss');
     const again = await fetch(base + '/build?name=demo', {
         method: 'POST',
         headers: { 'content-type': 'application/zip' },
         body: projectZip,
     });
-    if (!again.ok) throw new Error('cache-build fehlgeschlagen: ' + again.status);
-    if (again.headers.get('x-cache') !== 'hit') throw new Error('zweiter build ohne cache-treffer');
+    if (!again.ok) throw new Error('cache build failed: ' + again.status);
+    if (again.headers.get('x-cache') !== 'hit') throw new Error('second build without cache hit');
     const againZip = Buffer.from(await again.arrayBuffer());
-    if (againZip.length !== outZip.length) throw new Error('cache-zip weicht ab');
+    if (againZip.length !== outZip.length) throw new Error('cache zip differs');
     console.log('cache=hit');
     const srcResp = await fetch(base + '/build-source?name=src_demo', {
         method: 'POST',
         headers: { 'content-type': 'text/plain' },
         body: '#[no_mangle]\npub extern "C" fn run(n: i32) -> i32 { n * 2 }\n',
     });
-    if (!srcResp.ok) throw new Error('build-source fehlgeschlagen: ' + srcResp.status + ' ' + (await srcResp.text()));
+    if (!srcResp.ok) throw new Error('build-source failed: ' + srcResp.status + ' ' + (await srcResp.text()));
     const srcZip = readZip(Buffer.from(await srcResp.arrayBuffer()));
     const srcWasm = srcZip.get('src_demo.wasm');
-    if (!srcWasm) throw new Error('build-source: src_demo.wasm fehlt');
+    if (!srcWasm) throw new Error('build-source: src_demo.wasm missing');
     const srcInst = await WebAssembly.instantiate(srcWasm, {});
     const srcValue = srcInst.instance.exports.run(5);
     if (srcValue !== 10) throw new Error('build-source run(5)=' + srcValue);
@@ -107,13 +107,13 @@ try {
             headers: { 'content-type': 'application/zip' },
             body: projectZip,
         });
-        if (!nat.ok) throw new Error('build-native fehlgeschlagen: ' + nat.status + ' ' + (await nat.text()));
+        if (!nat.ok) throw new Error('build-native failed: ' + nat.status + ' ' + (await nat.text()));
         const natZip = readZip(Buffer.from(await nat.arrayBuffer()));
-        if (!natZip.get('demo.c')) throw new Error('build-native: demo.c fehlt');
+        if (!natZip.get('demo.c')) throw new Error('build-native: demo.c missing');
         const bin = natZip.get('demo');
-        if (!bin) throw new Error('build-native: binary fehlt');
+        if (!bin) throw new Error('build-native: binary missing');
         const libName = [...natZip.keys()].find((n) => n.startsWith('libdemo.'));
-        if (!libName) throw new Error('build-native: shared library fehlt');
+        if (!libName) throw new Error('build-native: shared library missing');
         const tmpBin = '/tmp/wasmrustwasm_native_server_check';
         const { writeFileSync, chmodSync } = await import('node:fs');
         writeFileSync(tmpBin, bin);
@@ -123,17 +123,17 @@ try {
         if (value !== 6) throw new Error('build-native run(5)=' + value);
         console.log('build-native=6');
     } else {
-        console.log('build-native=skip (cli fehlt)');
+        console.log('build-native=skip (cli missing)');
     }
     const probeResp = await fetch(base + '/probe', {
         method: 'POST',
         headers: { 'content-type': 'text/plain' },
         body: '[package]\nname = "p"\nversion = "0.1.0"\n',
     });
-    if (!probeResp.ok) throw new Error('probe fehlgeschlagen: ' + probeResp.status);
+    if (!probeResp.ok) throw new Error('probe failed: ' + probeResp.status);
     const probe = await probeResp.json();
     if (probe.tier !== 'T0' || probe.ownCompiler !== true) {
-        throw new Error('probe tier falsch: ' + JSON.stringify(probe));
+        throw new Error('probe tier wrong: ' + JSON.stringify(probe));
     }
     console.log('probe=T0');
     if (hasCli) {
@@ -142,26 +142,26 @@ try {
             headers: { 'content-type': 'application/zip' },
             body: projectZip,
         });
-        if (!cross.ok) throw new Error('cross-native fehlgeschlagen: ' + cross.status + ' ' + (await cross.text()));
+        if (!cross.ok) throw new Error('cross-native failed: ' + cross.status + ' ' + (await cross.text()));
         const crossZip = readZip(Buffer.from(await cross.arrayBuffer()));
         const obj = [...crossZip.keys()].find((n) => n.endsWith('.o'));
-        if (!obj) throw new Error('cross-native: objekt fehlt');
+        if (!obj) throw new Error('cross-native: object missing');
         const bytes = crossZip.get(obj);
         if (bytes[0] !== 0x64 || bytes[1] !== 0x86) {
-            throw new Error('cross-native: COFF-magic falsch');
+            throw new Error('cross-native: COFF magic wrong');
         }
         console.log('build-native-target=coff');
     const met = await fetch(base + '/metrics');
-    if (!met.ok) throw new Error('metrics fehlgeschlagen: ' + met.status);
+    if (!met.ok) throw new Error('metrics failed: ' + met.status);
     const metText = await met.text();
     if (!metText.includes('wasmrustwasm_builds_total')) {
-        throw new Error('metrics builds_total fehlt');
+        throw new Error('metrics builds_total missing');
     }
     const buildsLine = metText.split('\n').find((l) => l.startsWith('wasmrustwasm_builds_total'));
     const buildsValue = Number(buildsLine.split(' ')[1]);
     if (!(buildsValue >= 1)) throw new Error('metrics builds_total=' + buildsValue);
     if (!metText.includes('wasmrustwasm_cache_hits_total')) {
-        throw new Error('metrics cache_hits_total fehlt');
+        throw new Error('metrics cache_hits_total missing');
     }
     console.log('metrics=ok builds=' + buildsValue);
     }
@@ -170,14 +170,14 @@ try {
         headers: { 'content-type': 'text/plain' },
         body: 'kein zip',
     });
-    if (bad.status !== 400) throw new Error('fehlerpfad lieferte ' + bad.status);
-    console.log('fehlerpfad=400');
+    if (bad.status !== 400) throw new Error('error path returned ' + bad.status);
+    console.log('errorpath=400');
     const limited = await fetch(base + '/build', {
         method: 'POST',
         headers: { 'content-type': 'application/zip' },
         body: projectZip,
     });
-    if (limited.status !== 429) throw new Error('rate-limit lieferte ' + limited.status);
+    if (limited.status !== 429) throw new Error('rate limit returned ' + limited.status);
     console.log('rate-limit=429');
 } finally {
     child.kill('SIGINT');

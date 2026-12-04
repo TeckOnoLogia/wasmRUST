@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 
 const [compilerWasmPath, portArg] = process.argv.slice(2);
 if (!compilerWasmPath) {
-    console.error('aufruf: node build_server.mjs <compiler.wasm> [port] [--workers n] [--timeout ms]');
+    console.error('usage: node build_server.mjs <compiler.wasm> [port] [--workers n] [--timeout ms]');
     process.exit(2);
 }
 let port = Number(portArg ?? 8787);
@@ -199,7 +199,7 @@ function runBuild(job) {
             if (done) return;
             done = true;
             worker.terminate();
-            reject(new Error('timeout: build überschritt ' + timeoutMs + ' ms'));
+            reject(new Error('timeout: build exceeded ' + timeoutMs + ' ms'));
         }, timeoutMs);
         worker.once('message', (msg) => {
             if (done) return;
@@ -315,7 +315,7 @@ const server = http.createServer((req, res) => {
     if (token !== '') {
         const auth = req.headers['authorization'] ?? '';
         if (auth !== 'Bearer ' + token) {
-            json(res, 401, { error: 'nicht autorisiert' });
+            json(res, 401, { error: 'unauthorized' });
             return;
         }
     }
@@ -328,7 +328,7 @@ const server = http.createServer((req, res) => {
         });
         req.on('end', () => {
             if (size > 1024 * 1024) {
-                json(res, 413, { error: 'manifest zu groß (max 1 MiB)' });
+                json(res, 413, { error: 'manifest too large (max 1 MiB)' });
                 return;
             }
             const dir = mkdtempSync(join(tmpdir(), 'wasmrustwasm-probe-'));
@@ -345,14 +345,14 @@ const server = http.createServer((req, res) => {
     }
     if (req.method === 'POST' && req.url !== null && req.url.startsWith('/build-native')) {
         if (cliPath === '') {
-            json(res, 400, { error: 'build-native: server ohne --cli gestartet' });
+            json(res, 400, { error: 'build-native: server started without --cli' });
             return;
         }
         const ip = rateKey(req);
         if (!rateOk(ip)) {
             metrics.rateLimited += 1;
             const body = Buffer.from(
-                JSON.stringify({ error: 'rate-limit: zu viele builds' }),
+                JSON.stringify({ error: 'rate-limit: too many builds' }),
                 'utf8'
             );
             res.writeHead(429, {
@@ -365,7 +365,7 @@ const server = http.createServer((req, res) => {
         }
         if (!quotaOk(ip)) {
             metrics.quotaRejected += 1;
-            json(res, 429, { error: 'quota: tageslimit erreicht' });
+            json(res, 429, { error: 'quota: daily limit reached' });
             return;
         }
         const chunks = [];
@@ -376,7 +376,7 @@ const server = http.createServer((req, res) => {
             size += c.length;
             if (size > MAX_BODY) {
                 tooLarge = true;
-                json(res, 413, { error: 'projekt zu groß (max 32 MiB)' });
+                json(res, 413, { error: 'project too large (max 32 MiB)' });
                 return;
             }
             chunks.push(c);
@@ -418,7 +418,7 @@ const server = http.createServer((req, res) => {
                 });
                 if (result.timedOut) {
                     json(res, 504, {
-                        error: 'timeout: build-native überschritt ' + timeoutMs + ' ms',
+                        error: 'timeout: build-native exceeded ' + timeoutMs + ' ms',
                     });
                     return;
                 }
@@ -458,7 +458,7 @@ const server = http.createServer((req, res) => {
         if (!rateOk(ip)) {
             metrics.rateLimited += 1;
             const body = Buffer.from(
-                JSON.stringify({ error: 'rate-limit: zu viele builds' }),
+                JSON.stringify({ error: 'rate-limit: too many builds' }),
                 'utf8'
             );
             res.writeHead(429, {
@@ -471,7 +471,7 @@ const server = http.createServer((req, res) => {
         }
         if (!quotaOk(ip)) {
             metrics.quotaRejected += 1;
-            json(res, 429, { error: 'quota: tageslimit erreicht' });
+            json(res, 429, { error: 'quota: daily limit reached' });
             return;
         }
         const isSource = req.url.startsWith('/build-source');
@@ -484,7 +484,7 @@ const server = http.createServer((req, res) => {
             size += chunk.length;
             if (size > MAX_BODY) {
                 tooLarge = true;
-                json(res, 413, { error: 'projekt zu groß (max 32 MiB)' });
+                json(res, 413, { error: 'project too large (max 32 MiB)' });
                 return;
             }
             chunks.push(chunk);
@@ -495,7 +495,7 @@ const server = http.createServer((req, res) => {
             const name = new URL(req.url, 'http://localhost').searchParams.get('name') ?? '';
             if (isSource) {
                 if (body.length > MAX_SOURCE) {
-                    json(res, 413, { error: 'quelle zu groß (max 1 MiB)' });
+                    json(res, 413, { error: 'source too large (max 1 MiB)' });
                     return;
                 }
                 const crate = (name === '' ? 'demo' : name).replace(/[^A-Za-z0-9_]/g, '_');
@@ -541,7 +541,7 @@ const server = http.createServer((req, res) => {
         });
         return;
     }
-    json(res, 404, { error: 'nicht gefunden' });
+    json(res, 404, { error: 'not found' });
 });
 
 server.listen(port, host, () => {

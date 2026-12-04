@@ -35,7 +35,7 @@ function fresh() {
 
 if (!force && fresh()) {
     console.log(
-        'REL-5 compiler.wasm: frisch — ' + wasm + ' (' + statSync(wasm).size +
+        'REL-5 compiler.wasm: fresh — ' + wasm + ' (' + statSync(wasm).size +
         ' B, ' + sha256File(wasm).slice(0, 16) + '…)',
     );
     process.exit(0);
@@ -52,23 +52,23 @@ try {
         },
     );
 } catch (e) {
-    console.error('REL-5 compiler.wasm: selfhost-Test fehlgeschlagen');
+    console.error('REL-5 compiler.wasm: selfhost test failed');
     process.exit(1);
 }
 if (!exists(project)) {
-    console.error('REL-5 compiler.wasm: ' + project + ' fehlt');
+    console.error('REL-5 compiler.wasm: ' + project + ' missing');
     process.exit(1);
 }
 mkdirSync(wasmDir, { recursive: true });
 copyFileSync(project, wasm);
 const size = statSync(wasm).size;
 if (size < 1024 * 1024) {
-    console.error('REL-5 compiler.wasm: unerwartet klein (' + size + ' B)');
+    console.error('REL-5 compiler.wasm: unexpectedly small (' + size + ' B)');
     process.exit(1);
 }
 const head = readFileSync(wasm).subarray(0, 4);
 if (head.toString('latin1') !== '\u0000asm') {
-    console.error('REL-5 compiler.wasm: kein wasm-magic');
+    console.error('REL-5 compiler.wasm: no wasm magic');
     process.exit(1);
 }
 console.log(

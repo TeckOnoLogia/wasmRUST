@@ -74,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             label: macos-arm64
             strict_native: true
           - os: ubuntu-22.04
@@ -114,7 +114,11 @@ jobs:
           echo "$GITHUB_WORKSPACE/.ci-bin" >> "$GITHUB_PATH"
       - name: build
         run: cargo build --workspace --locked
+      - name: cargo fetch
+        run: cargo fetch --locked
       - name: tests (ohne C-Differential)
+        env:
+          RUST_TEST_THREADS: "1"
         run: cargo test --workspace --locked --exclude backend-c
       - name: tests backend-c
         if: runner.os != 'Windows'

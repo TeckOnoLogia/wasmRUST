@@ -41,7 +41,7 @@ export function probeCargo(input) {
         manifest = join(input, 'Cargo.toml');
     }
     if (!existsSync(manifest)) {
-        throw new Error('Cargo.toml nicht gefunden: ' + manifest);
+        throw new Error('Cargo.toml not found: ' + manifest);
     }
     const text = readFileSync(manifest, 'utf8');
     const nameMatch = text.match(/^\s*name\s*=\s*"([^"]+)"/m);
@@ -54,19 +54,19 @@ export function probeCargo(input) {
     const heavyDeps = deps.filter((d) => HEAVY.includes(d.name)).map((d) => d.name);
     const pathDeps = deps.filter((d) => d.path).map((d) => d.name);
     let tier = 'T3';
-    let reason = 'registry-abhängigkeiten';
+    let reason = 'registry dependencies';
     if (heavyDeps.length > 0) {
         tier = 'T4';
-        reason = 'plattform-/öko-abhängig: ' + heavyDeps.join(', ');
+        reason = 'platform/ecosystem dependent: ' + heavyDeps.join(', ');
     } else if (buildScript || procMacroDeps.length > 0) {
         tier = 'T4';
-        reason = buildScript ? 'build.rs vorhanden' : 'proc-macro-abhängig: ' + procMacroDeps.join(', ');
+        reason = buildScript ? 'build.rs present' : 'proc-macro dependent: ' + procMacroDeps.join(', ');
     } else if (deps.length === 0) {
         tier = 'T0';
-        reason = 'keine abhängigkeiten';
+        reason = 'no dependencies';
     } else if (pathDeps.length === deps.length) {
         tier = 'T1';
-        reason = 'nur path-abhängigkeiten';
+        reason = 'path dependencies only';
     }
     return {
         manifest,
@@ -89,7 +89,7 @@ const isMain = entry !== undefined && import.meta.url === pathToFileURL(entry).h
 if (isMain) {
     const input = process.argv[2];
     if (!input) {
-        console.error('aufruf: node cargo_probe.mjs <Cargo.toml|verzeichnis>');
+        console.error('usage: node cargo_probe.mjs <Cargo.toml|directory>');
         process.exit(2);
     }
     try {

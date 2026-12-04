@@ -490,7 +490,7 @@ fn differential_native_vs_wasm() {
     let mut kept: Vec<usize> = (0..items.len()).collect();
     let mut excluded_note = String::new();
     let main_path = dir.join("oracle_main.rs");
-    let bin_path = dir.join("oracle_prog");
+    let bin_path = dir.join(format!("oracle_prog{}", std::env::consts::EXE_SUFFIX));
 
     let mut callers_of: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();

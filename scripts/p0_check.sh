@@ -7,19 +7,19 @@ export PATH="$HOME/.local/bin:$PATH"
 
 fail=0
 
-echo "== P0: Builder-Speicher (Versionen/Telemetrie) =="
+echo "== P0: builder storage (versions/telemetry) =="
 node scripts/builder_storage_test.mjs --out compat/builder-storage.json || fail=1
 
-echo "== P0: Standard-Smoke =="
+echo "== P0: standard smoke =="
 node scripts/browser_smoke.mjs --require --out compat/browser-smoke.json || fail=1
 
-echo "== P0: Offline-Smoke =="
+echo "== P0: offline smoke =="
 node scripts/browser_smoke.mjs --require --offline --out compat/browser-smoke-offline.json || fail=1
 
-echo "== P0: Stress-Smoke =="
+echo "== P0: stress smoke =="
 node scripts/browser_smoke.mjs --require --stress --out compat/browser-smoke-stress.json || fail=1
 
-echo "== P0: Cross-Browser (optional) =="
+echo "== P0: cross-browser (optional) =="
 if node -e "import('playwright').then(()=>process.exit(0)).catch(()=>process.exit(1))" 2>/dev/null; then
     node scripts/browser_smoke_cross.mjs --browser firefox --require \
         --out compat/browser-smoke-cross.json || fail=1
@@ -28,7 +28,7 @@ if node -e "import('playwright').then(()=>process.exit(0)).catch(()=>process.exi
         --out compat/browser-smoke-cross-webkit.json || fail=1
 else
     rm -f compat/browser-smoke-cross.json compat/browser-smoke-cross-webkit.json
-    echo "skip (playwright fehlt: npm i playwright && npx playwright install firefox webkit)"
+    echo "skip (playwright missing: npm i playwright && npx playwright install firefox webkit)"
 fi
 
 node -e '

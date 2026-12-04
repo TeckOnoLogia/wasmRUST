@@ -2,30 +2,29 @@
 
 ## Status
 
-wasmRUST ist ein **Early-Preview**-Projekt (v2.613). Es gibt noch keine
-stabile 1.0-Sicherheitsgarantie. Der Compiler läuft im Browser in einer
-Sandbox; native Artefakte sind derzeit **unsigniert**.
+wasmRUST is an **Early Preview** project (v2.613). There is no stable 1.0
+security guarantee yet. The compiler runs in a browser sandbox; native
+artifacts are currently **unsigned**.
 
-## Unterstützte Versionen
+## Supported versions
 
-Sicherheitsfixes werden für den jeweils letzten öffentlichen Freitagsstand
-(`snapshot-JJJJ-MM-TT`) bereitgestellt. Ältere Snapshots werden nicht separat
-gepflegt.
+Security fixes are provided for the latest public Friday snapshot
+(`snapshot-YYYY-MM-DD`). Older snapshots are not maintained separately.
 
-## Meldeweg
+## Reporting
 
-Bitte Sicherheitslücken **nicht** als öffentliches Issue melden. Nutze
-GitHub Security Advisories (Repository → Security → Advisories) oder den
-privaten Kontakt zum Maintainer. Bitte keine Secrets, Tokens oder privaten
-Schlüssel in Berichten ablegen.
+Please **do not** report security vulnerabilities as a public issue. Use
+GitHub Security Advisories (repository → Security → Advisories) or the
+private contact to the maintainer. Do not include secrets, tokens, or private
+keys in reports.
 
-## Bekannter Stand
+## Known status
 
-- Security-Suite: **480 Fälle / 471 PASS / 0 FINDING / 9 INFO**
+- Security suite: **480 cases / 471 PASS / 0 FINDING / 9 INFO**
   (`compat/security-report.json`).
-- Die 9 INFO-Fälle sind dokumentierte Grenzen und keine offenen Findings.
-- Native Binaries sind unsigniert; Prüfsummen liegen in `dist/SHA256SUMS`.
-- ZIP-Härtung, Pfad-Sanitizer, Parser-Tiefenlimit und Build-Server-Timeouts
-  sind implementiert.
+- The 9 INFO cases are documented limits, not open findings.
+- Native binaries are unsigned; checksums are in `dist/SHA256SUMS`.
+- ZIP hardening, path sanitizer, parser depth limit, and build-server
+  timeouts are implemented.
 
 Details: [`docs/security.md`](docs/security.md).

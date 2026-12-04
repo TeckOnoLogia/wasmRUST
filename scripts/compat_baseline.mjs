@@ -97,24 +97,24 @@ const checks = [
     {
         name: 'bootstrap-rustc-sha256',
         ok: rustcHashOk,
-        detail: rustcHash === null ? 'nicht lesbar' : rustcHash,
+        detail: rustcHash === null ? 'unreadable' : rustcHash,
     },
     {
         name: 'bootstrap-cargo-sha256',
         ok: cargoHashOk,
-        detail: cargoHash === null ? 'nicht lesbar' : cargoHash,
+        detail: cargoHash === null ? 'unreadable' : cargoHash,
     },
     {
         name: 'target-release-available',
         ok: targetAvailable,
         detail: targetAvailable
             ? targetProbe.out
-            : 'nicht verfügbar (Bootstrap-Modus erlaubt)',
+            : 'not available (bootstrap mode allowed)',
     },
     {
         name: 'rust-src',
         ok: rustSrc,
-        detail: rustSrc ? rustSrcPath : 'rust-src fehlt (rustup component add rust-src)',
+        detail: rustSrc ? rustSrcPath : 'rust-src missing (rustup component add rust-src)',
     },
     {
         name: 'editions-configured',
@@ -128,8 +128,8 @@ const checks = [
             installedTargets.length +
             '/' +
             requiredTargets.length +
-            ' installiert' +
-            (missingTargets.length > 0 ? ': fehlt ' + missingTargets.join(', ') : ''),
+            ' installed' +
+            (missingTargets.length > 0 ? ': missing ' + missingTargets.join(', ') : ''),
     },
 ];
 
@@ -172,21 +172,21 @@ if (process.argv.includes('--json')) {
     console.log(
         'compat-baseline: ziel=' +
             target +
-            (targetAvailable ? ' (verfügbar)' : ' (nicht verfügbar, bootstrap)') +
+            (targetAvailable ? ' (available)' : ' (not available, bootstrap)') +
             ' bootstrap=' +
             bootstrap
     );
-    console.log('rustc: ' + (report.bootstrapRustc || 'fehlt'));
-    console.log('cargo: ' + (report.bootstrapCargo || 'fehlt'));
-    console.log('editionen: ' + report.editions.join(', '));
+    console.log('rustc: ' + (report.bootstrapRustc || 'missing'));
+    console.log('cargo: ' + (report.bootstrapCargo || 'missing'));
+    console.log('editions: ' + report.editions.join(', '));
     console.log(
         'targets: ' +
             installedTargets.length +
             '/' +
             requiredTargets.length +
-            ' pflicht-targets installiert'
+            ' required targets installed'
     );
-    console.log('rust-src: ' + (rustSrc ? report.rustSrcPath : 'fehlt'));
+    console.log('rust-src: ' + (rustSrc ? report.rustSrcPath : 'missing'));
     console.log('status: ' + report.status);
 }
 

@@ -662,7 +662,7 @@
     "ok": true,
     "skipped": true,
     "knownLimitation": "webkit-wasm-stack",
-    "reason": "WebKit: aktueller Compiler trappt bei Funktionsaufrufen (Wasm-Stack/Frames, FnCx::infer_call); P0-Skip, nach Kern-Frame-Reduktion erneut testen",
+    "reason": "WebKit: the current compiler traps on function calls (Wasm stack/frames, FnCx::infer_call); P0 skip, retest after core frame reduction",
     "extrasOk": false,
     "result": {
       "status": "error",
@@ -717,7 +717,7 @@
         "ok": true
       },
       {
-        "name": "telemetrie: standard aus",
+        "name": "telemetry: default off",
         "ok": true
       },
       {
@@ -733,7 +733,7 @@
         "ok": true
       },
       {
-        "name": "telemetrie: nur whitelist",
+        "name": "telemetry: whitelist only",
         "ok": true,
         "detail": "t,kind,ms,inputBytes,wasmBytes,initialBytes,peakBytes,errorLen,phase"
       },
@@ -767,7 +767,7 @@
         "ok": true
       },
       {
-        "name": "telemetrie: wieder aus",
+        "name": "telemetry: off again",
         "ok": true
       },
       {

@@ -238,9 +238,9 @@
   "problems": [],
   "skips": [],
   "notes": [
-    "vergleich: SHA-256 + byte-gleichheit je manifest-artefakt",
-    "zig fehlt: cross-shared/link als skip dokumentiert (objekte/archive/manifeste geprueft)",
-    "determinismus: ZERO_AR_DATE=1, SOURCE_DATE_EPOCH=0 (default), COFF-TimeDateStamp=0, macOS install_name=@rpath"
+    "comparison: SHA-256 + byte equality per manifest artifact",
+    "zig missing: cross-shared/link documented as skip (objects/archives/manifests checked)",
+    "determinism: ZERO_AR_DATE=1, SOURCE_DATE_EPOCH=0 (default), COFF-TimeDateStamp=0, macOS install_name=@rpath"
   ],
-  "workDir": "(entfernt)"
+  "workDir": "(removed)"
 }

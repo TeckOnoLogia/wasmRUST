@@ -29,13 +29,13 @@ export function importBuilderProject(bytes) {
     const metaRaw = files.get('builder.json');
     const source = files.get('src/lib.rs');
     if (!source) {
-        throw new Error('builder-import: src/lib.rs fehlt');
+        throw new Error('builder-import: src/lib.rs missing');
     }
     let meta = {};
     if (metaRaw) {
         meta = JSON.parse(metaRaw.toString('utf8'));
         if (meta.kind !== 'wasmrustwasm-builder') {
-            throw new Error('builder-import: unbekanntes format ' + meta.kind);
+            throw new Error('builder-import: unknown format ' + meta.kind);
         }
     }
     return { server: meta.server ?? '', name: meta.name ?? 'demo', source: source.toString('utf8') };
@@ -108,7 +108,7 @@ const report = {
 writeFileSync('compat/h5-builder-zip.json', JSON.stringify(report, null, 2) + '\n');
 console.log(
     'H5: builder-zip ' + zip.length + ' B, roundtrip=' + roundtrip +
-    ' zweites=' + roundtrip2 + ' crc-erkannt=' + crcDetected +
+    ' second=' + roundtrip2 + ' crc-detected=' + crcDetected +
     ' -> compat/h5-builder-zip.json',
 );
 process.exit(ok ? 0 : 1);

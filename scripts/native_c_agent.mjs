@@ -16,10 +16,10 @@ import { readZip, writeZipStore } from './selfhost_zip.mjs';
 
 function crateName(project) {
     const manifest = project.get('Cargo.toml');
-    if (!manifest) throw new Error('projekt: Cargo.toml fehlt');
+    if (!manifest) throw new Error('project: Cargo.toml missing');
     const text = manifest.toString('utf8');
     const m = text.match(/name\s*=\s*"([^"]+)"/);
-    if (!m) throw new Error('projekt: crate-name fehlt in Cargo.toml');
+    if (!m) throw new Error('project: crate name missing in Cargo.toml');
     return m[1];
 }
 
@@ -33,11 +33,11 @@ function stripPrefix(project) {
     let found = null;
     for (const top of tops) {
         if (project.has(top + '/Cargo.toml')) {
-            if (found !== null) throw new Error('zip: mehrere top-level ordner mit Cargo.toml');
+            if (found !== null) throw new Error('zip: multiple top-level folders with Cargo.toml');
             found = top;
         }
     }
-    if (found === null) throw new Error('zip: kein Cargo.toml im root oder einem top-level ordner');
+    if (found === null) throw new Error('zip: no Cargo.toml in root or a top-level folder');
     const out = new Map();
     for (const [key, value] of project) {
         if (key.startsWith(found + '/')) out.set(key.slice(found.length + 1), value);
@@ -96,7 +96,7 @@ export function nativeC(cliBinary, projectZip, outDir, options = {}) {
     const timeoutMs = Number(options.timeoutMs ?? 0);
     const maxZipBytes = Number(options.maxZipBytes ?? 0);
     if (maxZipBytes > 0 && statSync(projectZip).size > maxZipBytes) {
-        throw new Error('projekt-zip zu groß: ' + statSync(projectZip).size + ' > ' + maxZipBytes);
+        throw new Error('project ZIP too large: ' + statSync(projectZip).size + ' > ' + maxZipBytes);
     }
     const runTool = (cmd, args, opts = {}) =>
         execFileSync(cmd, args, {
@@ -152,7 +152,7 @@ export function nativeC(cliBinary, projectZip, outDir, options = {}) {
         let app = '';
         if (options.mainRun) {
             if (cross) {
-                throw new Error('cross-binary: braucht zig (build-native --link); objekt/archiv sind erzeugt');
+                throw new Error('cross-binary: requires zig (build-native --link); object/archive were created');
             }
             const stub = join(work, 'main.c');
             writeFileSync(stub, mainStub(options.mainRun));
@@ -160,7 +160,7 @@ export function nativeC(cliBinary, projectZip, outDir, options = {}) {
             runTool(cc, ['-std=c11', '-O2', '-o', binary, cFile, stub], { stdio: 'pipe' });
             if (options.app) {
                 if (process.platform !== 'darwin') {
-                    throw new Error('app-bundle: nur auf macOS unterstuetzt');
+                    throw new Error('app-bundle: only supported on macOS');
                 }
                 app = join(outDir, name + '.app');
                 const macos = join(app, 'Contents', 'MacOS');
@@ -176,7 +176,7 @@ export function nativeC(cliBinary, projectZip, outDir, options = {}) {
                     options.runArgs.map(String)
                 ).toString().trim();
                 value = Number(text);
-                if (Number.isNaN(value)) throw new Error('agent: binär-ausgabe ist keine zahl: ' + text);
+                if (Number.isNaN(value)) throw new Error('agent: binary output is not a number: ' + text);
             }
         }
         return { name, lib, staticLib: stat, object: obj, binary, value, cFile, app, target };
@@ -193,7 +193,7 @@ if (isMain) {
         const cliBinary = join(process.env.CARGO_TARGET_DIR ?? 'target', 'debug', 'wasmrustwasm');
         if (!existsSync(cliBinary)) {
             console.error('aufruf: node native_c_agent.mjs <wasmrustwasm-cli> <in.zip> <out-dir> [...]');
-            console.error('selbsttest: cli fehlt: ' + cliBinary + ' (cargo build --workspace)');
+            console.error('self-test: CLI missing: ' + cliBinary + ' (cargo build --workspace)');
             process.exit(2);
         }
         const work = mkdtempSync(join(tmpdir(), 'wasmrustwasm-agent-self-'));

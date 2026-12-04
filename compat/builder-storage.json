@@ -46,7 +46,7 @@
       "ok": true
     },
     {
-      "name": "telemetrie: standard aus",
+      "name": "telemetry: default off",
       "ok": true
     },
     {
@@ -62,7 +62,7 @@
       "ok": true
     },
     {
-      "name": "telemetrie: nur whitelist",
+      "name": "telemetry: whitelist only",
       "ok": true,
       "detail": "t,kind,ms,inputBytes,wasmBytes,initialBytes,peakBytes,errorLen,phase"
     },
@@ -96,7 +96,7 @@
       "ok": true
     },
     {
-      "name": "telemetrie: wieder aus",
+      "name": "telemetry: off again",
       "ok": true
     },
     {

@@ -534,6 +534,11 @@ struct BlockOut {
     div: bool,
 }
 
+struct ResTail {
+    hit: bool,
+    stmts: Vec<TStmt>,
+}
+
 struct OptParamParts {
     eidx: usize,
     slots: Vec<Ty>,
@@ -7808,10 +7813,44 @@ impl FnCx {
         method: &str,
         args: &Vec<crate::ast::Expr>,
     ) -> Result<TExpr, TError> {
-        let (base, payload, store) = self.opt_value_source(src, "map-terminal")?;
+        let mut use_osp: bool = false;
+        if let crate::ast::Expr::Chain { method: m0, .. } = src {
+            if m0 == "filter" || m0 == "map" {
+                use_osp = true;
+            }
+        }
+        if let crate::ast::Expr::MethodCall { method: m0, .. } = src {
+            if m0 == "filter" || m0 == "map" {
+                use_osp = true;
+            }
+        }
+        if use_osp {
+            let so: ScalarOpt = self.option_scalar_parts(src, "map-terminal")?;
+            return self.infer_opt_map_terminal_at(
+                so.base,
+                so.ty,
+                param,
+                body,
+                method,
+                args,
+            );
+        }
+        let (b0, p0, store) = self.opt_value_source(src, "map-terminal")?;
         if let Some(st) = store {
             self.pending.push(st);
         }
+        self.infer_opt_map_terminal_at(b0, p0, param, body, method, args)
+    }
+
+    fn infer_opt_map_terminal_at(
+        &mut self,
+        base: u32,
+        payload: Ty,
+        param: &str,
+        body: &crate::ast::Expr,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+    ) -> Result<TExpr, TError> {
         if method == "is_some" || method == "is_none" {
             if !args.is_empty() {
                 return Err(err(format!("'{method}' erwartet keine argumente")));
@@ -9626,6 +9665,16 @@ impl FnCx {
             if method == "unwrap_or_default" && args.is_empty() {
                 let rc = self.ast_of(*recv);
                 return self.is_str_option_source(&rc);
+            }
+            if (method == "trim"
+                || method == "trim_start"
+                || method == "trim_end"
+                || method == "to_uppercase"
+                || method == "to_lowercase")
+                && args.is_empty()
+            {
+                let rc = self.ast_of(*recv);
+                return self.is_str_operand(&rc);
             }
             if (method == "trim_matches"
                 || method == "trim_start_matches"
@@ -40721,6 +40770,46 @@ impl FnCx {
         val_out: &mut u32,
         ty_out: &mut Ty,
     ) -> Result<bool, TError> {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "checked_add"
+                || method == "checked_sub"
+                || method == "checked_mul"
+                || method == "checked_div"
+                || method == "checked_rem"
+            {
+                let rc: crate::ast::Expr = self.ast_of(*recv);
+                let rv: TExpr = self.infer(&rc, None)?;
+                let rt: Ty = TExpr::ty_of(&rv);
+                if rt == Ty::I32 || rt == Ty::I64 {
+                    let slot: u32 = self.next_slot;
+                    self.next_slot += 1;
+                    self.locals.push(rt);
+                    self.pending.push(TStmt::Assign {
+                        slot,
+                        value: Box::new(rv),
+                    });
+                    let synth: String = format!("\u{1}nm{}", self.next_slot);
+                    self.env_define(
+                        synth.clone(),
+                        VarEntry::Single {
+                            idx: slot,
+                            ty: rt,
+                            mutable: false,
+                            enum_hint: 0,
+                        },
+                    );
+                    let mc: crate::ast::Expr = crate::ast::Expr::MethodCall {
+                        var: synth.clone(),
+                        method: method.clone(),
+                        args: args.clone(),
+                    };
+                    let hit0: bool =
+                        self.opt_method_temp(&mc, tag_out, val_out, ty_out)?;
+                    self.env_unbind(&synth);
+                    return Ok(hit0);
+                }
+            }
+        }
         if let crate::ast::Expr::MethodCall { var, method, args } = e {
             if method == "checked_add"
                 || method == "checked_sub"
@@ -45359,14 +45448,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         use crate::ast::Expr as E;
         if let E::MethodCall { var, method, args } = recv {
-            if method == "filter" && args.len() == 1 {
+            if (method == "filter" || method == "map") && args.len() == 1 {
                 let v0: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
                 let ch: crate::ast::Expr = crate::ast::Expr::Chain {
                     recv: self.px_ast(v0),
-                    method: String::from("filter"),
+                    method: method.clone(),
                     args: args.clone(),
                 };
-                return self.option_scalar_parts(&ch, "filter");
+                return self.option_scalar_parts(&ch, method);
             }
         }
         if let E::Chain {
@@ -45375,6 +45464,97 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             args,
         } = recv
         {
+            if method == "map" && args.len() == 1 {
+                let inner: crate::ast::Expr = self.ast_of(*_rr);
+                let so: ScalarOpt = self.option_scalar_parts(&inner, "map")?;
+                let srcb: u32 = so.base;
+                let pt: Ty = so.ty;
+                let clo0: crate::ast::Expr = args[0].clone();
+                let cp = closure_parts(&clo0);
+                if !cp.ok || cp.tuple || cp.params.len() != 1 {
+                    return Err(err("map erwartet closure mit genau 1 parameter"));
+                }
+                let pn: String = cp.params[0].clone();
+                let pbody: crate::ast::Expr = self.ast_of(cp.body);
+                if pt == Ty::Str {
+                    self.env_define_multi(
+                        pn.clone(),
+                        srcb + 1,
+                        vec![Ty::I32, Ty::I32],
+                        false,
+                        CompositeId::Str,
+                    );
+                } else {
+                    self.env_define(
+                        pn.clone(),
+                        VarEntry::Single {
+                            idx: srcb + 1,
+                            ty: pt,
+                            mutable: false,
+                            enum_hint: 0,
+                        },
+                    );
+                }
+                let bv: TExpr = self.infer(&pbody, None)?;
+                let bt: Ty = TExpr::ty_of(&bv);
+                self.env_unbind(&pn);
+                if bt == Ty::Str {
+                    return Err(err(
+                        "Option::map-Kette mit String-payload wird nicht unterstützt",
+                    ));
+                }
+                if bt != Ty::I32
+                    && bt != Ty::I64
+                    && bt != Ty::F32
+                    && bt != Ty::F64
+                    && bt != Ty::Bool
+                {
+                    return Err(err("Option::map-closure muss skalar liefern"));
+                }
+                let pre: Vec<TStmt> = self.take_pending();
+                let nb: u32 = self.next_slot;
+                self.next_slot += 2;
+                self.locals.push(Ty::I32);
+                self.locals.push(bt);
+                for s0 in pre.into_iter() {
+                    self.pending.push(s0);
+                }
+                self.pending.push(TStmt::Assign {
+                    slot: nb,
+                    value: Box::new(TExpr::FieldGet {
+                        base: srcb,
+                        field: 0,
+                        ty: Ty::I32,
+                    }),
+                });
+                let cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::FieldGet {
+                        base: srcb,
+                        field: 0,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                self.pending.push(TStmt::Assign {
+                    slot: nb + 1,
+                    value: Box::new(TExpr::If {
+                        cond: Box::new(cond),
+                        ty: bt,
+                        blocks: Box::new(IfPl::One {
+                            then_block: Vec::new(),
+                            then_val: Box::new(bv),
+                            then_has: true,
+                            else_block: Vec::new(),
+                            else_val: Box::new(zero_texpr(bt)),
+                            else_has: true,
+                        }),
+                    }),
+                });
+                return Ok(ScalarOpt { base: nb, ty: bt });
+            }
             if method == "filter" && args.len() == 1 {
                 let inner: crate::ast::Expr = self.ast_of(*_rr);
                 let so: ScalarOpt = self.option_scalar_parts(&inner, "filter")?;
@@ -52869,6 +53049,127 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         Ok(TStmt::Void(Box::new(TExpr::Unit)))
     }
 
+    fn opt_take_shape(&self, ei: usize, elem_out: &mut Ty, name_out: &mut String) {
+        *elem_out = Ty::I32;
+        *name_out = String::new();
+        let nm: String = self.enum_name_idx(ei);
+        if nm == "__opt_String" {
+            *elem_out = Ty::Str;
+            return;
+        }
+        let nl: usize = nm.len();
+        if nl > 6 {
+            let sfx: String = nm[6..nl].to_string();
+            if sfx == "i32" {
+                *elem_out = Ty::I32;
+                return;
+            }
+            if sfx == "i64" {
+                *elem_out = Ty::I64;
+                return;
+            }
+            if sfx == "f32" {
+                *elem_out = Ty::F32;
+                return;
+            }
+            if sfx == "f64" {
+                *elem_out = Ty::F64;
+                return;
+            }
+            if sfx == "bool" {
+                *elem_out = Ty::Bool;
+                return;
+            }
+            *elem_out = Ty::I32;
+            *name_out = sfx;
+        }
+    }
+
+    fn opt_payload_shape(
+        &mut self,
+        a_ast: &crate::ast::Expr,
+    ) -> Result<(Ty, String, bool), TError> {
+        let mut elem: Ty = Ty::Unit;
+        let mut oname: String = String::new();
+        let mut known: bool = false;
+        if let crate::ast::Expr::Var(v) = a_ast {
+            if self.env_has_single(v) {
+                elem = self.env_single_ty(v);
+                known = true;
+            } else if let Some((_b, k)) = self.env_multi(v) {
+                match k {
+                    CompositeId::Str => {
+                        elem = Ty::Str;
+                        known = true;
+                    }
+                    CompositeId::Enum(ei) => {
+                        oname = self.enum_name_idx(ei);
+                        known = true;
+                    }
+                    CompositeId::Struct(si) => {
+                        oname = self.struct_name_idx(si);
+                        known = true;
+                    }
+                    _ => {}
+                }
+            }
+        } else if matches!(
+            a_ast,
+            crate::ast::Expr::StrLit { .. }
+                | crate::ast::Expr::Format { .. }
+                | crate::ast::Expr::StrSlice { .. }
+        ) {
+            elem = Ty::Str;
+            known = true;
+        } else if matches!(a_ast, crate::ast::Expr::BoolLit(_)) {
+            elem = Ty::Bool;
+            known = true;
+        } else if let crate::ast::Expr::EnumLit { name: en, .. } = a_ast {
+            oname = en.clone();
+            known = true;
+        } else if let crate::ast::Expr::StructLit { name: sn, .. } = a_ast {
+            oname = sn.clone();
+            known = true;
+        }
+        if !known {
+            let saved_p: Vec<TStmt> = self.take_pending();
+            let tv: TExpr = self.infer(a_ast, None)?;
+            let pt: Ty = TExpr::ty_of(&tv);
+            self.pending = saved_p;
+            if pt == Ty::Str
+                || pt == Ty::I32
+                || pt == Ty::I64
+                || pt == Ty::F32
+                || pt == Ty::F64
+                || pt == Ty::Bool
+            {
+                elem = pt;
+                known = true;
+            }
+        }
+        Ok((elem, oname, known))
+    }
+
+    fn opt_shape_known(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::OptLit { .. } = e {
+            return true;
+        }
+        if let crate::ast::Expr::Var(v) = e {
+            if let Some((_b, CompositeId::Enum(ei))) = self.env_multi(v) {
+                let nm: String = self.enum_name_idx(ei);
+                if nm.starts_with("__opt_") {
+                    return true;
+                }
+            }
+        }
+        if let crate::ast::Expr::Chain { method, .. } = e {
+            if method == "filter" || method == "map" || method == "ok_or" {
+                return true;
+            }
+        }
+        false
+    }
+
     fn check_let_unnannotated(
         &mut self,
         s: &Stmt,
@@ -52880,6 +53181,155 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             let init_opt: Option<&crate::ast::Expr> = if *init_has { Some(ib) } else { None };
             if vec_elem.is_none() && opt_elem.is_none() && ty.is_none() && ty_name.is_none() {
                 if let Some(e0) = init_opt {
+                    if let crate::ast::Expr::OptLit { some: s_opt, arg: a_opt } = e0 {
+                        if !*s_opt {
+                            return Err(err(format!(
+                                "let '{name}': 'None' braucht eine option-annotation (z. B. 'let x: Option<i32> = None;') (in fn '{}')",
+                                self.name
+                            )));
+                        }
+                        if *a_opt == crate::ast::NO_EXPR {
+                            return Err(err("'Some(..)' ohne wert"));
+                        }
+                        let a_ast: crate::ast::Expr = self.ast_of(*a_opt);
+                        let (elem, oname, known) = self.opt_payload_shape(&a_ast)?;
+                        if !known {
+                            return Err(err(format!(
+                                "let '{name}': 'Some(..)'-payload-typ nicht ableitbar (option-annotation nutzen) (in fn '{}')",
+                                self.name
+                            )));
+                        }
+                        let oe0: Option<Ty> = if oname.is_empty() {
+                            Some(elem)
+                        } else {
+                            Some(Ty::I32)
+                        };
+                        let synth: Stmt = Stmt::Let {
+                            name: name.clone(),
+                            mutable: *mutable,
+                            ty: None,
+                            ty_name: None,
+                            vec_elem: None,
+                            vec_name: String::new(),
+                            opt_elem: oe0,
+                            opt_name: oname,
+                            init: Box::new(e0.clone()),
+                            init_has: true,
+                        };
+                        *handled = true;
+                        return self.check_stmt1(&synth, ret);
+                    }
+                    if let crate::ast::Expr::If {
+                        then_block,
+                        else_block,
+                        else_has,
+                        ..
+                    } = e0
+                    {
+                        let mut first_tail: crate::ast::Expr = e0.clone();
+                        if let Some(x) = self.str_tail_expr(then_block) {
+                            first_tail = x.clone();
+                        }
+                        if *else_has && self.opt_shape_known(&first_tail) {
+                            let mut tpay: Option<crate::ast::Expr> = None;
+                            if let Some(x) = self.str_tail_expr(then_block) {
+                                if let crate::ast::Expr::OptLit { some: s_t, arg } = x {
+                                    if *s_t && *arg != crate::ast::NO_EXPR {
+                                        tpay = Some(self.ast_of(*arg));
+                                    }
+                                }
+                            }
+                            let mut epay: Option<crate::ast::Expr> = None;
+                            if let Some(x) = self.str_tail_expr(else_block) {
+                                if let crate::ast::Expr::OptLit { some: s_e, arg } = x {
+                                    if *s_e && *arg != crate::ast::NO_EXPR {
+                                        epay = Some(self.ast_of(*arg));
+                                    }
+                                }
+                            }
+                            let mut elem: Ty = Ty::Unit;
+                            let mut oname: String = String::new();
+                            let mut known: bool = false;
+                            if let Some(t) = tpay {
+                                let (e1, n1, k1) = self.opt_payload_shape(&t)?;
+                                if k1 {
+                                    if !n1.is_empty() {
+                                        oname = n1;
+                                        elem = Ty::I32;
+                                    } else {
+                                        elem = e1;
+                                    }
+                                    known = true;
+                                }
+                            }
+                            if !known {
+                                if let Some(t) = epay {
+                                    let (e2, n2, k2) = self.opt_payload_shape(&t)?;
+                                    if k2 {
+                                        if !n2.is_empty() {
+                                            oname = n2;
+                                            elem = Ty::I32;
+                                        } else {
+                                            elem = e2;
+                                        }
+                                        known = true;
+                                    }
+                                }
+                            }
+                            if known {
+                                let oe0: Option<Ty> = if oname.is_empty() {
+                                    Some(elem)
+                                } else {
+                                    Some(Ty::I32)
+                                };
+                                let synth: Stmt = Stmt::Let {
+                                    name: name.clone(),
+                                    mutable: *mutable,
+                                    ty: None,
+                                    ty_name: None,
+                                    vec_elem: None,
+                                    vec_name: String::new(),
+                                    opt_elem: oe0,
+                                    opt_name: oname,
+                                    init: Box::new(e0.clone()),
+                                    init_has: true,
+                                };
+                                *handled = true;
+                                return self.check_stmt1(&synth, ret);
+                            }
+                        }
+                    }
+                    if let crate::ast::Expr::MethodCall { var: tv, method: tm, args: ta } = e0 {
+                        if tm == "take" && ta.is_empty() {
+                            if let Some((_b, CompositeId::Enum(ei))) = self.env_multi(tv) {
+                                let enm: String = self.enum_name_idx(ei);
+                                if enm.starts_with("__opt_") {
+                                    let mut elem: Ty = Ty::I32;
+                                    let mut oname: String = String::new();
+                                    self.opt_take_shape(ei, &mut elem, &mut oname);
+                                    let oe0: Option<Ty> = if oname.is_empty() {
+                                        Some(elem)
+                                    } else {
+                                        Some(Ty::I32)
+                                    };
+                                    let synth: Stmt = Stmt::Let {
+                                        name: name.clone(),
+                                        mutable: *mutable,
+                                        ty: None,
+                                        ty_name: None,
+                                        vec_elem: None,
+                                        vec_name: String::new(),
+                                        opt_elem: oe0,
+                                        opt_name: oname,
+                                        init: Box::new(e0.clone()),
+                                        init_has: true,
+                                    };
+                                    *handled = true;
+                                    return self.check_stmt1(&synth, ret);
+                                }
+                            }
+                        }
+                    }
                     if let crate::ast::Expr::MethodCall { var: dv, method: dm, args: da } = e0 {
                         if dm == "duration_since" && da.len() == 1 {
                             let rv: TExpr = self.systime_i64(
@@ -65732,6 +66182,50 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         rhs: Box::new(av),
                     });
                 }
+                if isi
+                    && args.len() == 1
+                    && (method == "wrapping_shl" || method == "wrapping_shr")
+                {
+                    let a0: crate::ast::Expr = args[0].clone();
+                    let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                    if TExpr::ty_of(&av) != Ty::I32 {
+                        return Err(err(format!(
+                            "'{method}' erwartet ein i32-shift-argument"
+                        )));
+                    }
+                    if !ty_expected_ok(has_exp, exp_ty, rt) {
+                        return Err(err(format!(
+                            "'{method}' ergibt '{}', anderer typ erwartet",
+                            Ty::name(rt)
+                        )));
+                    }
+                    let mut bits: i64 = 32;
+                    if rt == Ty::I64 {
+                        bits = 64;
+                    }
+                    let masked: TExpr = TExpr::Bin {
+                        op: BinOp::BitAnd,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(av),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, bits - 1)),
+                    };
+                    let sh: TExpr = TExpr::Cast {
+                        ty: rt,
+                        expr: Box::new(masked),
+                    };
+                    let mut sop: BinOp = BinOp::Shl;
+                    if method == "wrapping_shr" {
+                        sop = BinOp::Shr;
+                    }
+                    return Ok(TExpr::Bin {
+                        op: sop,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(rv.clone()),
+                        rhs: Box::new(sh),
+                    });
+                }
                 if isi && args.is_empty() && method == "wrapping_neg" {
                     if !ty_expected_ok(has_exp, exp_ty, rt) {
                         return Err(err(format!(
@@ -75756,6 +76250,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 || method == "wrapping_sub"
                 || method == "wrapping_mul"
                 || method == "wrapping_neg"
+                || method == "wrapping_shl"
+                || method == "wrapping_shr"
                 || method == "count_ones"
                 || method == "leading_zeros"
                 || method == "trailing_zeros"
@@ -77287,6 +77783,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     if let crate::ast::Expr::Chain { method: pm, args: pa, .. } = &recv_ast_t {
                         if ((pm == "position" || pm == "rposition") && pa.len() == 1)
                             || (pm == "filter" && pa.len() == 1)
+                            || (pm == "map" && pa.len() == 1)
                             || (pm == "error_len" && pa.is_empty())
                         {
                             let so: ScalarOpt = self.option_scalar_parts(&recv_ast_t, method)?;
@@ -80126,6 +80623,164 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         Err(err(format!("{ctx}: keine composite-rückgabe")))
     }
 
+    fn result_chain_tail(
+        &mut self,
+        value: &crate::ast::Expr,
+        _ctx: &str,
+    ) -> Result<ResTail, TError> {
+        let mut rt: ResTail = ResTail {
+            hit: false,
+            stmts: Vec::new(),
+        };
+        let mut core: crate::ast::Expr = value.clone();
+        let mut mclo: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut has_m: bool = false;
+        let mut mrecv: u32 = crate::ast::NO_EXPR;
+        if let crate::ast::Expr::Chain { recv, method, args } = &core {
+            if method == "map_err" && args.len() == 1 {
+                mrecv = *recv;
+                let a0: crate::ast::Expr = args[0].clone();
+                mclo = a0;
+                has_m = true;
+            }
+        }
+        if has_m {
+            let rc: crate::ast::Expr = self.ast_of(mrecv);
+            core = rc;
+        }
+        let mut orecv: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut earg: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut oksrc: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = &core {
+            if method == "ok_or" && args.len() == 1 {
+                let ro: crate::ast::Expr = self.ast_of(*recv);
+                orecv = ro;
+                let ea: crate::ast::Expr = args[0].clone();
+                earg = ea;
+                oksrc = true;
+            }
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = &core {
+            if method == "ok_or" && args.len() == 1 {
+                orecv = crate::ast::Expr::Var(var.clone());
+                let ea: crate::ast::Expr = args[0].clone();
+                earg = ea;
+                oksrc = true;
+            }
+        }
+        if !oksrc {
+            return Ok(rt);
+        }
+        let oks: Vec<Ty> = payload_slots(&self.ret_ok, &self.structs, &self.enums)?;
+        let errs: Vec<Ty> = payload_slots(&self.ret_err, &self.structs, &self.enums)?;
+        if oks.len() != 1 || errs.len() != 1 {
+            return Ok(rt);
+        }
+        let oty: Ty = oks[0];
+        let ety: Ty = errs[0];
+        let so: ScalarOpt = self.option_scalar_parts(&orecv, "ok_or")?;
+        let base: u32 = so.base;
+        let pty: Ty = so.ty;
+        if pty != oty {
+            return Ok(rt);
+        }
+        let ev: TExpr = self.infer(&earg, Some(ety))?;
+        let eslot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(ety);
+        self.pending.push(TStmt::Assign {
+            slot: eslot,
+            value: Box::new(ev),
+        });
+        let epre: Vec<TStmt> = self.take_pending();
+        let mut mpre: Vec<TStmt> = Vec::new();
+        let mut mapped: TExpr = TExpr::Var { slot: eslot, ty: ety };
+        if has_m {
+            let cp = closure_parts(&mclo);
+            if !cp.ok || cp.tuple || cp.params.len() != 1 {
+                return Ok(rt);
+            }
+            let pn: String = cp.params[0].clone();
+            self.env_define(
+                pn.clone(),
+                VarEntry::Single {
+                    idx: eslot,
+                    ty: ety,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+            let pb: crate::ast::Expr = self.ast_of(cp.body);
+            let bv: TExpr = self.infer(&pb, Some(ety))?;
+            self.env_unbind(&pn);
+            if TExpr::ty_of(&bv) != ety {
+                return Ok(rt);
+            }
+            mpre = self.take_pending();
+            mapped = bv;
+        }
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet {
+                base,
+                field: 0,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        };
+        let tag_v: TExpr = TExpr::If {
+            cond: Box::new(cond.clone()),
+            ty: Ty::I32,
+            blocks: Box::new(IfPl::One {
+                then_block: Vec::new(),
+                then_val: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                else_has: true,
+            }),
+        };
+        let ok_v: TExpr = TExpr::If {
+            cond: Box::new(cond.clone()),
+            ty: oty,
+            blocks: Box::new(IfPl::One {
+                then_block: Vec::new(),
+                then_val: Box::new(zero_texpr(oty)),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Var {
+                    slot: base + 1,
+                    ty: oty,
+                }),
+                else_has: true,
+            }),
+        };
+        let err_v: TExpr = TExpr::If {
+            cond: Box::new(cond),
+            ty: ety,
+            blocks: Box::new(IfPl::One {
+                then_block: Vec::new(),
+                then_val: Box::new(mapped),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(zero_texpr(ety)),
+                else_has: true,
+            }),
+        };
+        let vals: Vec<TExpr> = vec![tag_v, ok_v, err_v];
+        for s0 in epre.into_iter() {
+            self.pending.push(s0);
+        }
+        for s0 in mpre.into_iter() {
+            self.pending.push(s0);
+        }
+        rt.hit = true;
+        rt.stmts = one_tstmt_vec(TStmt::MultiReturn(self.mret_vals(vals)));
+        Ok(rt)
+    }
+
     fn check_ret_slots(
         &mut self,
         value_opt: Option<&crate::ast::Expr>,
@@ -80175,6 +80830,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             ) {
                 let vals = self.result_select(value, ctx)?;
                 return Ok(TStmt::MultiReturn(self.mret_vals(vals)));
+            }
+            let rt = self.result_chain_tail(value, ctx)?;
+            if rt.hit {
+                let mut outs: Vec<TStmt> = rt.stmts;
+                return Ok(outs.remove(0));
             }
         }
         let mut skip_call: bool = false;
@@ -80928,6 +81588,50 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let init: &crate::ast::Expr = &init_holder;
         if !have_init {
             return Err(err(format!("let '{name}': Option braucht ein init")));
+        }
+        if let crate::ast::Expr::MethodCall { var: tv, method: tm, args: ta } = init {
+            if tm == "take" && ta.is_empty() {
+                if !self.is_var_mutable(tv) {
+                    return Err(err(format!(
+                        "'take' braucht eine mut-variable ('{tv}', in fn '{}')",
+                        self.name
+                    )));
+                }
+                if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(tv) {
+                    let nm0: String = self.enum_name_idx(ei0);
+                    if nm0.starts_with("__opt_") {
+                        let slots: Vec<Ty> = self.enum_slots_idx(ei0);
+                        let mut pi: usize = 0;
+                        while pi < slots.len() {
+                            let t0: Ty = slots[pi];
+                            let v0: TExpr = TExpr::FieldGet {
+                                base: b0 + pi as u32,
+                                field: 0,
+                                ty: t0,
+                            };
+                            self.pending.push(TStmt::Assign {
+                                slot: base + pi as u32,
+                                value: Box::new(v0),
+                            });
+                            pi += 1;
+                        }
+                        self.pending.push(TStmt::Assign {
+                            slot: b0,
+                            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        });
+                        let mut pj: usize = 1;
+                        while pj < slots.len() {
+                            let t1: Ty = slots[pj];
+                            self.pending.push(TStmt::Assign {
+                                slot: b0 + pj as u32,
+                                value: Box::new(zero_texpr(t1)),
+                            });
+                            pj += 1;
+                        }
+                        return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                    }
+                }
+            }
         }
         let mut lp_recv: crate::ast::Expr = crate::ast::Expr::Unreachable;
         let mut lp_clo: crate::ast::Expr = crate::ast::Expr::Unreachable;
@@ -82251,8 +82955,25 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 && (method == "clone"
                     || method == "to_string"
                     || method == "as_str" || method == "into"
-                    || method == "as_ref")
+                    || method == "as_ref"
+                    || method == "trim"
+                    || method == "trim_start"
+                    || method == "trim_end"
+                    || method == "to_uppercase"
+                    || method == "to_lowercase")
             {
+                return Ok(false);
+            }
+            if (method == "trim_matches"
+                || method == "trim_start_matches"
+                || method == "trim_end_matches"
+                || method == "split_off"
+                || method == "repeat")
+                && args.len() == 1
+            {
+                return Ok(false);
+            }
+            if method == "replace" && args.len() == 2 {
                 return Ok(false);
             }
         }

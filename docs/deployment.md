@@ -1,11 +1,11 @@
 # Deployment
 
-Dieses Dokument beschreibt, wie wasmRUST-Artefakte ausgeliefert werden:
-Browser-Builder, Node/JS, statische Hosts und native Pakete.
+This document describes how wasmRUST artifacts are delivered:
+browser builder, Node/JS, static hosts, and native packages.
 
-## Browser (serverlos)
+## Browser (serverless)
 
-Der Builder braucht nur statische Dateien:
+The builder only needs static files:
 
 ```
 dist/compiler.wasm
@@ -15,12 +15,12 @@ examples/builder_web/app.mjs
 examples/builder_web/build_worker.mjs
 examples/builder_web/zip.mjs
 examples/builder_web/opfs.mjs
-examples/builder_web/telemetry.mjs   # opt-in Diagnose (lokal)
-examples/builder_web/versions.mjs    # lokale Projektversionen
+examples/builder_web/telemetry.mjs   # opt-in diagnostics (local)
+examples/builder_web/versions.mjs    # local project versions
 examples/builder_web/sw.js
 ```
 
-Lokal:
+Locally:
 
 ```sh
 ./scripts/dist.sh
@@ -28,27 +28,26 @@ python3 -m http.server 8000
 # http://localhost:8000/examples/builder_web/
 ```
 
-Der Builder sucht `compiler.wasm`/`wasmrust.js` relativ zu `app.mjs` in
-`../../dist/`, `../dist/`, `./dist/` und lokalen Fallbacks; per URL
-überschreibbar:
+The builder looks for `compiler.wasm`/`wasmrust.js` relative to `app.mjs` in
+`../../dist/`, `../dist/`, `./dist/`, and local fallbacks; can be overridden
+via URL:
 
 ```
-/builder/?compiler=/pfad/compiler.wasm&runner=/pfad/wasmrust.js
+/builder/?compiler=/path/compiler.wasm&runner=/path/wasmrust.js
 ```
 
-## Statischer Host (nginx, GitHub Pages, Netlify …)
+## Static host (nginx, GitHub Pages, Netlify …)
 
-1. `dist/compiler.wasm` + `dist/wasmrust.js` bereitstellen.
-2. Builder-Dateien bereitstellen.
-3. `.wasm` als `application/wasm`, `.js`/`.mjs` als `text/javascript`
-   ausliefern.
-4. HTTPS aktivieren (OPFS/Service Worker brauchen einen sicheren Kontext;
-   `localhost` ist ausgenommen).
-5. Same-Origin für Compiler/Treiber (CSP `self`).
+1. Provide `dist/compiler.wasm` + `dist/wasmrust.js`.
+2. Provide the builder files.
+3. Serve `.wasm` as `application/wasm`, `.js`/`.mjs` as `text/javascript`.
+4. Enable HTTPS (OPFS/service worker need a secure context;
+   `localhost` is exempt).
+5. Same-origin for compiler/driver (CSP `self`).
 
-Das vollständige, Copy-&-Paste-fähige nginx-Beispiel (Redirect, TLS, MIME
-über `location`, CSP/Sicherheits-Header, Cache, Prüf-`curl`) steht in
-[`browser.md`](browser.md#nginx-mime-csp-https-cache). Kurzform:
+The complete, copy-&-paste-ready nginx example (redirect, TLS, MIME
+via `location`, CSP/security headers, cache, verification `curl`) is in
+[`browser.md`](browser.md#nginx-mime-csp-https-cache). Short form:
 
 ```nginx
 server {
@@ -69,22 +68,22 @@ server {
 
 GitHub Pages:
 
-- Layout `builder/` + `dist/` (siehe [`browser.md`](browser.md#github-pages));
-  Branch `gh-pages` oder `/docs`, optional `.nojekyll`.
-- Pages liefert HTTPS und `.wasm` als `application/wasm`; eigene
-  Response-Header (CSP, `nosniff`) sind dort **nicht** möglich — es gilt die
-  Meta-CSP aus `index.html`.
-- Bei einem Unterpfad `builder/` und `dist/` nebeneinander legen (der Builder
-  findet `/repo/dist/…` über den `../dist/`-Kandidaten) oder die
-  `?compiler=`/`?runner=`-URLs explizit setzen.
+- Layout `builder/` + `dist/` (see [`browser.md`](browser.md#github-pages));
+  branch `gh-pages` or `/docs`, optional `.nojekyll`.
+- Pages serves HTTPS and `.wasm` as `application/wasm`; custom
+  response headers (CSP, `nosniff`) are **not** possible there — the
+  meta CSP from `index.html` applies.
+- For a subpath, place `builder/` and `dist/` side by side (the builder
+  finds `/repo/dist/…` via the `../dist/` candidate) or set the
+  `?compiler=`/`?runner=` URLs explicitly.
 
-## Service Worker / Offline
+## Service worker / offline
 
-- `sw.js` liegt neben dem Builder; Scope = Builder-Verzeichnis.
-- Er cached die Builder-Seite und same-origin-Antworten (auch `dist/…`).
-- Erster Besuch online + ein Build → danach offline nutzbar.
-- `?nosw=1` deaktiviert den Service Worker (Debug/Cross-Tests).
-- Cache-Version bei Änderungen an Builder-Dateien erhöhen.
+- `sw.js` sits next to the builder; scope = builder directory.
+- It caches the builder page and same-origin responses (including `dist/…`).
+- First visit online + one build → usable offline afterward.
+- `?nosw=1` disables the service worker (debug/cross tests).
+- Increase the cache version when builder files change.
 
 ## Node / JS
 
@@ -92,7 +91,7 @@ GitHub Pages:
 node dist/example.mjs
 ```
 
-Eigener Code:
+Your own code:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -101,39 +100,38 @@ import { createRunner } from './dist/wasmrust.js';
 const runner = await createRunner(
     readFileSync(new URL('./dist/compiler.wasm', import.meta.url))
 );
-const wasm = runner.compile(quelle);
+const wasm = runner.compile(source);
 const inst = await runner.instantiate(wasm);
 console.log(inst.exports.run(5));
 ```
 
-- `dist/package.json` setzt `"type": "module"` für Node-ESM.
-- `loadRunner()` nutzt `fetch` und ist für Browser/Worker gedacht; in Node
-  Bytes selbst lesen.
-- `SHA256SUMS` mit `shasum -a 256 -c` (macOS) bzw. `sha256sum -c` (Linux)
-  prüfen.
+- `dist/package.json` sets `"type": "module"` for Node ESM.
+- `loadRunner()` uses `fetch` and is intended for browsers/workers; in Node
+  read the bytes yourself.
+- Verify `SHA256SUMS` with `shasum -a 256 -c` (macOS) or `sha256sum -c` (Linux).
 
-## Native Pakete
+## Native packages
 
 ```sh
 wasmrustwasm build-native app.zip -o out --binary run --run 5
 ```
 
-Erzeugt hostabhängig:
+Produces, depending on the host:
 
 - `<name>.c`
 - `lib<name>.dylib`/`.so`/`.dll`
 - `lib<name>.a`/`.lib`
-- `<name>`-Binary
+- `<name>` binary
 - `<name>.app` (macOS, `--app`)
 
-Cross-Targets/statische Archive:
+Cross targets/static archives:
 
 ```sh
 wasmrustwasm build-native app.zip -o out --target aarch64-unknown-linux-musl
 # out/<name>_<target>.o + .a
 ```
 
-Signierung/Notarisierung (Scaffold):
+Signing/notarization (scaffold):
 
 ```sh
 node scripts/native_sign.mjs --path out/<name>.app --dry-run
@@ -144,39 +142,38 @@ node scripts/native_sign.mjs --path out/<name>.app \
 
 Details: [`native.md`](native.md).
 
-## Cache und Versionierung
+## Cache and versioning
 
-- `VERSION` ist die Quelle; `dist/BUILD-INFO.txt` enthält Version, Snapshot,
-  Wasm-Hash und `source_newest`.
-- Statische Hosts sollten `compiler.wasm`/`wasmrust.js` mit
-  `Cache-Control: no-cache` oder versionierten URLs ausliefern.
-- Bei Updates: `compiler.wasm` + `wasmrust.js` atomar ersetzen; Service-Worker-
-  Cache-Version erhöhen.
-- `SHA256SUMS` mitliefern.
+- `VERSION` is the source; `dist/BUILD-INFO.txt` contains version, snapshot,
+  Wasm hash, and `source_newest`.
+- Static hosts should serve `compiler.wasm`/`wasmrust.js` with
+  `Cache-Control: no-cache` or versioned URLs.
+- On updates: replace `compiler.wasm` + `wasmrust.js` atomically; increase the service-worker
+  cache version.
+- Ship `SHA256SUMS`.
 
-## Sicherheit
+## Security
 
-- Keine externen Skripte/CDNs; nur same-origin.
-- Strikte CSP wie im Builder.
-- Der Compiler läuft im Web-Worker; die Vorschau kann in einem Sandbox-iframe
-  isoliert werden.
-- Kein Host-Dateisystem/Netz im Compiler; VFS/OPFS explizit.
-- Keine Secrets in `compiler.wasm`/`wasmrust.js`; beides ist öffentlich.
+- No external scripts/CDNs; same-origin only.
+- Strict CSP as in the builder.
+- The compiler runs in a web worker; the preview can be isolated in a sandbox iframe.
+- No host file system/network in the compiler; VFS/OPFS explicit.
+- No secrets in `compiler.wasm`/`wasmrust.js`; both are public.
 
 ## Troubleshooting
 
-| Problem | Lösung |
+| Problem | Solution |
 |---|---|
-| `compiler.wasm` 404 | Pfad prüfen oder `?compiler=` setzen |
-| `Unexpected token 'export'` in Node | `dist/package.json` (`type: module`) mitkopieren |
-| `WebAssembly.instantiate` MIME-Fehler | `.wasm` als `application/wasm` ausliefern |
-| OPFS/SW unavailable | HTTPS/localhost, sicheren Kontext prüfen |
-| Cross-Origin-Fehler | Compiler/Treiber same-origin hosten |
-| `zig` fehlt | Cross-Link optional; Objekte/Archive gehen ohne zig |
+| `compiler.wasm` 404 | Check the path or set `?compiler=` |
+| `Unexpected token 'export'` in Node | Also copy `dist/package.json` (`type: module`) |
+| `WebAssembly.instantiate` MIME error | Serve `.wasm` as `application/wasm` |
+| OPFS/SW unavailable | HTTPS/localhost, check secure context |
+| Cross-origin error | Host compiler/driver same-origin |
+| `zig` missing | Cross-link optional; objects/archives work without zig |
 
-## Weiterlesen
+## Further reading
 
-- [`browser.md`](browser.md) — Builder/OPFS/Service Worker im Detail
-- [`native.md`](native.md) — Cross-Targets, Packaging, Signierung
-- [`dist.md`](dist.md) — Inhalt/Hashes von `dist/`
-- [`usage.md`](usage.md) — CLI und JS-API
+- [`browser.md`](browser.md) — builder/OPFS/service worker in detail
+- [`native.md`](native.md) — cross targets, packaging, signing
+- [`dist.md`](dist.md) — contents/hashes of `dist/`
+- [`usage.md`](usage.md) — CLI and JS API

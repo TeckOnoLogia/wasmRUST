@@ -32,7 +32,7 @@ writeFileSync(zip, writeZipStore([
 const targetDir = process.env.CARGO_TARGET_DIR ?? 'target';
 const cli = join(targetDir, 'debug', 'wasmrustwasm');
 if (!existsSync(cli)) {
-    console.error('J4: ' + cli + ' fehlt (cargo build --workspace)');
+    console.error('J4: ' + cli + ' missing (cargo build --workspace)');
     process.exit(1);
 }
 const has = (cmd) => {
@@ -127,7 +127,7 @@ function objectCheck(t, b) {
     if (t.format === 'elf') {
         const isElf = b.length >= 20 && b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
         const machine = b.length >= 20 ? b.readUInt16LE(18) : -1;
-        return { ok: isElf && machine === t.machine, magic: isElf ? 'ELF' : 'unbekannt', machine };
+        return { ok: isElf && machine === t.machine, magic: isElf ? 'ELF' : 'unknown', machine };
     }
     if (t.format === 'coff') {
         const machine = b.length >= 2 ? b.readUInt16LE(0) : -1;
@@ -137,7 +137,7 @@ function objectCheck(t, b) {
     const cputype = b.length >= 8 ? b.readUInt32LE(4) : -1;
     return {
         ok: magic === 0xfeedfacf && cputype === t.cputype,
-        magic: magic === 0xfeedfacf ? 'Mach-O' : 'unbekannt',
+        magic: magic === 0xfeedfacf ? 'Mach-O' : 'unknown',
         machine: cputype,
     };
 }
@@ -175,7 +175,7 @@ for (const t of targets) {
         execFileSync(cli, args, { encoding: 'utf8', stdio: 'pipe' });
         const obj = join(outDir, 'matrix_' + safe + '.o');
         if (!existsSync(obj)) {
-            row.error = 'objekt fehlt: ' + obj;
+            row.error = 'object missing: ' + obj;
         } else {
             const b = readFileSync(obj);
             row.object = obj.replace(TMP + '/', '');
@@ -184,7 +184,7 @@ for (const t of targets) {
             row.magic = chk.magic;
             row.machine = chk.machine;
             row.status = chk.ok ? 'ok' : 'fail';
-            if (!chk.ok) row.error = 'magic/machine falsch';
+            if (!chk.ok) row.error = 'magic/machine mismatch';
         }
         const arExt = t.triple.includes('windows') ? 'lib' : 'a';
         const stat = join(outDir, 'matrix_' + safe + '.' + arExt);
@@ -195,7 +195,7 @@ for (const t of targets) {
             row.staticOk = sb.length >= 8 && sb.subarray(0, 8).toString('latin1') === '!<arch>\n';
         } else {
             row.staticOk = false;
-            if (!row.error) row.error = 'statisches archiv fehlt';
+            if (!row.error) row.error = 'static archive missing';
         }
         if (!row.staticOk) row.status = 'fail';
         const mf = join(outDir, 'matrix.native.json');
@@ -205,9 +205,9 @@ for (const t of targets) {
             const kinds = new Set((m.artifacts ?? []).map((a) => a.kind));
             row.manifestOk =
                 m.kind === 'native-package' && m.target === t.triple && kinds.has('object') && kinds.has('static');
-            if (!row.manifestOk && !row.error) row.error = 'manifest unvollstaendig';
+            if (!row.manifestOk && !row.error) row.error = 'manifest incomplete';
         } else {
-            if (!row.error) row.error = 'manifest fehlt';
+            if (!row.error) row.error = 'manifest missing';
         }
         if (!row.manifestOk) row.status = 'fail';
         const shExt = t.triple.includes('windows') ? 'dll' : t.triple.includes('darwin') ? 'dylib' : 'so';
@@ -218,7 +218,7 @@ for (const t of targets) {
             if (!row.sharedOk) row.status = 'fail';
         } else {
             row.sharedOk = false;
-            row.shared = isMsvc && zig ? 'skip (msvc/Windows-SDK)' : 'skip (zig fehlt)';
+            row.shared = isMsvc && zig ? 'skip (msvc/Windows-SDK)' : 'skip (zig missing)';
         }
         const binExt = t.triple.includes('windows') ? '.exe' : '';
         const binary = join(outDir, 'matrix' + binExt);
@@ -233,11 +233,11 @@ for (const t of targets) {
                 else linkMagic = bb.length >= 4 && bb.readUInt32LE(0) === 0xfeedfacf;
             }
             row.linkOk = row.binary !== '' && linkMagic;
-            row.link = row.linkOk ? 'ok' : 'FEHLT';
+            row.link = row.linkOk ? 'ok' : 'MISSING';
             if (!row.linkOk) row.status = 'fail';
         } else {
             row.linkOk = false;
-            row.link = isMsvc && zig ? 'skip (msvc/Windows-SDK)' : 'skip (zig fehlt)';
+            row.link = isMsvc && zig ? 'skip (msvc/Windows-SDK)' : 'skip (zig missing)';
         }
     } catch (e) {
         const msg = String(e.stderr ?? e.message ?? e).slice(0, 500);
@@ -249,8 +249,8 @@ for (const t of targets) {
         row.linkOk = false;
         row.sharedOk = false;
         const msvcSkip = t.triple.includes('msvc') && zig;
-        row.shared = msvcSkip ? 'skip (msvc/Windows-SDK)' : zig ? '' : 'skip (zig fehlt)';
-        row.link = msvcSkip ? 'skip (msvc/Windows-SDK)' : zig ? '' : 'skip (zig fehlt)';
+        row.shared = msvcSkip ? 'skip (msvc/Windows-SDK)' : zig ? '' : 'skip (zig missing)';
+        row.link = msvcSkip ? 'skip (msvc/Windows-SDK)' : zig ? '' : 'skip (zig missing)';
         if (msvcSkip) row.status = 'skip';
     }
     if (row.status === 'ok' && (row.sharedOk === false || row.linkOk === false)) {
@@ -291,17 +291,17 @@ const report = {
         linkSkip,
     },
     link_note: zig
-        ? 'zig vorhanden; cross-shared/link gebaut; MSVC ohne Windows-SDK skip'
-        : 'cross-shared/link uebersprungen: zig nicht installiert (Objekte/Archive/Manifeste sind der Beleg)',
+        ? 'zig available; cross-shared/link built; MSVC without Windows SDK skip'
+        : 'cross-shared/link skipped: zig not installed (objects/archives/manifests are the evidence)',
 };
 writeFileSync('compat/j4-platform.json', JSON.stringify(report, null, 2) + '\n');
 for (const r of rows) {
     const bits = [
         'J4 ' + r.target + ': ' + r.status,
         r.magic ? r.magic + ', machine ' + r.machine + ', ' + r.bytes + ' B' : '',
-        r.staticOk ? 'static ' + r.staticBytes + ' B' : 'static FEHLT',
-        r.manifestOk ? 'manifest ok' : 'manifest FEHLT',
-        r.sharedOk ? 'shared ok' : 'shared ' + (r.shared || 'FEHLT'),
+        r.staticOk ? 'static ' + r.staticBytes + ' B' : 'static MISSING',
+        r.manifestOk ? 'manifest ok' : 'manifest MISSING',
+        r.sharedOk ? 'shared ok' : 'shared ' + (r.shared || 'MISSING'),
         r.link,
         r.error ? '-- ' + r.error : '',
     ].filter(Boolean);

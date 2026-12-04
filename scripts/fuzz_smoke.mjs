@@ -145,7 +145,7 @@ const report = {
 };
 writeFileSync('compat/i3-fuzz.json', JSON.stringify(report, null, 2) + '\n');
 console.log(
-    'I3: ' + CASES + ' fälle (' + corpus.length + ' quellen) in ' + totalMs + ' ms, ' +
+    'I3: ' + CASES + ' cases (' + corpus.length + ' sources) in ' + totalMs + ' ms, ' +
     'ok=' + compileOk + ' err=' + compileErr + ' panics=' + panics + ' timeouts=' +
     timeouts + ' crashes=' + crashes + ' -> compat/i3-fuzz.json',
 );

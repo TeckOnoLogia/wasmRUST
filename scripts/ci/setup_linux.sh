@@ -6,7 +6,7 @@
 set -euo pipefail
 
 if [ "$(uname -s)" != "Linux" ]; then
-    echo "setup_linux: skip (kein Linux)"
+    echo "setup_linux: skip (not Linux)"
     exit 0
 fi
 
@@ -15,7 +15,7 @@ if [ "$(id -u)" -ne 0 ]; then
     if command -v sudo >/dev/null 2>&1; then
         SUDO="sudo"
     else
-        echo "setup_linux: sudo fehlt und kein root" >&2
+        echo "setup_linux: sudo missing and not root" >&2
         exit 1
     fi
 fi
@@ -24,7 +24,7 @@ ARCH="$(uname -m)"
 case "$ARCH" in
     x86_64|amd64) MUSL_ARCH="x86_64" ;;
     aarch64|arm64) MUSL_ARCH="aarch64" ;;
-    *) echo "setup_linux: unbekannte arch '$ARCH'" >&2; exit 1 ;;
+    *) echo "setup_linux: unknown arch '$ARCH'" >&2; exit 1 ;;
 esac
 
 $SUDO apt-get update -qq
@@ -38,18 +38,18 @@ fi
 
 REAL_CLANG="$(command -v clang || true)"
 if [ -z "$REAL_CLANG" ]; then
-    echo "setup_linux: clang fehlt" >&2
+    echo "setup_linux: clang missing" >&2
     exit 1
 fi
 if [ "$REAL_CLANG" = "/usr/local/bin/clang" ]; then
     if grep -q "wasmrust-musl-wrapper" /usr/local/bin/clang 2>/dev/null; then
-        echo "setup_linux: clang-wrapper bereits vorhanden"
+        echo "setup_linux: clang wrapper already present"
         exit 0
     fi
     REAL_CLANG="/usr/bin/clang"
 fi
 if [ ! -x "$REAL_CLANG" ]; then
-    echo "setup_linux: echter clang fehlt ($REAL_CLANG)" >&2
+    echo "setup_linux: real clang missing ($REAL_CLANG)" >&2
     exit 1
 fi
 

@@ -3,7 +3,7 @@ import { createRunner } from './rust_runner.mjs';
 
 const argv = process.argv.slice(2);
 if (argv.length < 2) {
-    console.error('aufruf: node rust_runner_cli.mjs <compiler.wasm> <file.rs> [--fn name] [--arg n]...');
+    console.error('usage: node rust_runner_cli.mjs <compiler.wasm> <file.rs> [--fn name] [--arg n]...');
     process.exit(2);
 }
 const compilerWasm = argv[0];
@@ -18,7 +18,7 @@ for (let i = 2; i < argv.length; i++) {
         const n = Number(raw);
         args.push(Number.isNaN(n) ? raw : n);
     } else {
-        console.error('unbekannte option: ' + argv[i]);
+        console.error('unknown option: ' + argv[i]);
         process.exit(2);
     }
 }

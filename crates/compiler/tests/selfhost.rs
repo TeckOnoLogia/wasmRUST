@@ -766,7 +766,7 @@ fn selfhost_project_zip() {
     );
     let err7 = String::from_utf8_lossy(&out7.stderr);
     assert!(
-        err7.contains("nicht unterstützt"),
+        err7.contains("not supported"),
         "bindgen stderr: {err7}"
     );
     println!("project: {stdout} | zip-in: {stdout3} | manifest: {stdout5}");
@@ -904,7 +904,7 @@ fn selfhost_build_server() {
         "build-server fehlgeschlagen: {stdout}\n{stderr}"
     );
     assert!(stdout.contains("run(5)=6"), "stdout: {stdout}");
-    assert!(stdout.contains("fehlerpfad=400"), "stdout: {stdout}");
+    assert!(stdout.contains("errorpath=400"), "stdout: {stdout}");
     println!("build-server: {}", stdout.trim().replace('\n', " | "));
 }
 

@@ -141,11 +141,11 @@ function normalizeProject(project) {
     let found = null;
     for (const t of tops) {
         if (project.has(t + '/Cargo.toml')) {
-            if (found !== null) throw new Error('zip: mehrere top-level ordner mit Cargo.toml');
+            if (found !== null) throw new Error('zip: multiple top-level folders with Cargo.toml');
             found = t;
         }
     }
-    if (found === null) throw new Error('zip: kein Cargo.toml im root oder einem top-level ordner');
+    if (found === null) throw new Error('zip: no Cargo.toml in the root or a top-level folder');
     const out = new Map();
     for (const [k, v] of project) {
         if (k.startsWith(found + '/')) out.set(k.slice(found.length + 1), v);
@@ -505,7 +505,7 @@ function cfgFeatureEval(pred, active) {
             if (nm !== '') return active.includes(nm);
         }
     }
-    throw new Error("cfg-prädikat '" + p + "' auf modul-attributen nicht unterstützt (nur feature/not/all/any/test)");
+    throw new Error("cfg predicate '" + p + "' on module attributes is not supported (only feature/not/all/any/test)");
 }
 
 function attrEnd(t) {
@@ -531,7 +531,7 @@ function attrEnd(t) {
 
 function cfgAttrParts(t) {
     const open = t.indexOf('(');
-    if (open < 0) throw new Error("cfg_attr ohne '('");
+    if (open < 0) throw new Error("cfg_attr without '('");
     let depth = 1;
     let i = open + 1;
     let inStr = false;
@@ -554,9 +554,9 @@ function cfgAttrParts(t) {
         }
         i += 1;
     }
-    if (depth !== 0) throw new Error("cfg_attr ohne schließende ')'");
+    if (depth !== 0) throw new Error("cfg_attr without closing ')'");
     const parts = cfgTopSplit(t.slice(open + 1, i));
-    if (parts.length === 0) throw new Error('cfg_attr ohne prädikat');
+    if (parts.length === 0) throw new Error('cfg_attr without predicate');
     return { pred: parts[0], inner: parts.slice(1).join(',') };
 }
 
@@ -938,7 +938,7 @@ function joinRel(base, rel) {
     for (const c of rel.split('/')) {
         if (c === '' || c === '.') continue;
         if (c === '..') {
-            if (parts.length === 0) throw new Error('pfad verlässt projektwurzel: ' + rel);
+            if (parts.length === 0) throw new Error('path leaves project root: ' + rel);
             parts.pop();
             continue;
         }
@@ -992,7 +992,7 @@ function crateFiles(project, dir) {
 
 function crateSource(project, dir, stack, seen, out, wanted, allFeats) {
     if (stack.includes(dir)) {
-        throw new Error('zyklische pfad-abhängigkeit bei ' + dir);
+        throw new Error('cyclic path dependency at ' + dir);
     }
     stack.push(dir);
     const manifestPath = joinDir(dir, 'Cargo.toml');
@@ -1021,7 +1021,7 @@ function crateSource(project, dir, stack, seen, out, wanted, allFeats) {
     const claimed = new Set();
     const lib = joinDir(dir, 'src/lib.rs');
     if (!project.has(lib)) {
-        throw new Error(joinDir(dir, 'src/lib.rs') + ' fehlt');
+        throw new Error(joinDir(dir, 'src/lib.rs') + ' is missing');
     }
     visitModule(lib, moduleBase(lib), project, seen, out, active, claimed);
     for (const f of crateFiles(project, dir)) {
@@ -1051,7 +1051,7 @@ export function orderProjectSources(project, features = [], allFeats = null) {
 
 export async function buildProject(runner, project, opts = {}) {
     if (!project.has('src/lib.rs')) {
-        throw new Error('projekt: src/lib.rs fehlt');
+        throw new Error('project: src/lib.rs is missing');
     }
     let manifest = { glueMode: 'minimal', glueName: '', buildBackend: '' };
     if (project.has('wasmrustwasm.toml')) {
@@ -1060,7 +1060,7 @@ export async function buildProject(runner, project, opts = {}) {
     if (manifest.glueMode !== 'minimal') {
         throw new Error(
             "wasmrustwasm.toml: glue mode '" + manifest.glueMode +
-            "' wird vom selfhost-treiber nicht unterstützt (nur 'minimal')"
+            "' is not supported by the selfhost driver (only 'minimal')"
         );
     }
     let name = opts.name ?? '';
@@ -1068,7 +1068,7 @@ export async function buildProject(runner, project, opts = {}) {
     if (!name) name = targetName(project);
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(name)) {
         throw new Error(
-            "glue-name '" + name + "' ist ungültig: nur A-Z, a-z, 0-9, '-' und '_' erlaubt (kein pfad)"
+            "glue-name '" + name + "' is invalid: only A-Z, a-z, 0-9, '-' and '_' allowed (no path)"
         );
     }
 
@@ -1112,7 +1112,7 @@ const isMain = entry !== undefined && import.meta.url === pathToFileURL(entry).h
 if (isMain) {
     const argv = process.argv.slice(2);
     if (argv.length < 3) {
-        console.error('aufruf: node selfhost_build.mjs <compiler.wasm> <in.zip|dir> <out.zip> [--name n] [--outdir d]');
+        console.error('usage: node selfhost_build.mjs <compiler.wasm> <in.zip|dir> <out.zip> [--name n] [--outdir d]');
         process.exit(2);
     }
     const compilerWasm = argv[0];

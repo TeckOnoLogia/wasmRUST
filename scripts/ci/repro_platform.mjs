@@ -58,7 +58,7 @@ function toolchainAddonSnapshot() {
 function snapshot(from, label) {
     const dir = from;
     if (!exists(dir)) {
-        console.error('REL-10 repro-platform: release-verzeichnis fehlt: ' + dir);
+        console.error('REL-10 repro-platform: release directory missing: ' + dir);
         process.exit(1);
     }
     const provenance = exists(join(dir, 'PROVENANCE.json'))
@@ -103,8 +103,8 @@ function snapshot(from, label) {
         },
         portable,
         notes: [
-            'portable = compiler.wasm + Cross-native + Lizenzen + Reports (ohne native/host/**, manifest/attestation/checksums)',
-            'Host-/Tagesdatum-Dateien bleiben aussen vor',
+            'portable = compiler.wasm + cross-native + licenses + reports (without native/host/**, manifest/attestation/checksums)',
+            'Host/current-date files are excluded',
         ],
     };
 }
@@ -116,7 +116,7 @@ if (opts.from !== undefined) {
     writeJson(outPath, snap);
     console.log(
         'REL-10 snapshot [' + label + ']: ' + snap.portable.files.length +
-        ' portable dateien, hash ' + snap.portable.hash.slice(0, 16) + '… -> ' + outPath,
+        ' portable files, hash ' + snap.portable.hash.slice(0, 16) + '… -> ' + outPath,
     );
     process.exit(0);
 }
@@ -129,7 +129,7 @@ let right = '';
 if (aPath !== '') {
     const parts = aPath.split(',');
     if (parts.length !== 2) {
-        console.error('REL-10 compare: --compare <a.json>,<b.json> erwartet');
+        console.error('REL-10 compare: --compare <a.json>,<b.json> expected');
         process.exit(2);
     }
     left = parts[0];
@@ -140,7 +140,7 @@ if (aPath !== '') {
 }
 if (left === '' || right === '') {
     console.error(
-        'gebrauch: node scripts/ci/repro_platform.mjs --from <release> --label <host> [--out ...]\n' +
+        'usage: node scripts/ci/repro_platform.mjs --from <release> --label <host> [--out ...]\n' +
         '         node scripts/ci/repro_platform.mjs --compare <a.json>,<b.json> [--out ...]',
     );
     process.exit(2);
@@ -177,10 +177,10 @@ const crossOnlyA = onlyA.filter((p) => isCross(p));
 const crossOnlyB = onlyB.filter((p) => isCross(p));
 const coreHashA =
     a.portable?.coreHash ??
-    (a.portable?.hash !== undefined ? '(alt: kein coreHash)' : '');
+    (a.portable?.hash !== undefined ? '(old: no coreHash)' : '');
 const coreHashB =
     b.portable?.coreHash ??
-    (b.portable?.hash !== undefined ? '(alt: kein coreHash)' : '');
+    (b.portable?.hash !== undefined ? '(old: no coreHash)' : '');
 
 const checks = {
     version: a.version === b.version && a.version !== '',
@@ -208,19 +208,19 @@ for (const [name, ok] of Object.entries(checks)) {
     if (!ok && name !== 'crossNative') problems.push('check: ' + name);
 }
 if (coreDifferences.length > 0) {
-    problems.push(coreDifferences.length + ' core-datei-abweichungen');
+    problems.push(coreDifferences.length + ' core file differences');
 }
 if (coreOnlyA.length > 0) {
-    problems.push(coreOnlyA.length + ' core nur in A: ' + coreOnlyA.slice(0, 5).join(', '));
+    problems.push(coreOnlyA.length + ' core only in A: ' + coreOnlyA.slice(0, 5).join(', '));
 }
 if (coreOnlyB.length > 0) {
-    problems.push(coreOnlyB.length + ' core nur in B: ' + coreOnlyB.slice(0, 5).join(', '));
+    problems.push(coreOnlyB.length + ' core only in B: ' + coreOnlyB.slice(0, 5).join(', '));
 }
 if (!checks.crossNative) {
     warnings.push(
-        'Cross-Native weicht ab (Host-Clang/Toolchain): ' +
+        'Cross-native differs (host clang/toolchain): ' +
         (crossDifferences.length + crossOnlyA.length + crossOnlyB.length) +
-        ' Dateien; Core bleibt verbindlich',
+        ' files; core remains authoritative',
     );
 }
 
@@ -282,17 +282,17 @@ const report = {
     warnings,
     ok: problems.length === 0,
     notes: [
-        'Core (compiler.wasm, Lizenzen, Addon-Manifest, Reports) muss identisch sein',
-        'Cross-Native (native/<triple>/**) kann bei unterschiedlichem Host-Clang abweichen und wird als Warnung gefuehrt',
-        'platforms unterschiedlich ist erwartet; native/host/** und Tagesdatum-Dateien sind ausgenommen',
-        'Toolchain-Addon: Manifest-SHA256 und Version muessen identisch sein',
+        'Core (compiler.wasm, licenses, addon manifest, reports) must be identical',
+        'Cross-native (native/<triple>/**) may differ with a different host clang and is reported as a warning',
+        'Different platforms are expected; native/host/** and current-date files are excluded',
+        'Toolchain addon: manifest SHA256 and version must be identical',
     ],
 };
 
 writeJson(outPath, report);
 console.log(
-    'REL-10 repro-platform: ' + (report.ok ? 'identisch' : 'ABWEICHUNG') +
-    ' — ' + compared + ' portable dateien, ' +
+    'REL-10 repro-platform: ' + (report.ok ? 'identical' : 'MISMATCH') +
+    ' — ' + compared + ' portable files, ' +
     (a.label ?? '?') + ' vs ' + (b.label ?? '?') +
     ' -> ' + outPath,
 );

@@ -31,7 +31,7 @@ if (opts.assets !== undefined) {
     const assetsDir = String(opts.assets);
     const outDir = String(opts.out ?? 'assets-out');
     if (!exists(assetsDir)) {
-        console.error('REL-5 zip: assets-verzeichnis fehlt: ' + assetsDir);
+        console.error('REL-5 zip: assets directory missing: ' + assetsDir);
         process.exit(1);
     }
     ensureDir(outDir);
@@ -40,7 +40,7 @@ if (opts.assets !== undefined) {
         .map((e) => e.name)
         .sort();
     if (dirs.length === 0) {
-        console.error('REL-5 zip: keine plattform-verzeichnisse in ' + assetsDir);
+        console.error('REL-5 zip: no platform directories in ' + assetsDir);
         process.exit(1);
     }
     const results = [];
@@ -56,7 +56,7 @@ if (opts.assets !== undefined) {
 } else if (opts.sums !== undefined) {
     const dir = String(opts.sums);
     if (!exists(dir)) {
-        console.error('REL-5 zip: verzeichnis fehlt: ' + dir);
+        console.error('REL-5 zip: directory missing: ' + dir);
         process.exit(1);
     }
     const files = readdirSync(dir)
@@ -68,9 +68,9 @@ if (opts.assets !== undefined) {
         lines.push(createHash('sha256').update(data).digest('hex') + '  ' + n);
     }
     writeFileSync(join(dir, 'SHA256SUMS.assets'), lines.join('\n') + '\n');
-    console.log('REL-5 zip: SHA256SUMS.assets mit ' + files.length + ' eintraegen -> ' + join(dir, 'SHA256SUMS.assets'));
+    console.log('REL-5 zip: SHA256SUMS.assets with ' + files.length + ' entries -> ' + join(dir, 'SHA256SUMS.assets'));
 } else {
-    console.error('gebrauch: node scripts/ci/zip_asset.mjs --assets <dir> --out <dir> [--version V]');
-    console.error('         node scripts/ci/zip_asset.mjs --sums <dir>');
+    console.error('usage: node scripts/ci/zip_asset.mjs --assets <dir> --out <dir> [--version V]');
+    console.error('       node scripts/ci/zip_asset.mjs --sums <dir>');
     process.exit(2);
 }

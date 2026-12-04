@@ -1,15 +1,15 @@
-# Tutorial — T0/T1: Projekt → Wasm → ausführen
+# Tutorial — T0/T1: Project → Wasm → Run
 
-Dieses Tutorial baut ein minimales Rust-Projekt (T0), kompiliert es mit
-wasmRUST zu WebAssembly und führt es in Node und im Browser aus.
+This tutorial builds a minimal Rust project (T0), compiles it with wasmRUST
+to WebAssembly, and runs it in Node and in the browser.
 
-## Voraussetzungen
+## Prerequisites
 
-- **Nur nutzen:** `dist/compiler.wasm` + `dist/wasmrust.js` (kein Rust nötig).
-- **Aus Quelltext bauen:** Rust/Cargo 1.100, `wasm32-unknown-unknown`, Node 20+.
-- ZIP-Werkzeug (`zip`/`unzip`) für die Kommandozeile.
+- **Use only:** `dist/compiler.wasm` + `dist/wasmrust.js` (no Rust required).
+- **Build from source:** Rust/Cargo 1.100, `wasm32-unknown-unknown`, Node 20+.
+- ZIP tool (`zip`/`unzip`) for the command line.
 
-## 1. Minimales Projekt
+## 1. Minimal project
 
 ```
 demo/
@@ -39,9 +39,9 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 ```
 
-`run(5)` ergibt **11**.
+`run(5)` yields **11**.
 
-## 2. Projekt-ZIP erzeugen
+## 2. Create the project ZIP
 
 ```sh
 cd demo
@@ -50,32 +50,32 @@ cd ..
 unzip -l demo.zip
 ```
 
-Erwartet: `Cargo.toml` und `src/lib.rs` (Store oder Deflate ist beides erlaubt).
+Expected: `Cargo.toml` and `src/lib.rs` (both Store and Deflate are allowed).
 
-## 3. Prüfen und bauen
+## 3. Check and build
 
 ```sh
-# Syntax/Typecheck
+# syntax/typecheck
 wasmrustwasm check demo.zip --json
 
-# Tier/T4-Check
+# tier/T4 check
 wasmrustwasm probe demo.zip
 
-# Build
+# build
 wasmrustwasm build demo.zip -o demo-out.zip
 unzip -l demo-out.zip
 ```
 
-Das Ausgabe-ZIP ist **Store-only** und enthält:
+The output ZIP is **store-only** and contains:
 
-| Datei | Zweck |
+| File | Purpose |
 |---|---|
-| `demo.wasm` | kompiliertes Modul |
-| `demo.js` | Minimal-Glue (`EXPORTS`, `load`) |
-| `demo.d.ts` | TypeScript-Typen |
-| `index.html` | kleine Demo |
+| `demo.wasm` | compiled module |
+| `demo.js` | minimal glue (`EXPORTS`, `load`) |
+| `demo.d.ts` | TypeScript types |
+| `index.html` | small demo |
 
-## 4. In Node ausführen
+## 4. Run in Node
 
 ```sh
 mkdir -p demo-run && cd demo-run
@@ -88,13 +88,13 @@ console.log('run(5) =', ex.run(5));
 "
 ```
 
-Erwartet: `run(5) = 11`.
+Expected: `run(5) = 11`.
 
-`load(bytes)` nimmt die Wasm-Bytes direkt. Der parameterlose `load()`-Aufruf
-nutzt `fetch` und ist für Browser/Worker gedacht; in Node funktioniert
-`fetch(file://…)` nicht.
+`load(bytes)` takes the Wasm bytes directly. The parameterless `load()` call
+uses `fetch` and is intended for browsers/workers; in Node,
+`fetch(file://…)` does not work.
 
-Alternativ ohne ZIP:
+Alternative without ZIP:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -103,15 +103,15 @@ const ex = await load(readFileSync(new URL('./demo.wasm', import.meta.url)));
 console.log(ex.run(5));
 ```
 
-## 5. Im Browser ausführen
+## 5. Run in the browser
 
 ```sh
 python3 -m http.server 8000
 # http://localhost:8000/demo-run/
 ```
 
-`index.html` lädt `demo.js`, instanziiert `demo.wasm` und ruft `run(5)` auf.
-Für eigene Seiten den Loader importieren:
+`index.html` loads `demo.js`, instantiates `demo.wasm`, and calls `run(5)`.
+For your own pages, import the loader:
 
 ```html
 <script type="module">
@@ -121,7 +121,7 @@ Für eigene Seiten den Loader importieren:
 </script>
 ```
 
-## 6. Ohne ZIP: Browser-Builder
+## 6. Without ZIP: browser builder
 
 ```sh
 ./scripts/dist.sh
@@ -129,32 +129,32 @@ python3 -m http.server 8000
 # http://localhost:8000/examples/builder_web/
 ```
 
-Im Builder:
+In the builder:
 
-1. `src/lib.rs` und ggf. weitere Dateien anlegen/importieren,
-2. **Bauen**,
-3. Vorschau `run(5)` → 11,
-4. Download als `.wasm`/`loader.js`/ZIP.
+1. create/import `src/lib.rs` and additional files as needed,
+2. **Build**,
+3. preview `run(5)` → 11,
+4. download as `.wasm`/`loader.js`/ZIP.
 
-## 7. Ohne Rust: `dist/` direkt nutzen
+## 7. Without Rust: use `dist/` directly
 
 ```sh
-node dist/example.mjs       # run(5) = 6 (eigenes Mini-Beispiel)
+node dist/example.mjs       # run(5) = 6 (its own mini example)
 ```
 
-Im eigenen JS:
+In your own JS:
 
 ```js
 import { loadRunner } from './dist/wasmrust.js';
 
-const runner = await loadRunner();          // lädt dist/compiler.wasm
+const runner = await loadRunner();          // loads dist/compiler.wasm
 const src = '#[no_mangle]\npub extern "C" fn run(n: i32) -> i32 { n + 1 }\n';
 console.log(await runner.run(src, 'run', [5])); // 6
 ```
 
-## 8. T1: Pfad-Abhängigkeit
+## 8. T1: path dependency
 
-T1 erlaubt Workspace-Member und Pfad-Dependencies:
+T1 allows workspace members and path dependencies:
 
 ```
 app/
@@ -170,17 +170,17 @@ wasmrustwasm probe app.zip      # tier: T1
 wasmrustwasm build app.zip -o out.zip
 ```
 
-Der Compiler löst die Pfad-Dep rekursiv auf und konkateniert die Quellen in
-einen Namespace. Registry-Abhängigkeiten ohne `vendor/<name>` sind T3/T4 und
-werden abgelehnt.
+The compiler resolves the path dep recursively and concatenates the sources
+into one namespace. Registry dependencies without `vendor/<name>` are T3/T4
+and are rejected.
 
-## 9. Fehler lesen
+## 9. Reading errors
 
 ```sh
 wasmrustwasm check demo.zip --json
 ```
 
-Beispiel:
+Example:
 
 ```json
 {
@@ -191,13 +191,13 @@ Beispiel:
 }
 ```
 
-Codes: `P001` Parser, `T001` Typecheck, `G001` Codegen, `E001` Projekt/IO,
-`B001` Build. Die Meldungen sind deutsch und nennen Funktion/Kontext.
+Codes: `P001` parser, `T001` typecheck, `G001` codegen, `E001` project/IO,
+`B001` build. The messages are in German and name the function/context.
 
-## 10. Result-Payloads und `match res`
+## 10. Result payloads and `match res`
 
-Seit v2.612 tragen Result-Lokale skalare, String- und benannte Payloads; ein
-`match` auf der Lokalen und `if let Ok/Err` funktionieren:
+Since v2.612, Result locals carry scalar, String, and named payloads; a
+`match` on the local and `if let Ok/Err` work:
 
 ```rust
 fn parse(n: i32) -> Result<i32, String> {
@@ -218,20 +218,22 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 ```
 
-`run(5)` ergibt **10**, `run(-1)` ergibt **-1**. `?`-Ketten mit
-`From`-Konvertierung funktionieren, wenn die Payload-Slots zusammenpassen.
+`run(5)` yields **10**, `run(-1)` yields **-1**. `?` chains with
+`From` conversion work when the payload slots match.
 
-**Unit-Ok** (`Result<(), E>`) ist vollständig. Noch offen sind verkettete
-Adapter (`ok_or`/`ok_or_else`/`map_err`/`and_then`/`filter`/`take`); die
-Einzelformen sind teilweise vorhanden. Weitere Grenzen:
+**Unit-Ok** (`Result<(), E>`) is complete. Still open are chained
+adapters (`ok_or`/`ok_or_else`/`map_err`/`and_then`/`filter`/`take`); the
+individual forms are partially available. Further limits:
 [`subset.md`](subset.md).
 
-## 11. Größere Beispiele: Apps
+## 11. Larger examples: apps
 
-Die 50 Apps in `examples/apps/` (JSON/INI/CSV, Ledger, Scheduler,
-Template, Diff, Matrix, …) laufen im rustc-Vergleich grün; der Apps-Runner
-zählt inklusive der Regression `app_matrix_nested` aus `apps/red/`
-**50/50**:
+The 50 apps in `examples/apps/` (JSON/INI/CSV, ledger, scheduler,
+template, diff, matrix, …) run green in the rustc comparison; the apps runner
+counts **50/50** including the regression `app_matrix_nested` from the
+internal `apps/red/` directory (the `apps/` harness, `apps/run_apps.mjs`, is
+not part of this public snapshot; the example programs themselves live under
+`examples/apps/`):
 
 ```sh
 node apps/run_apps.mjs --filter json
@@ -239,36 +241,36 @@ wasmrustwasm run examples/apps/app_ledger.rs --arg 5
 wasmrustwasm test examples/apps/app_ledger.rs
 ```
 
-Die Apps zeigen die typischen Muster (Structs/Enums, `Vec`, `BTreeMap`,
-Sortierung, Fehlerpfade, `Display`) und dienen als Vorlage für eigene
-T0/T1-Programme.
+The apps show the typical patterns (structs/enums, `Vec`, `BTreeMap`,
+sorting, error paths, `Display`) and serve as templates for your own
+T0/T1 programs.
 
-## 12. Grenzen
+## 12. Limits
 
-- T0/T1 sind voll unterstützt; T2 ist eine Std-Teilmenge, T3 braucht Vendor,
-  T4 (`build.rs`, Proc-Macros, native Deps) wird abgelehnt.
-- Kein vollständiges Rust; siehe [`subset.md`](subset.md).
-- Panics erzeugen einen Wasm-Trap ohne Meldung.
-- `v[i]`-Lesen (Skalar/String/Bytes) und `v[i] = s` auf `Vec<String>`
-  sind bounds-geprüft (23/23 Orakelfälle); historische Restgrenzen:
-  `StoreIndex` skalar/Named/Byte, `LoadAt` Named,
-  Doppelindex-Lesen/-Store und `StrSlice` (Ober-/Untergrenze).
-- Die `entry()`-Bindungsform (`let mut c = m.entry(k).or_insert(0);
-  *c += 1;`) bleibt ohne Map-Wirkung; Statement-Form und `and_modify`
-  funktionieren.
-- Die D4-Host-ABI ist ein Prototyp unter `hostabi/` (**141/141** Tests,
-  `fs_roundtrip` als E2E-Case) und noch nicht im Compilerpfad;
-  `std::path`/`std::time`/`std::env` bleiben im Kern offen. Die
-  File-/Handle-ABI v1 (`file_*`) ist hostseitig fertig, der Kern-Handle-Typ
-  fehlt.
-- `String::push_str`/`push(char)` wachsen nicht amortisiert: 10k×1
-  ≈ 500 MiB, 10k×4 Zeichen ≈ 2,0 GiB Guest, 100k OOM; große Texte in
-  einem Zug bzw. mit `format!` bauen.
-- `dist/` ist fertig; für eigene Compiler-Builds siehe [`building.md`](building.md).
+- T0/T1 are fully supported; T2 is a std subset, T3 needs vendor,
+  T4 (`build.rs`, proc macros, native deps) is rejected.
+- Not full Rust; see [`subset.md`](subset.md).
+- Panics produce a Wasm trap without a message.
+- `v[i]` reads (scalar/String/bytes) and `v[i] = s` on `Vec<String>`
+  are bounds-checked (23/23 oracle cases); historical remaining limits:
+  `StoreIndex` scalar/named/byte, `LoadAt` named,
+  double-index read/store, and `StrSlice` (upper/lower bound).
+- The `entry()` binding form (`let mut c = m.entry(k).or_insert(0);
+  *c += 1;`) remains without effect on the map; the statement form and
+  `and_modify` work.
+- The D4 host ABI is a prototype under `hostabi/` (internal; **141/141**
+  tests, `fs_roundtrip` as an E2E case) and not yet in the compiler path;
+  `std::path`/`std::time`/`std::env` remain open in the core. The
+  file/handle ABI v1 (`file_*`) is finished on the host side; the core handle
+  type is missing.
+- `String::push_str`/`push(char)` do not grow amortized: 10k×1
+  ≈ 500 MiB, 10k×4 characters ≈ 2.0 GiB guest, 100k OOM; build large texts
+  in one go or with `format!`.
+- `dist/` is finished; for your own compiler builds see [`building.md`](building.md).
 
-## Weiterlesen
+## Further reading
 
-- [`usage.md`](usage.md) — CLI, Manifest, JS-API
-- [`std-api.md`](std-api.md) — unterstützte Std-APIs
-- [`deployment.md`](deployment.md) — statisches Deployment
-- [`browser.md`](browser.md) — Browser-Builder im Detail
+- [`usage.md`](usage.md) — CLI, manifest, JS API
+- [`std-api.md`](std-api.md) — supported std APIs
+- [`deployment.md`](deployment.md) — static deployment
+- [`browser.md`](browser.md) — browser builder in detail

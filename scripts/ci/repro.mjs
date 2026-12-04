@@ -36,7 +36,7 @@ const cli = resolveCli();
 const relCli = relPosix(ROOT, cli);
 const cliArg = relCli.startsWith('..') ? cli : relCli;
 if (!exists(cli)) {
-    console.error('REL-2 repro: cli fehlt: ' + cli + ' (cargo build --workspace)');
+    console.error('REL-2 repro: cli missing: ' + cli + ' (cargo build --workspace)');
     process.exit(1);
 }
 
@@ -94,7 +94,7 @@ if (nativeRequired) {
         problems.push('native_repro: ' + String(e.message ?? e).slice(0, 300));
     }
 } else {
-    skips.push('native_repro per --skip-native uebersprungen');
+    skips.push('native_repro skipped via --skip-native');
 }
 
 const root = mkdtempSync(join(tmpdir(), 'wasmrust-rel-repro-'));
@@ -129,7 +129,7 @@ try {
     for (const fa of a.files) {
         const fb = byPath.get(fa.path);
         const equal = Boolean(fb) && fb.sha256 === fa.sha256 && fb.bytes === fa.bytes;
-        if (!equal) problems.push('abweichung: ' + fa.path);
+        if (!equal) problems.push('difference: ' + fa.path);
         artifacts.push({
             path: fa.path,
             bytes: fa.bytes,
@@ -139,10 +139,10 @@ try {
     }
     for (const fb of b.files) {
         if (!a.files.some((f) => f.path === fb.path)) {
-            problems.push('nur in lauf b: ' + fb.path);
+            problems.push('only in run B: ' + fb.path);
         }
     }
-    if (a.treeHash !== b.treeHash) problems.push('tree-hash weicht ab');
+    if (a.treeHash !== b.treeHash) problems.push('tree hash differs');
 
     // Pipeline-Verifikation auf Lauf A (unabhängig von der Byte-Gleichheit)
     try {
@@ -161,7 +161,7 @@ try {
     try {
         sourceDigest = readJson(join(dirs[0], 'PROVENANCE.json')).sourceDigest;
     } catch {
-        problems.push('PROVENANCE.json fehlt in lauf A');
+        problems.push('PROVENANCE.json missing in run A');
     }
 
     const portable = portableReleaseSummary(dirs[0]);
@@ -206,9 +206,9 @@ try {
             crossFiles: portable.crossFiles,
             exact: [
                 'compiler.wasm',
-                'Cross-native unter native/<triple>/**',
+                'Cross-native under native/<triple>/**',
                 'LICENSE/LICENSES.md/TOOLCHAIN-ADDON.json',
-                'j1/j2/j5/corpus/i3/h5-Reports',
+                'j1/j2/j5/corpus/i3/h5 reports',
             ],
         },
         crossPlatform,
@@ -217,18 +217,18 @@ try {
         problems,
         skips,
         notes: [
-            'vergleich: kompletter Release-Baum (release.sh + native-assets + SBOM + Signier-Dry-Run + RELEASE/CI-CHECKSUMS)',
+            'comparison: complete release tree (release.sh + native-assets + SBOM + signing dry run + RELEASE/CI-CHECKSUMS)',
             'SOURCE_DATE_EPOCH=' + epoch,
-            'release.sh nutzt das Tagesdatum; beide Läufe müssen am selben Tag stattfinden',
-            'portable-Hash ist plattformuebergreifend vergleichbar (ohne native/host/**)',
-            'keine echten Signaturen, keine Netzwerkaufrufe',
+            'release.sh uses the current date; both runs must happen on the same day',
+            'portable hash is comparable across platforms (without native/host/**)',
+            'no real signatures, no network calls',
         ],
-        workDir: keep ? root : '(entfernt)',
+        workDir: keep ? root : '(removed)',
     };
     writeJson(outPath, report);
     console.log(
-        'REL-2 repro: ' + (ok ? 'identisch' : 'ABWEICHUNG') + ' — ' +
-        a.files.length + ' dateien, tree ' + a.treeHash.slice(0, 16) + '… -> ' + outPath,
+        'REL-2 repro: ' + (ok ? 'identical' : 'MISMATCH') + ' — ' +
+        a.files.length + ' files, tree ' + a.treeHash.slice(0, 16) + '… -> ' + outPath,
     );
     for (const p of problems) console.error('  ' + p);
     if (!ok) process.exitCode = 1;

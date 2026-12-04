@@ -341,43 +341,51 @@ fn im_float_op(kind: u32, ty: Ty) -> Ins {
 }
 
 fn ir_cast_ins(from: Ty, to: Ty) -> CastRes {
-    if from == to {
+    let mut f0: Ty = from;
+    let mut t0: Ty = to;
+    if f0 == Ty::U8 || f0 == Ty::Bool || f0 == Ty::Str {
+        f0 = Ty::I32;
+    }
+    if t0 == Ty::U8 || t0 == Ty::Bool || t0 == Ty::Str {
+        t0 = Ty::I32;
+    }
+    if f0 == t0 {
         return CastRes { ok: false, ins: Ins::Unreachable };
     }
-    if from == Ty::I32 && to == Ty::I64 {
+    if f0 == Ty::I32 && t0 == Ty::I64 {
         return CastRes { ok: true, ins: Ins::I64ExtendI32S };
     }
-    if from == Ty::I64 && to == Ty::I32 {
+    if f0 == Ty::I64 && t0 == Ty::I32 {
         return CastRes { ok: true, ins: Ins::I32WrapI64 };
     }
-    if from == Ty::I32 && to == Ty::F32 {
+    if f0 == Ty::I32 && t0 == Ty::F32 {
         return CastRes { ok: true, ins: Ins::F32ConvertI32S };
     }
-    if from == Ty::I32 && to == Ty::F64 {
+    if f0 == Ty::I32 && t0 == Ty::F64 {
         return CastRes { ok: true, ins: Ins::F64ConvertI32S };
     }
-    if from == Ty::I64 && to == Ty::F32 {
+    if f0 == Ty::I64 && t0 == Ty::F32 {
         return CastRes { ok: true, ins: Ins::F32ConvertI64S };
     }
-    if from == Ty::I64 && to == Ty::F64 {
+    if f0 == Ty::I64 && t0 == Ty::F64 {
         return CastRes { ok: true, ins: Ins::F64ConvertI64S };
     }
-    if from == Ty::F32 && to == Ty::I32 {
+    if f0 == Ty::F32 && t0 == Ty::I32 {
         return CastRes { ok: true, ins: Ins::I32TruncSatF32S };
     }
-    if from == Ty::F32 && to == Ty::I64 {
+    if f0 == Ty::F32 && t0 == Ty::I64 {
         return CastRes { ok: true, ins: Ins::I64TruncSatF32S };
     }
-    if from == Ty::F64 && to == Ty::I32 {
+    if f0 == Ty::F64 && t0 == Ty::I32 {
         return CastRes { ok: true, ins: Ins::I32TruncSatF64S };
     }
-    if from == Ty::F64 && to == Ty::I64 {
+    if f0 == Ty::F64 && t0 == Ty::I64 {
         return CastRes { ok: true, ins: Ins::I64TruncSatF64S };
     }
-    if from == Ty::F32 && to == Ty::F64 {
+    if f0 == Ty::F32 && t0 == Ty::F64 {
         return CastRes { ok: true, ins: Ins::F64PromoteF32 };
     }
-    if from == Ty::F64 && to == Ty::F32 {
+    if f0 == Ty::F64 && t0 == Ty::F32 {
         return CastRes { ok: true, ins: Ins::F32DemoteF64 };
     }
     CastRes { ok: false, ins: Ins::Unreachable }

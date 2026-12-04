@@ -333,6 +333,30 @@ fn parse_features_attr(t: &String) -> Vec<String> {
     out
 }
 
+fn c_size_align_name(nm: &str) -> (u8, u8) {
+    if nm == "u8" || nm == "i8" {
+        return (1, 1);
+    }
+    if nm == "u16" || nm == "i16" {
+        return (2, 2);
+    }
+    if nm == "i32"
+        || nm == "u32"
+        || nm == "f32"
+        || nm == "bool"
+        || nm == "char"
+        || nm == "usize"
+        || nm == "isize"
+        || nm == "str"
+    {
+        return (4, 4);
+    }
+    if nm == "i64" || nm == "u64" || nm == "f64" {
+        return (8, 8);
+    }
+    (0, 0)
+}
+
 fn validate_repr_attr(attr: &String, nfields: usize) -> Result<(), ParseError> {
     if !attr.starts_with("repr(") || !attr.ends_with(")") {
         return Ok(());
@@ -8505,6 +8529,13 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         clo_params: Vec::new(),
         clo_poff: Vec::new(),
         clo_body: Vec::new(),
+        repr_names: Vec::new(),
+        repr_sizes: Vec::new(),
+        repr_aligns: Vec::new(),
+        repr_fnames: Vec::new(),
+        repr_foffs: Vec::new(),
+        var_struct_keys: Vec::new(),
+        var_struct_vals: Vec::new(),
     };
     p.exprs.push(Expr::Unreachable);
     let mut pi9: usize = 0;
@@ -8750,7 +8781,11 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
             continue;
         }
         if p.is_kw(Kw::Struct) {
-            p.parse_struct(&mut structs, dbg_flag, item_vis.clone())?;
+            let mut repr_c_flag: bool = false;
+            if repr_attr.starts_with("repr(C)") || repr_attr.starts_with("repr(C,") {
+                repr_c_flag = true;
+            }
+            p.parse_struct(&mut structs, dbg_flag, item_vis.clone(), repr_c_flag)?;
             if !repr_attr.is_empty() {
                 let nf: usize = structs[structs.len() - 1].fields.len();
                 validate_repr_attr(&repr_attr, nf)?;
@@ -9226,6 +9261,13 @@ struct Parser {
     clo_params: Vec<String>,
     clo_poff: Vec<u32>,
     clo_body: Vec<u32>,
+    repr_names: Vec<String>,
+    repr_sizes: Vec<i64>,
+    repr_aligns: Vec<i64>,
+    repr_fnames: Vec<String>,
+    repr_foffs: Vec<i64>,
+    var_struct_keys: Vec<String>,
+    var_struct_vals: Vec<String>,
 }
 
 struct ArrSym {
@@ -10002,8 +10044,11 @@ impl Parser {
         out: &mut Vec<StructDecl>,
         dbg: bool,
         vis: String,
+        repr_c: bool,
     ) -> Result<(), ParseError> {
         self.eat_kw(Kw::Struct);
+        let mut csz: Vec<u8> = Vec::new();
+        let mut cal: Vec<u8> = Vec::new();
         let name = self.ident()?;
         if dbg {
             self.debug_names.push(name.clone());
@@ -10192,9 +10237,38 @@ impl Parser {
                 field_custom.push(None);
                 field_vec.push(elem_ty);
                 field_vec_name.push(String::new());
-                field_arr.push(len_spec);
+                field_arr.push(len_spec.clone());
                 field_opt_elem.push(Ty::Unit);
                 field_opt_name.push(String::new());
+                let (se, sa) = c_size_align_name(&etn);
+                let mut lnum: i64 = -1;
+                let lb = len_spec.as_bytes();
+                let mut li: usize = 0;
+                let mut lok: bool = lb.len() > 0;
+                while li < lb.len() {
+                    if lb[li] < 48 || lb[li] > 57 { lok = false; }
+                    li += 1;
+                }
+                if lok {
+                    let mut lv: i64 = 0;
+                    let mut lj: usize = 0;
+                    while lj < lb.len() {
+                        let b0: i32 = lb[lj] as i32;
+                        let d0: i32 = b0 - 48;
+                        lv = lv * 10 + d0 as i64;
+                        lj += 1;
+                    }
+                    lnum = lv;
+                }
+                if se > 0 && lnum > 0 {
+                    let mut tot: i64 = se as i64 * lnum;
+                    if tot > 255 { tot = 0; }
+                    csz.push(tot as u8);
+                    cal.push(sa);
+                } else {
+                    csz.push(0);
+                    cal.push(0);
+                }
                 if self.eat_punct(Punct::Comma) {
                     continue;
                 }
@@ -10221,6 +10295,8 @@ impl Parser {
                 field_arr.push(String::new());
                 field_opt_elem.push(Ty::Unit);
                 field_opt_name.push(String::new());
+                csz.push(12);
+                cal.push(4);
                 if self.eat_punct(Punct::Comma) {
                     continue;
                 }
@@ -10256,6 +10332,8 @@ impl Parser {
                 field_arr.push(String::new());
                 field_opt_elem.push(oelem);
                 field_opt_name.push(oname);
+                csz.push(0);
+                cal.push(0);
                 if self.eat_punct(Punct::Comma) {
                     continue;
                 }
@@ -10297,6 +10375,8 @@ impl Parser {
                 field_arr.push(String::new());
                 field_opt_elem.push(Ty::Unit);
                 field_opt_name.push(String::new());
+                csz.push(4);
+                cal.push(4);
                 if self.eat_punct(Punct::Comma) {
                     continue;
                 }
@@ -10322,22 +10402,59 @@ impl Parser {
             }
             let mut ty: Ty = Ty::I32;
             let mut cust: Option<String> = None;
+            let mut ty_text: String = String::new();
             if let Some(cn) = custom {
                 self.bump();
                 cust = Some(cn);
             } else {
+                if let Some(Tok::Ident(tn)) = self.tok_at(self.pos) {
+                    ty_text = tn.clone();
+                }
                 ty = self.parse_ty()?;
             }
             if fields.iter().any(|(n, _)| *n == fname) {
                 return Err(self.err_here(&format!("feld '{fname}' doppelt")));
             }
             fields.push((fname, ty));
-            field_custom.push(cust);
+            field_custom.push(cust.clone());
             field_vec.push(Ty::Unit);
             field_vec_name.push(String::new());
             field_arr.push(String::new());
             field_opt_elem.push(Ty::Unit);
             field_opt_name.push(String::new());
+            let mut psz: u8 = 0;
+            let mut pal: u8 = 0;
+            let mut have_cn: bool = false;
+            let mut cn0: String = String::new();
+            if let Some(cn) = &cust {
+                have_cn = true;
+                cn0 = cn.clone();
+            }
+            if have_cn {
+                if cn0 == "String" {
+                    psz = 12;
+                    pal = 4;
+                } else {
+                    let mut ri: usize = 0;
+                    while ri < self.repr_names.len() {
+                        if self.repr_names[ri] == cn0 {
+                            let sz0: i64 = self.repr_sizes[ri];
+                            let al0: i64 = self.repr_aligns[ri];
+                            if sz0 > 0 && sz0 < 256 && al0 > 0 && al0 < 256 {
+                                psz = sz0 as u8;
+                                pal = al0 as u8;
+                            }
+                        }
+                        ri += 1;
+                    }
+                }
+            } else {
+                let (s0, a0) = c_size_align_name(&ty_text);
+                psz = s0;
+                pal = a0;
+            }
+            csz.push(psz);
+            cal.push(pal);
             if self.eat_punct(Punct::Comma) {
                 continue;
             }
@@ -10355,6 +10472,47 @@ impl Parser {
         for (n0, t0) in fields.iter() {
             sd_names.push(n0.clone());
             sd_tys.push(*t0);
+        }
+        if repr_c && csz.len() == fields.len() {
+            let mut all_ok: bool = true;
+            let mut ci: usize = 0;
+            while ci < csz.len() {
+                if csz[ci] == 0 || cal[ci] == 0 {
+                    all_ok = false;
+                }
+                ci += 1;
+            }
+            if all_ok {
+                let mut off: i64 = 0;
+                let mut al: i64 = 1;
+                let mut offs: Vec<i64> = Vec::new();
+                let mut fi: usize = 0;
+                while fi < fields.len() {
+                    let a0: i64 = cal[fi] as i64;
+                    if a0 > al { al = a0; }
+                    let mut r0: i64 = off;
+                    if r0 % a0 != 0 {
+                        r0 = (r0 / a0 + 1) * a0;
+                    }
+                    offs.push(r0);
+                    off = r0 + csz[fi] as i64;
+                    fi += 1;
+                }
+                if off % al != 0 {
+                    off = (off / al + 1) * al;
+                }
+                self.repr_names.push(name.clone());
+                self.repr_sizes.push(off);
+                self.repr_aligns.push(al);
+                let mut fj: usize = 0;
+                while fj < fields.len() {
+                    let fnm0: String = fields[fj].0.clone();
+                    let fk: String = format!("{}\u{1}{}", name, fnm0);
+                    self.repr_fnames.push(fk);
+                    self.repr_foffs.push(offs[fj]);
+                    fj += 1;
+                }
+            }
         }
         self.cur_tparams = Vec::new();
         let field_custom_flat: Vec<String> = custom_flat(&field_custom);
@@ -14806,6 +14964,19 @@ impl Parser {
                     }
                 }
             }
+            if let Some(ivx) = &init {
+                let mut sn0: String = String::new();
+                match ivx {
+                    Expr::StructLit { name: sn, .. } => {
+                        sn0 = sn.clone();
+                    }
+                    _ => {}
+                }
+                if !sn0.is_empty() {
+                    self.var_struct_keys.push(name.clone());
+                    self.var_struct_vals.push(sn0);
+                }
+            }
             if clo_let {
                 init = Some(Expr::IntLit {
                     value: 0,
@@ -16275,6 +16446,64 @@ impl Parser {
         return Ok(true);
     }
 
+    fn parse_offset_of_tail(&mut self) -> Result<i64, ParseError> {
+        self.expect_punct(Punct::Not, "'!'")?;
+        self.expect_punct(Punct::LParen, "'(' nach offset_of!")?;
+        let sn: String = self.ident()?;
+        self.expect_punct(Punct::Comma, "',' in offset_of!")?;
+        let fnm: String = self.ident()?;
+        self.expect_punct(Punct::RParen, "')' nach offset_of!")?;
+        let key: String = format!("{}\u{1}{}", sn, fnm);
+        let mut off: i64 = -1;
+        let mut i: usize = 0;
+        while i < self.repr_fnames.len() {
+            if self.repr_fnames[i] == key {
+                off = self.repr_foffs[i];
+            }
+            i += 1;
+        }
+        if off < 0 {
+            return Err(self.err_here(
+                "offset_of!: struct nicht repr(C) oder feld unbekannt",
+            ));
+        }
+        Ok(off)
+    }
+
+    fn repr_val_of(&self, v: &str, size: bool) -> Option<Expr> {
+        let mut sn: String = String::new();
+        let mut i: usize = 0;
+        while i < self.var_struct_keys.len() {
+            if self.var_struct_keys[i] == v {
+                sn = self.var_struct_vals[i].clone();
+            }
+            i += 1;
+        }
+        if sn.is_empty() {
+            return None;
+        }
+        let mut si: i32 = -1;
+        let mut j: usize = 0;
+        while j < self.repr_names.len() {
+            if self.repr_names[j] == sn {
+                si = j as i32;
+            }
+            j += 1;
+        }
+        if si < 0 {
+            return None;
+        }
+        let iu: usize = si as usize;
+        let mut val: i64 = self.repr_sizes[iu];
+        if !size {
+            val = self.repr_aligns[iu];
+        }
+        Some(Expr::IntLit {
+            value: val,
+            suffix: Ty::Unit,
+        })
+    }
+
     fn parse_primary_ident(
         &mut self,
         name: String,
@@ -16283,6 +16512,13 @@ impl Parser {
         let mut mi: Expr = Expr::Unreachable;
         if self.try_parse_mem_intrinsic(&name, &mut mi)? {
             return Ok(mi);
+        }
+        if name == "offset_of" && self.is_punct(Punct::Not) {
+            let off: i64 = self.parse_offset_of_tail()?;
+            return Ok(Expr::IntLit {
+                value: off,
+                suffix: Ty::Unit,
+            });
         }
         let entry_pos: usize = self.pos;
         if name == "async" {
@@ -16880,6 +17116,26 @@ impl Parser {
                     return Ok(Expr::Block { body: blk });
                 }
             }
+            if args.len() == 1 && (name == "size_of_val" || name == "align_of_val") {
+                let mut vn: String = String::new();
+                let a0v: Expr = args[0].clone();
+                match &a0v {
+                    Expr::Var(v) => {
+                        vn = v.clone();
+                    }
+                    _ => {}
+                }
+                if !vn.is_empty() {
+                    let mut isz: bool = false;
+                    if name == "size_of_val" {
+                        isz = true;
+                    }
+                    let rv: Option<Expr> = self.repr_val_of(&vn, isz);
+                    if let Some(iv) = rv {
+                        return Ok(iv);
+                    }
+                }
+            }
             return Ok(Expr::Call {
                 name: cname,
                 args,
@@ -16914,6 +17170,14 @@ impl Parser {
                         segs = ns;
                     }
                 }
+            }
+            let last_p: String = segs.last().cloned().unwrap_or_default();
+            if last_p == "offset_of" && self.is_punct(Punct::Not) {
+                let off: i64 = self.parse_offset_of_tail()?;
+                return Ok(Expr::IntLit {
+                    value: off,
+                    suffix: Ty::Unit,
+                });
             }
             let mut struct_variant = false;
             if segs.len() >= 2 {
@@ -17043,6 +17307,26 @@ impl Parser {
                 self.expect_punct(Punct::RParen, "')'")?;
             }
             let last = segs.last().cloned().unwrap_or_default();
+            if has_args && args.len() == 1 && (last == "size_of_val" || last == "align_of_val") {
+                let mut vn: String = String::new();
+                let a0v: Expr = args[0].clone();
+                match &a0v {
+                    Expr::Var(v) => {
+                        vn = v.clone();
+                    }
+                    _ => {}
+                }
+                if !vn.is_empty() {
+                    let mut isz: bool = false;
+                    if last == "size_of_val" {
+                        isz = true;
+                    }
+                    let rv: Option<Expr> = self.repr_val_of(&vn, isz);
+                    if let Some(iv) = rv {
+                        return Ok(iv);
+                    }
+                }
+            }
             if segs.len() == 2 && !has_args {
                 let mut pc_num: i64 = 0;
                 let mut pc_fnum: f64 = 0.0;

@@ -4,7 +4,7 @@ import { compileInWorker } from './selfhost_compile_worker.mjs';
 const [c1, c2, src, stackArg] = process.argv.slice(2);
 if (!c1 || !c2 || !src) {
     console.error(
-        'aufruf: node selfhost_fixpoint.mjs <c1.wasm> <c2.wasm> <source.rs> [stack-mb]'
+        'usage: node selfhost_fixpoint.mjs <c1.wasm> <c2.wasm> <source.rs> [stack-mb]'
     );
     process.exit(2);
 }
@@ -23,6 +23,6 @@ try {
         process.exit(1);
     }
 } catch (e) {
-    console.error('fixpoint-fehler: ' + (e && e.message ? e.message : e));
+    console.error('fixpoint error: ' + (e && e.message ? e.message : e));
     process.exit(1);
 }

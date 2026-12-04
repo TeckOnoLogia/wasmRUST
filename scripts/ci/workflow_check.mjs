@@ -23,7 +23,7 @@ function hasRuby() {
 }
 
 if (!exists(dir)) {
-    console.error('REL-1 workflow-check: ' + dir + ' fehlt');
+    console.error('REL-1 workflow-check: ' + dir + ' missing');
     process.exit(1);
 }
 const files = readdirSync(dir)
@@ -34,10 +34,10 @@ const files = readdirSync(dir)
 const ruby = hasRuby();
 if (!ruby) {
     if (!allowMissingRuby) {
-        console.error('REL-1 workflow-check: ruby fehlt (YAML-Parser); --allow-missing-ruby fuer Regex-Fallback');
+        console.error('REL-1 workflow-check: ruby missing (YAML parser); --allow-missing-ruby for the regex fallback');
         process.exit(1);
     }
-    skips.push('ruby fehlt: YAML-Struktur nicht geparst (nur Regex-Checks)');
+    skips.push('ruby missing: YAML structure not parsed (regex checks only)');
 }
 
 function parseYaml(path) {
@@ -71,22 +71,22 @@ for (const file of files) {
     };
 
     // Regex-Checks unabhängig vom Parser
-    if (/\$\{\{\s*secrets\./i.test(text)) push('secrets.* referenziert (nicht erlaubt)');
-    if (/\bpull_request_target\b/.test(text)) push('pull_request_target ist nicht erlaubt');
-    if (/\bgit\s+push\b/.test(text)) push('git push im Workflow');
-    if (/\bcargo\s+publish\b/.test(text)) push('cargo publish im Workflow');
-    if (/\b(npm|yarn|pnpm)\s+publish\b/.test(text)) push('npm publish im Workflow');
-    if (/\btwine\s+upload\b/.test(text)) push('twine upload im Workflow');
-    if (!/RUST_TOOLCHAIN:\s*["']1\.100\.0["']/.test(text)) push('RUST_TOOLCHAIN nicht auf 1.100.0 gepinnt');
-    if (!/NODE_VERSION:\s*["']22\.23\.1["']/.test(text)) push('NODE_VERSION nicht auf 22.23.1 gepinnt');
-    if (!/SOURCE_DATE_EPOCH:\s*["']?[0-9]+["']?/.test(text)) push('SOURCE_DATE_EPOCH nicht gesetzt');
+    if (/\$\{\{\s*secrets\./i.test(text)) push('secrets.* referenced (not allowed)');
+    if (/\bpull_request_target\b/.test(text)) push('pull_request_target is not allowed');
+    if (/\bgit\s+push\b/.test(text)) push('git push in workflow');
+    if (/\bcargo\s+publish\b/.test(text)) push('cargo publish in workflow');
+    if (/\b(npm|yarn|pnpm)\s+publish\b/.test(text)) push('npm publish in workflow');
+    if (/\btwine\s+upload\b/.test(text)) push('twine upload in workflow');
+    if (!/RUST_TOOLCHAIN:\s*["']1\.100\.0["']/.test(text)) push('RUST_TOOLCHAIN not pinned to 1.100.0');
+    if (!/NODE_VERSION:\s*["']22\.23\.1["']/.test(text)) push('NODE_VERSION not pinned to 22.23.1');
+    if (!/SOURCE_DATE_EPOCH:\s*["']?[0-9]+["']?/.test(text)) push('SOURCE_DATE_EPOCH not set');
 
     let doc = null;
     if (ruby) {
         try {
             doc = parseYaml(file);
         } catch (e) {
-            push('YAML-Parse: ' + String(e.message ?? e).slice(0, 200));
+            push('YAML parse: ' + String(e.message ?? e).slice(0, 200));
         }
     }
 
@@ -94,25 +94,25 @@ for (const file of files) {
         const on = doc.on ?? doc['true'] ?? doc[true];
         wf.name = doc.name ?? '';
         wf.checks.hasOn = Boolean(on);
-        if (!on) push('kein on-Trigger');
+        if (!on) push('no on trigger');
         wf.checks.permissionsRead = doc.permissions?.contents === 'read';
         if (!wf.checks.permissionsRead) push('top-level permissions.contents != read');
         const env = doc.env ?? {};
         wf.checks.envRust = String(env.RUST_TOOLCHAIN ?? '') === '1.100.0';
         wf.checks.envNode = String(env.NODE_VERSION ?? '') === '22.23.1';
-        if (!wf.checks.envRust) push('env.RUST_TOOLCHAIN fehlt/falsch');
-        if (!wf.checks.envNode) push('env.NODE_VERSION fehlt/falsch');
+        if (!wf.checks.envRust) push('env.RUST_TOOLCHAIN missing/wrong');
+        if (!wf.checks.envNode) push('env.NODE_VERSION missing/wrong');
 
         const jobs = doc.jobs ?? {};
         wf.jobs = Object.keys(jobs).length;
-        if (wf.jobs === 0) push('keine jobs');
+        if (wf.jobs === 0) push('no jobs');
         for (const [jobName, job] of Object.entries(jobs)) {
             if (!job || typeof job !== 'object') {
-                push(`job ${jobName}: ungueltig`);
+                push(`job ${jobName}: invalid`);
                 continue;
             }
-            if (!job['runs-on']) push(`job ${jobName}: runs-on fehlt`);
-            if (!job['timeout-minutes']) push(`job ${jobName}: timeout-minutes fehlt`);
+            if (!job['runs-on']) push(`job ${jobName}: runs-on missing`);
+            if (!job['timeout-minutes']) push(`job ${jobName}: timeout-minutes missing`);
             const runsOn = job['runs-on'];
             if (typeof runsOn === 'string') wf.runners.push(runsOn);
             if (Array.isArray(runsOn)) wf.runners.push(...runsOn);
@@ -120,7 +120,7 @@ for (const file of files) {
                 // ok
             }
             if (!Array.isArray(job.steps) || job.steps.length === 0) {
-                push(`job ${jobName}: steps fehlen`);
+                push(`job ${jobName}: steps missing`);
                 continue;
             }
             for (const step of job.steps) {
@@ -128,27 +128,27 @@ for (const file of files) {
                 if (typeof uses !== 'string') continue;
                 const ref = uses.trim();
                 if (!allowActions.has(ref)) {
-                    push(`job ${jobName}: action nicht gepinnt/erlaubt: ${ref}`);
+                    push(`job ${jobName}: action not pinned/allowed: ${ref}`);
                 }
             }
             const jobPerm = job.permissions;
             if (jobPerm && jobPerm.contents === 'write' && !/^publish/.test(jobName)) {
-                push(`job ${jobName}: contents:write nur im publish-Job erlaubt`);
+                push(`job ${jobName}: contents:write only allowed in the publish job`);
             }
         }
         wf.checks.matrixOs = ['macos', 'ubuntu', 'windows'].every((os) =>
             JSON.stringify(doc.jobs ?? {}).toLowerCase().includes(os),
         );
-        if (!wf.checks.matrixOs) push('CI-Matrix ohne macos/ubuntu/windows');
+        if (!wf.checks.matrixOs) push('CI-Matrix without macos/ubuntu/windows');
         wf.checks.publishOptIn =
             !rel.endsWith('release.yml') ||
             (on?.workflow_dispatch?.inputs?.publish?.default === false &&
                 on?.workflow_dispatch?.inputs?.publish?.type === 'boolean');
-        if (!wf.checks.publishOptIn) push('release: publish-Input nicht opt-in (default false)');
+        if (!wf.checks.publishOptIn) push('release: publish input not opt-in (default false)');
         wf.checks.releaseTag =
             !rel.endsWith('release.yml') ||
             JSON.stringify(on?.push?.tags ?? []).includes('v*');
-        if (!wf.checks.releaseTag) push('release: kein Tag-Trigger v*');
+        if (!wf.checks.releaseTag) push('release: no tag trigger v*');
     }
 
     wf.problems = localProblems;
@@ -173,7 +173,7 @@ const report = {
         workflows: workflows.length,
         ruby,
         secretsFrei: !problems.some((p) => p.includes('secrets')),
-        actionsGepinnt: !problems.some((p) => p.includes('action nicht gepinnt')),
+        actionsGepinnt: !problems.some((p) => p.includes('action not pinned')),
         matrixVollstaendig: !problems.some((p) => p.includes('CI-Matrix')),
     },
     problems,
@@ -181,7 +181,7 @@ const report = {
 };
 writeJson(outPath, report);
 console.log(
-    'REL-1 workflow-check: ' + (ok ? 'ok' : 'FEHLER (' + problems.length + ')') +
+    'REL-1 workflow-check: ' + (ok ? 'ok' : 'ERROR (' + problems.length + ')') +
     ' — ' + workflows.length + ' workflows, yaml=' + (ruby ? 'ruby' : 'regex') +
     ' -> ' + outPath,
 );

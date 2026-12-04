@@ -24,7 +24,7 @@ const dryRun = !execute;
 ensureSourceDateEpoch();
 
 if (!exists(releaseDir)) {
-    console.error('REL-4 signing: release-verzeichnis fehlt: ' + releaseDir);
+    console.error('REL-4 signing: release directory missing: ' + releaseDir);
     process.exit(1);
 }
 
@@ -87,21 +87,21 @@ if (process.platform === 'darwin') {
 for (const a of signables(releaseDir)) {
     const rel = relPosix(releaseDir, a.path);
     if (a.kind === 'macos-app') {
-        const identity = macIdentity !== '' ? '<identity>' : '<identity fehlt>';
-        const status = macIdentity === '' ? 'skip (keine identity)' : 'dry-run';
+        const identity = macIdentity !== '' ? '<identity>' : '<identity missing>';
+        const status = macIdentity === '' ? 'skip (no identity)' : 'dry-run';
         artifacts.push({
             path: rel,
             kind: a.kind,
             status,
             command: `codesign --force --deep --options runtime --sign ${identity} <file>`,
-            notary: notaryProfile !== '' ? 'dry-run (notarytool, .app)' : 'skip (kein notary-profile)',
+            notary: notaryProfile !== '' ? 'dry-run (notarytool, .app)' : 'skip (no notary profile)',
         });
     } else if (a.kind === 'macos-library') {
-        const identity = macIdentity !== '' ? '<identity>' : '<identity fehlt>';
+        const identity = macIdentity !== '' ? '<identity>' : '<identity missing>';
         artifacts.push({
             path: rel,
             kind: a.kind,
-            status: macIdentity === '' ? 'skip (keine identity)' : 'dry-run',
+            status: macIdentity === '' ? 'skip (no identity)' : 'dry-run',
             command: `codesign --force --options runtime --sign ${identity} <file>`,
         });
     } else if (a.kind === 'linux-library') {
@@ -109,32 +109,32 @@ for (const a of signables(releaseDir)) {
             path: rel,
             kind: a.kind,
             status: 'not-required',
-            note: 'ELF-Signierung ist nicht Teil des 1.0-Scopes',
+            note: 'ELF signing is not part of the 1.0 scope',
         });
     } else if (a.kind === 'windows-library' || a.kind === 'windows-binary') {
         artifacts.push({
             path: rel,
             kind: a.kind,
-            status: windowsCert === '' ? 'skip (kein zertifikat)' : 'dry-run',
+            status: windowsCert === '' ? 'skip (no certificate)' : 'dry-run',
             command:
                 'signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256 /sha1 <thumbprint> <file>',
-            note: 'Ausführung nur auf Windows mit Zertifikat; Report enthält keine Secrets',
+            note: 'Executed only on Windows with a certificate; report contains no secrets',
         });
     }
 }
 
 const problems = [];
 if (!ownerEnv.ok) {
-    problems.push('owner-env ungueltig: ' + ownerEnv.invalid.join(', '));
+    problems.push('owner-env invalid: ' + ownerEnv.invalid.join(', '));
 }
 if (execute) {
     for (const a of artifacts) {
-        if (a.status === 'skip (keine identity)' || a.status === 'skip (kein zertifikat)') {
-            problems.push('execute angefordert, aber voraussetzung fehlt: ' + a.path);
+        if (a.status === 'skip (no identity)' || a.status === 'skip (no certificate)') {
+            problems.push('execute requested but prerequisite missing: ' + a.path);
         }
     }
     if (problems.length > 0) {
-        console.error('REL-4 signing: --execute ohne Zertifikate/Identitaet nicht moeglich');
+        console.error('REL-4 signing: --execute not possible without certificates/identity');
     }
 }
 
@@ -145,8 +145,8 @@ const report = {
     signed: false,
     notarized: false,
     reason:
-        'keine Signaturzertifikate/Apple-ID/Windows-Zertifikat im Repo; ' +
-        'Scaffold arbeitet ohne Secrets und dokumentiert Skips',
+        'no signing certificates/Apple ID/Windows certificate in the repo; ' +
+        'scaffold runs without secrets and documents skips',
     tools,
     identities: {
         macos: macIdentity !== '',
@@ -166,9 +166,9 @@ const report = {
     nativeSign,
     problems,
     notes: [
-        'Dry-Run führt keine codesign/notarytool/signtool-Kommandos aus',
-        'echte Signaturen nur über Owner-Env (siehe docs/release-handoff.md)',
-        'Skips sind erwartet und kein Fehler',
+        'Dry run does not execute codesign/notarytool/signtool commands',
+        'real signatures only via owner env (see docs/release-handoff.md)',
+        'Skips are expected and not an error',
     ],
     ok: problems.length === 0,
 };
@@ -181,7 +181,7 @@ const counts = artifacts.reduce((m, a) => {
     return m;
 }, {});
 console.log(
-    'REL-4 signing: ' + artifacts.length + ' artefakte, status ' +
+    'REL-4 signing: ' + artifacts.length + ' artifacts, status ' +
     Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(', ') +
     ', signed=false -> ' + outPath,
 );

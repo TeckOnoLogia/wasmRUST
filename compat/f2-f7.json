@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "f2-f7-deps",
-  "generated": "2026-12-04T18:15:56.871Z",
+  "generated": "2026-12-04T21:15:00.565Z",
   "project": {
     "Cargo.toml": "[package]\nname = \"deps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = []\nbonus = [\"dep:liba\"]\n\n[dependencies]\nliba = { path = \"liba\", optional = true }\nlibv = \"0.2\"\n\n[target.'cfg(target_arch = \"wasm32\")'.dependencies]\nlibw = { path = \"libw\" }\n\n[target.'cfg(unix)'.dependencies]\nlibu = { path = \"libu\" }\n",
     "src/lib.rs": "#[cfg(feature = \"bonus\")]\nfn extra() -> i32 {\n    liba::liba_value() + libw::wasm_value()\n}\n\n#[cfg(not(feature = \"bonus\"))]\nfn extra() -> i32 {\n    libw::wasm_value()\n}\n\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    n + extra() + libv::libv_value()\n}\n",

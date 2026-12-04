@@ -122,7 +122,7 @@
           "exitCode": null,
           "signal": null,
           "command": "cargo +1.100.0 test -p compiler --test selfhost selfhost_run_smoke -- --ignored --nocapture",
-          "skipReason": "Workflow: selfhost smoke nur auf Linux (host erneut im Linux-Job)",
+          "skipReason": "Workflow: selfhost smoke only on Linux (host rerun in the Linux job)",
           "tail": "",
           "error": ""
         },
@@ -387,8 +387,8 @@
   "ok": true,
   "notes": [
     "Host-Schritte spiegeln ci.yml/release.yml; Linux laeuft im Docker-Image scripts/ci/Dockerfile.ci",
-    "Windows ist lokal nicht ausfuehrbar; COFF/Signatur bleibt CI-/Owner-Aufgabe",
+    "Windows cannot run locally; COFF/signing remains a CI/owner task",
     "Keine Secrets, keine Netzwerkpflicht in Standard-Tests (Docker-Image-Build ausgenommen)",
-    "Cross-Platform vergleicht portable Dateien ohne native/host/**"
+    "Cross-platform compares portable files without native/host/**"
   ]
 }

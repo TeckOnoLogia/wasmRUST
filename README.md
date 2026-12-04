@@ -1,99 +1,99 @@
 # wasmRUST
 
-> **Status: Early Preview (Version 2.613).** Dies ist eine definierte
-> Rust-Teilmenge (T0–T3), kein vollständiges Rust. T0/T1 sind produktiv
-> nutzbar; T2/T3, C9/C10/C3/D4 und die native Signierung sind im Ausbau.
-> Unabhängiges Projekt — nicht mit dem Rust-Projekt oder der Rust Foundation
-> verbunden.
+> **Status: Early Preview (version 2.613).** This is a defined Rust
+> subset (T0–T3), not full Rust. T0/T1 are production-usable; T2/T3,
+> C9/C10/C3/D4, and native signing are still being expanded.
+> Independent project — not affiliated with the Rust project or the Rust
+> Foundation.
 
-Ein eigenständiger Compiler für eine Rust-Teilmenge, der **direkt
-WebAssembly** emittiert (kein LLVM, kein cargo/wasm-bindgen im
-Produktionspfad) und sich **selbst kompiliert**: der im WASM laufende Compiler
-reproduziert seinen eigenen Quelltext byte-identisch (Fixpoint `c2 == c3`).
+A standalone compiler for a Rust subset that emits **WebAssembly directly**
+(no LLVM, no cargo/wasm-bindgen in the production path) and **compiles
+itself**: the compiler running in WASM reproduces its own source byte-for-byte
+(fixpoint `c2 == c3`).
 
-Nimmt ein ZIP/Rust-Projekt entgegen und liefert ein Store-only-ZIP mit
-`<name>.wasm`, `<name>.js` (Minimal-Glue), `<name>.d.ts` und `index.html`.
-Zusätzlich gibt es einen **serverlosen Browser-Builder** (Projekt → Wasm direkt
-in der Seite) und einen nativen C-Backend-Pfad.
+It accepts a ZIP/Rust project and returns a store-only ZIP containing
+`<name>.wasm`, `<name>.js` (minimal glue), `<name>.d.ts`, and `index.html`.
+There is also a **serverless browser builder** (project → Wasm directly in the
+page) and a native C backend path.
 
-**Version:** 2.613 · Snapshot/Wasm-Hash: `dist/BUILD-INFO.txt`
+**Version:** 2.613 · snapshot/Wasm hash: `dist/BUILD-INFO.txt`
 
-## Wöchentlicher Upload
+## Weekly upload
 
-Geplant ist, **möglichst jeden Freitag** einen aktualisierten Stand des
-Projekts ins öffentliche Repository zu stellen — Best Effort und manuell
-durch den Maintainer. Jeder Upload wird mit `snapshot-JJJJ-MM-TT` getaggt;
-der jeweils letzte Freitagsstand ist der öffentliche Referenzstand.
-Zwischenstände können ausfallen. Bis zum 1.0-Release sind die Uploads als
-**Pre-Release** markiert. Der öffentliche Wochenplan steht in
+The plan is to publish an updated project snapshot to the public repository
+**on as many Fridays as possible** — best effort, manually by the maintainer.
+Every upload is tagged `snapshot-YYYY-MM-DD`; the latest Friday snapshot is
+the public reference. Some weeks may be skipped. Until the 1.0 release, uploads
+are marked as **pre-release**. The public weekly plan is in
 [`NEXT-WEEK.md`](NEXT-WEEK.md).
 
-**Stand v2.613 (04.12.2026, inkl. Unit-Ok, Kernel-P0-Fixes und
-Helper-Runden 13/14):** **693** Compiler-Tests, rust100+Apps **454/454**
-(405 + 49), Korpus **469/469**
-(297/98/59/15), cf **124**, CLI-E2E **56/56**, 61 C-Differential-Beispiele,
-Oracle **276** (212/0/32/32) mit Differential **36/36**, Fuzz
-**335/360** (Seed 10) und Bench **20/20**, Security **480 Fälle / 471 PASS /
-0 FINDING / 9 INFO** (strict grün),
-Apps-Runner **50/50**, Prep **290 Expected** (112/160/17), T3-Vendor
-**105 Fälle** (102/3). Fixpoint **19.125.539 B** (c2==c3), Selfhost `whole`
-**19.122.094 B**; Guest **711/974 MiB** (Budget 2 GiB); Dist
-**19.127.633 B** (SHA `4aa5c480…`). Toolchain: Managed
-Zig **0.13.0**, Plattformmatrix **7/9 Shared+Link** (2 MSVC-Skip),
-Release-Selftest **21/21**.
+**Status v2.613 (2026-12-04, including unit-Ok, kernel P0 fixes, and
+helper rounds 13/14):** **701** compiler tests, rust100+apps **454/454**
+(405 + 49), corpus **469/469**
+(297/98/59/15), cf **124**, CLI E2E **56/56**, 61 C differential examples,
+oracle **276** (212/0/32/32) with differential **36/36**, fuzz
+**335/360** (seed 10), and bench **20/20**, security **480 cases / 471 PASS /
+0 FINDING / 9 INFO** (strict green),
+apps runner **50/50**, Prep **290 expected** (122/150/17), T3 vendor
+**105 cases** (102/3). Fixpoint **19,568,935 B** (c2==c3), selfhost `whole`
+**19,565,493 B**; guest **716/985 MiB** (2 GiB budget); dist
+**19,571,032 B** (SHA `5c866f60…`). Toolchain: managed
+Zig **0.13.0**, platform matrix **7/9 shared+link** (2 MSVC skips),
+release self-test **21/21**.
 
-## Was v2.613 kann
+## What v2.613 can do
 
-- **Result-Payloads:** Result-Lokale mit skalaren, String- und benannten
-  Payloads; `match res`, `if let Ok/Err` und `?`-Ketten mit
-  `From`-Konvertierung (slot-kompatibel). **Unit-Ok (`Result<(), E>`) ist
-  vollständig** — Annotation, Lokale, Zuweisung, `Ok(())`/`Err(())`,
-  Match (Statement/Wert), `if let Ok(())`, Return und `?`.
-- **App-Findings geschlossen:** `name(n).len()`, Enum-Init per `if`,
-  Enum-Feld-Zuweisung aus einem Aufruf und `Vec<Struct>::sort_by`.
-- **`std::time::Duration`:** from_*/as_*/subsec_*/checked_* und Arithmetik
-  (Oracle 8/8); **`std::env`** wasm-statisch (`var`=Err, `var_os`=None,
-  `args()`=0, `set_var`/`remove_var` trappen; Oracle 7/7);
-  **Option-Adapter** `ok_or(..)?`, `and_then(fn)`, `filter`, `take`/`replace`;
-  `v.push(<Aufruf>)`, `Vec<Struct>::swap`, `matches!(EnumLit, ..)` und
-  `feld.push_str(..)`, `m.remove(k).is_none()/is_some()`,
+- **Result payloads:** Result locals with scalar, String, and named
+  payloads; `match res`, `if let Ok/Err`, and `?` chains with
+  `From` conversion (slot-compatible). **Unit-Ok (`Result<(), E>`) is
+  complete** — annotation, locals, assignment, `Ok(())`/`Err(())`,
+  match (statement/value), `if let Ok(())`, return, and `?`.
+- **App findings closed:** `name(n).len()`, enum init via `if`,
+  enum field assignment from a call, and `Vec<Struct>::sort_by`.
+- **`std::time::Duration`:** from_*/as_*/subsec_*/checked_* and arithmetic
+  (oracle 8/8); **`std::env`** is WASM-static (`var`=Err, `var_os`=None,
+  `args()`=0, `set_var`/`remove_var` trap; oracle 7/7);
+  **Option adapters** `ok_or(..)?`, `and_then(fn)`, `filter`, `take`/`replace`;
+  `v.push(<call>)`, `Vec<Struct>::swap`, `matches!(EnumLit, ..)`, and
+  `field.push_str(..)`, `m.remove(k).is_none()/is_some()`,
   `s.get(a..b)`, `s.chars().collect()`, `v.drain(a..b).collect()`,
-  `fold`/`zip` über `Vec<Struct>` und `SystemTime`/`UNIX_EPOCH`.
-- **Gehärtete Namen:** `[glue] name` ist auf `[A-Za-z0-9_-]{1,128}`
-  validiert (kein Pfad/Newline/Quote); damit sind Path-Traversal, ZIP-Slip
-  und JS/HTML-Injection über den Namen geschlossen (F12).
-- **Stabilität:** Oracle R13/R14 (**276** Fälle: 212/0/32/32), Security
-  **480/471/0/9**; der String-Store-Fix schließt `v[i] = s` auf
-  `Vec<String>` (OOB trappt).
-- **Host-ABI-Prototyp (D4):** `hostabi/` bietet VFS/OPFS/Node, Path/Time/
-  Env/IO, Capabilities und ABI v1 mit **141/141** Tests; `fs_roundtrip`
-  läuft als E2E-Test über Memory-, Node-, Fake-OPFS- und Import-ABI-Pfad.
-  Noch nicht im Compiler-/Glue-Pfad; die File-/Handle-ABI **v1**
-  (`file_open/read/write/seek/tell/flush/close`, `FileTable`, max. 64
-  Handles/128 MiB) ist hostseitig fertig, der Kern-Handle-Typ und
-  `std::fs::File`/`OpenOptions` fehlen (Checkliste:
-  `hostabi/INTEGRATION.md`).
-- **Apps:** 50 Apps unter `examples/apps/` (JSON, INI, CSV, Ledger,
-  Scheduler, Template, Diff, Matrix, …); der Apps-Runner steht inklusive
-  der Regression `app_matrix_nested` (aus `apps/red/`) bei **50/50** grün.
-- **Sprache/Std:** Traits/Generics/Display, Vec-/Map-Teilmenge, VFS,
-  Formatierung, async-Ready-Futures; Details in `docs/subset.md` und
+  `fold`/`zip` over `Vec<Struct>`, and `SystemTime`/`UNIX_EPOCH`.
+- **Hardened names:** `[glue] name` is validated against
+  `[A-Za-z0-9_-]{1,128}` (no path/newline/quote); this closes path
+  traversal, ZIP slip, and JS/HTML injection through the name (F12).
+- **Stability:** oracle R13/R14 (**276** cases: 212/0/32/32), security
+  **480/471/0/9**; the String-store fix closes `v[i] = s` on
+  `Vec<String>` (OOB traps).
+- **Host-ABI prototype (D4, internal):** the mainline repository contains a
+  `hostabi/` prototype with VFS/OPFS/Node, path/time/env/IO, capabilities,
+  and ABI v1 (**141/141** tests); `fs_roundtrip` runs as an E2E test over
+  memory, Node, fake OPFS, and import ABI paths. It is **not part of this
+  public snapshot** and not yet in the compiler/glue path. The file/handle
+  ABI v1 (`file_open/read/write/seek/tell/flush/close`, `FileTable`, max. 64
+  handles/128 MiB) is complete on the host side; the core handle type and
+  `std::fs::File`/`OpenOptions` are missing. Checklist: internal
+  `hostabi/INTEGRATION.md`.
+- **Apps:** 50 apps under `examples/apps/` (JSON, INI, CSV, ledger,
+  scheduler, template, diff, matrix, …); the apps runner is **50/50** green,
+  including the internal regression `app_matrix_nested` (from `apps/red/`).
+- **Language/std:** traits/generics/display, Vec/map subset, VFS,
+  formatting, async ready futures; details in `docs/subset.md` and
   `docs/std-api.md`.
-- **Native:** C99-Emitter, Cross-Targets, statische Archive, Shared
-  Libraries, Paketmanifest und Signier-Scaffold.
-- **Release-Status:** Native Binaries sind derzeit **unsigniert** (keine
-  Zertifikate/Apple-ID im Repo); Prüfsummen liegen bei. Öffentliche
-  Uploads sind bis 1.0 **Pre-Releases**.
+- **Native:** C99 emitter, cross targets, static archives, shared
+  libraries, package manifest, and signing scaffold.
+- **Release status:** native binaries are currently **unsigned** (no
+  certificates/Apple ID in the repository); checksums are included. Public
+  uploads are **pre-releases** until 1.0.
 
-## Sofort nutzen (`dist/`)
+## Use it now (`dist/`)
 
-`dist/` enthält den fertigen Compiler und den JS-Treiber:
+`dist/` contains the built compiler and the JS driver:
 
 ```
-dist/compiler.wasm     der Compiler
-dist/wasmrust.js       ESM-Treiber (createRunner/loadRunner/compile/run)
-dist/example.mjs       Node-Minimalbeispiel
-dist/SHA256SUMS        Prüfsummen
+dist/compiler.wasm     the compiler
+dist/wasmrust.js       ESM driver (createRunner/loadRunner/compile/run)
+dist/example.mjs       minimal Node example
+dist/SHA256SUMS        checksums
 ```
 
 ```sh
@@ -101,22 +101,22 @@ node dist/example.mjs
 # run(5) = 6
 ```
 
-Oder im Browser:
+Or in the browser:
 
 ```js
 import { loadRunner } from './dist/wasmrust.js';
 
-const runner = await loadRunner();          // lädt ./compiler.wasm
-const wasm = runner.compile(quelle);        // Uint8Array
-const wert = await runner.run(quelle, 'run', [5]);
+const runner = await loadRunner();          // loads ./compiler.wasm
+const wasm = runner.compile(source);        // Uint8Array
+const value = await runner.run(source, 'run', [5]);
 ```
 
-## Browser-Builder (serverlos)
+## Browser builder (serverless)
 
-`examples/builder_web/` kompiliert ein Projekt komplett im Browser
-(Web-Worker + `compiler.wasm`, kein Build-Server): Editor, Mehrdatei-Projekte,
-Fortschritt/Abbruch, Vorschau `run(n)`, Download als `.wasm`/`loader.js`/ZIP,
-Projekt-Import/-Export, OPFS-Persistenz und Offline-Service-Worker.
+`examples/builder_web/` compiles a project entirely in the browser
+(Web Worker + `compiler.wasm`, no build server): editor, multi-file projects,
+progress/cancel, `run(n)` preview, download as `.wasm`/`loader.js`/ZIP,
+project import/export, OPFS persistence, and an offline service worker.
 
 ```sh
 ./scripts/dist.sh
@@ -126,21 +126,21 @@ python3 -m http.server 8000
 
 Details: `docs/browser.md`.
 
-## Release/CI und Toolchains
+## Release/CI and toolchains
 
-- `.github/workflows/ci.yml` testet macOS ARM64, Linux x86_64 und Windows
-  x86_64 mit gepinnten Toolchains; `release.yml` baut Release-Artefakte
-  (Tag `v*` oder manuell, Publish opt-in).
-- `node scripts/ci/selftest.mjs` prüft Workflows, Reproduzierbarkeit, SBOM,
-  Signier-Dry-Run und Release-Verifikation.
-- `toolchains/zig.json` + `wasmrustwasm toolchain install zig@0.13.0` machen
-  Zig zu einem verwalteten Cross-Toolchain-Addon (Cache/Offline/SHA256).
+- `.github/workflows/ci.yml` tests macOS ARM64, Linux x86_64, and Windows
+  x86_64 with pinned toolchains; `release.yml` builds release artifacts
+  (tag `v*` or manual, publish opt-in).
+- `node scripts/ci/selftest.mjs` checks workflows, reproducibility, SBOM,
+  signing dry-run, and release verification.
+- `toolchains/zig.json` + `wasmrustwasm toolchain install zig@0.13.0` make
+  Zig a managed cross-toolchain addon (cache/offline/SHA256).
 - Details: `docs/ci.md`, `docs/release-handoff.md`, `docs/native.md`.
 
-## Aus dem Quelltext bauen
+## Build from source
 
 ```sh
-# Rust 1.100 + wasm32-Target, Node 20+
+# Rust 1.100 + wasm32 target, Node 20+
 cargo +1.100.0 build --workspace
 cargo +1.100.0 test -p compiler
 
@@ -148,133 +148,134 @@ cargo +1.100.0 test -p compiler
 ./target/debug/wasmrustwasm check app.zip --json
 ./target/debug/wasmrustwasm probe app.zip
 
-# fertiges Paket
+# ready-to-use package
 ./scripts/dist.sh
 ```
 
-Native Ausführung: `wasmrustwasm build-native app.zip -o dir --binary <export>`
-(C99-Emitter + clang). Weitere Einstiegspunkte: `serve` (HTTP-Build-Server),
+Native execution: `wasmrustwasm build-native app.zip -o dir --binary <export>`
+(C99 emitter + clang). Other entry points: `serve` (HTTP build server),
 `daemon` (JSON-RPC), `ir-check`/`ir-emit`/`emit-c`.
 
-## Unterstützte Projektform (T0/T1)
+## Supported project shape (T0/T1)
 
-| Tier | Bedeutung | Status |
+| Tier | Meaning | Status |
 |---|---|---|
-| T0 | keine externen Abhängigkeiten, keine Build-Skripte | voll unterstützt |
-| T1 | nur Pfad-Abhängigkeiten/Workspace-Member | voll unterstützt |
-| T2 | Standardbibliothek/System-APIs | Teilmenge (Std-Matrix) |
-| T3 | Registry-/Vendor-Abhängigkeiten | nur mit `vendor/<name>`-Quellen |
-| T4 | build.rs, Proc-Macros, native Deps | **klare Ablehnung** (`--allow-unsupported` erzwingt) |
+| T0 | no external dependencies, no build scripts | fully supported |
+| T1 | path dependencies/workspace members only | fully supported |
+| T2 | standard library/system APIs | subset (std matrix) |
+| T3 | registry/vendor dependencies | only with `vendor/<name>` sources |
+| T4 | build.rs, proc macros, native deps | **clear rejection** (`--allow-unsupported` forces) |
 
-- Einstieg ist `src/lib.rs`; bei bin-only-Projekten (`src/main.rs`) wird
-  `main()` kompiliert und der Export `__main_entry` erzeugt.
-- `probe` klassifiziert den Tier inkl. Workspace-Membern, Pfad-Dep-Rekursion,
-  `[lib] proc-macro = true`, dev-/build-dependencies.
-- `build`/`check` lehnen T4 und Registry-Deps ohne `vendor/<name>` ab.
+- The entry point is `src/lib.rs`; for bin-only projects (`src/main.rs`),
+  `main()` is compiled and the export `__main_entry` is generated.
+- `probe` classifies the tier, including workspace members, path-dependency
+  recursion, `[lib] proc-macro = true`, and dev/build dependencies.
+- `build`/`check` reject T4 and registry dependencies without
+  `vendor/<name>`.
 
-## Dokumentation
+## Documentation
 
-Die ausführliche Doku liegt in `docs/`:
+The detailed documentation lives in `docs/`:
 
-- [`docs/README.md`](docs/README.md) — Index und Lesereihenfolge
-- [`docs/tutorial-t0.md`](docs/tutorial-t0.md) — Projekt → Wasm → ausführen
-- [`docs/architecture.md`](docs/architecture.md) — Pipeline, Crates, IR, Selfhost
-- [`docs/native.md`](docs/native.md) — C-Backend, Cross-Targets, Packaging, Signierung
-- [`docs/usage.md`](docs/usage.md) — CLI, ZIP/Manifest, JS-API, Fehlercodes
-- [`docs/subset.md`](docs/subset.md) — Rust-Teilmenge und Grenzen
-- [`docs/std-api.md`](docs/std-api.md) — unterstützte Std-APIs
-- [`docs/building.md`](docs/building.md) — Toolchain, Tests, `dist/`
-- [`docs/testing.md`](docs/testing.md) — Testpyramide, rust100, Korpus, Fixpoint
-- [`docs/development.md`](docs/development.md) — KI-Onboarding und Änderungswege
-- [`docs/browser.md`](docs/browser.md) — Browser-Builder, OPFS, Offline
-- [`docs/deployment.md`](docs/deployment.md) — statisches Deployment, Node, native Pakete
-- [`docs/dist.md`](docs/dist.md) — das fertige Paket
-- [`docs/releases.md`](docs/releases.md) — Release Notes und Migration
+- [`docs/README.md`](docs/README.md) — index and reading order
+- [`docs/tutorial-t0.md`](docs/tutorial-t0.md) — project → Wasm → run
+- [`docs/architecture.md`](docs/architecture.md) — pipeline, crates, IR, selfhost
+- [`docs/native.md`](docs/native.md) — C backend, cross targets, packaging, signing
+- [`docs/usage.md`](docs/usage.md) — CLI, ZIP/manifest, JS API, error codes
+- [`docs/subset.md`](docs/subset.md) — Rust subset and limits
+- [`docs/std-api.md`](docs/std-api.md) — supported std APIs
+- [`docs/building.md`](docs/building.md) — toolchain, tests, `dist/`
+- [`docs/testing.md`](docs/testing.md) — test pyramid, rust100, corpus, fixpoint
+- [`docs/development.md`](docs/development.md) — AI onboarding and change paths
+- [`docs/browser.md`](docs/browser.md) — browser builder, OPFS, offline
+- [`docs/deployment.md`](docs/deployment.md) — static deployment, Node, native packages
+- [`docs/dist.md`](docs/dist.md) — the ready-to-use package
+- [`docs/releases.md`](docs/releases.md) — release notes and migration
 - [`docs/faq.md`](docs/faq.md) — FAQ
-- [`docs/security.md`](docs/security.md) — Sicherheitsstatus und Meldeweg
+- [`docs/security.md`](docs/security.md) — security status and reporting
 
 ## Tests
 
 ```sh
 cargo +1.100.0 test -p compiler
-./scripts/gate.sh --quick          # Build + gezielte Gates
-./scripts/gate.sh --full           # komplette Matrix (check_all)
-./scripts/p0_check.sh              # Browser-P0: Standard/Offline/Stress
+./scripts/gate.sh --quick          # build + targeted gates
+./scripts/gate.sh --full           # full matrix (check_all)
+./scripts/p0_check.sh              # browser P0: standard/offline/stress
 ```
 
-Der Browser-Smoke läuft in Headless-Chrome (`scripts/browser_smoke.mjs`) und ist
-in `check_all` eingebunden; optional Cross-Browser über
-`scripts/browser_smoke_cross.mjs` (Playwright, Firefox getestet).
-Rust-1.100-Orakel: `tests/rust100_compare.rs`; Korpus: `scripts/corpus.sh`.
+The browser smoke test runs in headless Chrome (`scripts/browser_smoke.mjs`)
+and is part of `check_all`; optional cross-browser runs use
+`scripts/browser_smoke_cross.mjs` (Playwright, Firefox tested).
+Rust 1.100 oracle: `tests/rust100_compare.rs`; corpus: `scripts/corpus.sh`.
 
 ## Repository
 
 ```
-crates/        Compiler (Lexer/Parser/Typecheck/IR/Emitter), CLI, Backends, ZIP/Glue
-examples/      rust100-Orakel, Apps, Browser-Builder, Browser-Smoke
-scripts/       Gates, Build-Server, Runner, Selfhost-Treiber, P0, dist
-compat/        Std-API-Matrix, Korpus-/Budget-/Browser-Reports
-docs/          Öffentliche Doku (Architektur, Nutzung, Tests, Entwicklung)
-dist/          Fertiges Paket (compiler.wasm + wasmrust.js + Hashes)
+crates/        compiler (lexer/parser/typecheck/IR/emitter), CLI, backends, ZIP/glue
+examples/      rust100 oracle, apps, browser builder, browser smoke
+scripts/       gates, build server, runner, selfhost drivers, P0, dist
+compat/        std API matrix, corpus/budget/browser reports
+docs/          public documentation (architecture, usage, tests, development)
+dist/          ready-to-use package (compiler.wasm + wasmrust.js + hashes)
 ```
 
-## Bekannte Grenzen
+## Known limits
 
-- **Rust-Teilmenge:** dokumentiert in `docs/subset.md`; kein Anspruch auf ganzes
-  Rust/Ökosystem.
-- **Adapterketten:** `ok_or`/`ok_or_else`/`map_err`/`and_then`/`filter`/`take`
-  sind nur in den dokumentierten Einzel-/Testformen unterstützt, nicht als
-  beliebige Kette.
-- **Plattform (D6):** `std::path` ist implementiert (`Path`/`PathBuf`,
+- **Rust subset:** documented in `docs/subset.md`; no claim to cover all of
+  Rust/the ecosystem.
+- **Adapter chains:** `ok_or`/`ok_or_else`/`map_err`/`and_then`/`filter`/`take`
+  are supported only in the documented individual/test forms, not as
+  arbitrary chains.
+- **Platform (D6):** `std::path` is implemented (`Path`/`PathBuf`,
   `Path::new`, `file_name`/`extension`/`file_stem`/`parent`, `components`,
-  `to_string_lossy`); `std::time::Duration`/`UNIX_EPOCH` und ein
-  wasm-statisches `std::env` (`var`=Err, `args`=0) sind vorhanden;
-  `SystemTime::now()`, Threads und Netz sind offen.
-- **Async (D7):** `async fn`/Blöcke, `.await`, `block_on` und `join!` für
-  Ready-Futures funktionieren; Async-Closures, async Struct-Return, `await`
-  in sync-fn und echte Executor/`spawn` sind offen.
-- **Vec-Index-Bounds:** Der R8-OOB-Befund ist für `v[i]`-Lesen
-  (Skalar/String/Bytes) geschlossen: `v[i]` prüft `0 <= i < len` und trappt
-  OOB (rustc-Parität; `vec_index_oob`, `vec_string_read_oob`,
-  `vec_byte_read_oob` grün). Seit dem String-Store-Fix gilt das auch für
-  `v[i] = s` auf `Vec<String>`. Seit dem Kernel-P0-Fix sind **23/23
-  Bounds-Orakelfälle grün** (Store/Named/Byte/VecVec/LoadAt/StrSlice).
-  Die `entry()`-Bindungsform schreibt zurück; offen bleiben Inline-
-  `*m.entry(..) += 1` (Parser) und String-Entry-Bindungen.
-- **String-Wachstum:** Stufe 1 ist umgesetzt: lokale String-Variablen und
-  by-value `mut String`-Parameter wachsen amortisiert (40k/100k in
-  42–84 ms/64 MiB). String-Felder, Vec-Elemente, `&mut`-Parameter und
-  Rückgaben sind weiter O(n²); `feld.as_str()` auf lokalen String-Feldern
-  ist offen.
-- **Tupel-String / `Vec<char>`:** Tupel-Rückgaben mit `String` und
-  `collect::<Vec<char>>()` sind offen.
-- **Positionsangaben:** Parser liefert Zeile/Spalte (`P001`); Typecheck-/
-  Emit-Fehler nennen Funktion und Kontext.
-- **Std-Umfang:** definierte Matrix (`docs/std-api.md`); Threads, Netz,
-  echte Trait-Objekt-vtables, Refcount-`Rc/Arc` und GATs sind offen.
-- **Panic-Meldungen:** `panic!`/`assert!` erzeugen einen Wasm-Trap ohne Meldung.
-- **Nativ:** C-Backend + System-C-Toolchain (clang); Cross-Shared/-Link
-  braucht Zig (Managed 0.13.0), 2 MSVC-Ziele bleiben Skip.
-- **Performance:** Maps/Sets sind Vec-basiert; für kleine/mittlere Projekte
-  gedacht. String-Wachstum ist nur für lokale Variablen/by-value `mut String`
-  amortisiert; Felder/Vec/`&mut`/Rückgaben können weiter O(n²) sein
-  (5k×2 ≈ 250 MiB, 10k×1 ≈ 500 MiB, 10k×4 Zeichen ≈ 2,0 GiB, 100k OOM).
+  `to_string_lossy`); `std::time::Duration`/`UNIX_EPOCH` and a WASM-static
+  `std::env` (`var`=Err, `args`=0) are available;
+  `SystemTime::now()`, threads, and networking are open.
+- **Async (D7):** `async fn`/blocks, `.await`, `block_on`, and `join!` work
+  for ready futures; async closures, async struct returns, `await` in sync
+  fns, and real executors/`spawn` are open.
+- **Vec index bounds:** the R8 OOB finding is closed for `v[i]` reads
+  (scalar/String/bytes): `v[i]` checks `0 <= i < len` and traps on OOB
+  (rustc parity; `vec_index_oob`, `vec_string_read_oob`,
+  `vec_byte_read_oob` green). Since the String-store fix, this also applies
+  to `v[i] = s` on `Vec<String>`. Since the kernel P0 fix, **23/23 bounds
+  oracle cases are green** (store/named/byte/VecVec/LoadAt/StrSlice).
+  The `entry()` binding form writes back; open items are inline
+  `*m.entry(..) += 1` (parser) and String entry bindings.
+- **String growth:** stage 1 is implemented: local String variables and
+  by-value `mut String` parameters grow amortized (40k/100k in
+  42–84 ms/64 MiB). String fields, Vec elements, `&mut` parameters, and
+  returns are still O(n²); `field.as_str()` on local String fields is open.
+- **Tuple String / `Vec<char>`:** tuple returns with `String` and
+  `collect::<Vec<char>>()` are open.
+- **Locations:** the parser reports line/column (`P001`); typecheck/emit
+  errors name the function and context.
+- **Std scope:** defined matrix (`docs/std-api.md`); threads, networking,
+  real trait-object vtables, refcounted `Rc/Arc`, and GATs are open.
+- **Panic messages:** `panic!`/`assert!` produce a Wasm trap without a
+  message.
+- **Native:** C backend + system C toolchain (clang); cross shared/link
+  needs Zig (managed 0.13.0), 2 MSVC targets remain skipped.
+- **Performance:** maps/sets are Vec-based; intended for small/medium
+  projects. String growth is amortized only for local variables/by-value
+  `mut String`; fields/Vec/`&mut`/returns can still be O(n²)
+  (5k×2 ≈ 250 MiB, 10k×1 ≈ 500 MiB, 10k×4 chars ≈ 2.0 GiB, 100k OOM).
 
-## Sicherheit
+## Security
 
-- Security-Suite: **480 Fälle / 471 PASS / 0 FINDING / 9 INFO**
-  (`compat/security-report.json`, strict grün).
-- Meldeweg, unterstützte Versionen und bekannte INFO-Fälle:
-  [`docs/security.md`](docs/security.md) und [`SECURITY.md`](SECURITY.md).
-- Native Binaries sind unsigniert; Prüfsummen in `dist/SHA256SUMS`.
+- Security suite: **480 cases / 471 PASS / 0 FINDING / 9 INFO**
+  (`compat/security-report.json`, strict green).
+- Reporting, supported versions, and known INFO cases:
+  [`docs/security.md`](docs/security.md) and [`SECURITY.md`](SECURITY.md).
+- Native binaries are unsigned; checksums are in `dist/SHA256SUMS`.
 
-## Mitmachen
+## Contributing
 
-Fehlerberichte, T0/T1-Beispiele und Docs-Korrekturen sind willkommen.
-Bitte Sicherheitslücken **nicht** öffentlich posten (siehe
-[`SECURITY.md`](SECURITY.md)). Neue Kernfeatures müssen in der
-selfhostbaren Teilmenge bleiben (`docs/subset.md`).
+Bug reports, T0/T1 examples, and documentation corrections are welcome.
+Please **do not** post security vulnerabilities publicly (see
+[`SECURITY.md`](SECURITY.md)). New core features must stay within the
+self-hostable subset (`docs/subset.md`).
 
-## Lizenz
+## License
 
-MIT — siehe `LICENSE`.
+MIT — see `LICENSE`.

@@ -1,268 +1,267 @@
-# Architektur
+# Architecture
 
-## Ziel und Randbedingungen
+## Goal and constraints
 
-wasmRUST ist ein eigenständiger Compiler für eine definierte Rust-Teilmenge, der
-**direkt WebAssembly** emittiert. Der Produktionspfad verwendet weder LLVM noch
-`cargo`/`wasm-bindgen`; diese Werkzeuge gibt es nur als Bootstrap-/Vergleichs-
-Ausnahme. Der Compiler ist so geschrieben, dass er sich selbst übersetzen kann
-(Selfhost): der im WASM laufende Compiler erzeugt seinen eigenen Quelltext erneut
-und erreicht einen Byte-Fixpunkt.
+wasmRUST is a standalone compiler for a defined Rust subset that emits
+**WebAssembly directly**. The production path uses neither LLVM nor
+`cargo`/`wasm-bindgen`; those tools exist only as a bootstrap/comparison
+exception. The compiler is written so that it can translate itself
+(selfhost): the compiler running in WASM reproduces its own source and
+reaches a byte fixpoint.
 
-Wichtige Randbedingungen:
+Important constraints:
 
-- Der Compiler-Kern bleibt in der eigenen Rust-Teilmenge (siehe `subset.md`).
-- Ausgabe-ZIPs sind immer Store-only (Methode 0).
-- Fehlermeldungen sind deutsch und nennen Phase/Funktion/Kontext.
-- Kein `anyhow` im Kern; explizite Fehlertypen (`thiserror`) mit Kontext.
-- Der Browser-Pfad ist primär: `dist/compiler.wasm` + `dist/wasmrust.js` +
-  serverloser Builder.
+- The compiler core stays within its own Rust subset (see `subset.md`).
+- Output ZIPs are always store-only (method 0).
+- Error messages are in German and name the phase/function/context.
+- No `anyhow` in the core; explicit error types (`thiserror`) with context.
+- The browser path is primary: `dist/compiler.wasm` + `dist/wasmrust.js` +
+  serverless builder.
 
 ## Pipeline
 
 ```
-Rust-Quelltext
+Rust source
    │
    ▼
-lexer.rs ── Tokens ──► parser.rs ── AST-Arena ──► typecheck.rs
+lexer.rs ── tokens ──► parser.rs ── AST arena ──► typecheck.rs
                                                    │
-                                                   ├─ TExpr/TStmt (typisiert)
+                                                   ├─ TExpr/TStmt (typed)
                                                    ▼
-                                                ir.rs (IR-Arenen)
-                                                   │
-                                                   ▼
-                                               irmit.rs (Streaming-Emitter)
+                                                ir.rs (IR arenas)
                                                    │
                                                    ▼
-                                               wasmenc.rs (Bytes/Sections)
+                                               irmit.rs (streaming emitter)
                                                    │
                                                    ▼
-                                              .wasm-Modul
+                                               wasmenc.rs (bytes/sections)
+                                                   │
+                                                   ▼
+                                              .wasm module
 ```
 
-Für den Browser/Node-Weg kommt der Quelltext über `compile_source(ptr, len)` in
-den im WASM laufenden Compiler; das Ergebnis ist ein `Vec<u8>` mit dem Modul.
-Für den nativen CLI-Weg liest `zipio` das Projekt-ZIP, `backend-wasmrustwasm`
-konkateniert die Quelldateien und ruft `compiler::compile`.
+For the browser/Node path, the source enters the compiler running in WASM via
+`compile_source(ptr, len)`; the result is a `Vec<u8>` containing the module.
+For the native CLI path, `zipio` reads the project ZIP, `backend-wasmrustwasm`
+concatenates the source files, and calls `compiler::compile`.
 
 ```mermaid
 flowchart LR
-    IN["ZIP / Quelldatei"] --> Z["zipio"]
+    IN["ZIP / source file"] --> Z["zipio"]
     Z --> B["backend-wasmrustwasm"]
-    B --> C["compiler<br/>Lexer → Parser → Typecheck"]
+    B --> C["compiler<br/>lexer → parser → typecheck"]
     C --> IR["ir.rs / irmit.rs"]
     IR --> W["wasmenc"]
-    W --> OUT[".wasm + Glue"]
+    W --> OUT[".wasm + glue"]
     C --> CC["backend-c"]
     CC --> C99["C99 → clang"]
-    C99 --> NAT["native Artefakte"]
+    C99 --> NAT["native artifacts"]
 ```
 
-Die beiden Backends teilen sich den Typecheck/IR-Unterbau; der C-Backend
-erzeugt C99 statt Wasm-Bytes.
+Both backends share the typecheck/IR foundation; the C backend
+produces C99 instead of Wasm bytes.
 
 ## Crates
 
-| Crate | Aufgabe |
+| Crate | Task |
 |---|---|
-| `crates/compiler` | Lexer, Parser, Typecheck, IR, Emitter, `wasmenc`, `wasmmeta`, Selfhost-Einstieg |
-| `crates/zipio` | ZIP lesen (Store/Deflate), schreiben (immer Store), Pfad-Sanitizer, Limits, Cargo-Root-Erkennung |
-| `crates/gluegen` | JS-Glue: `Minimal` (rohe Exporte + Loader) oder `Bindgen` (wasm-bindgen) |
-| `crates/backend` | Domänentypen (`BuildOptions`, `CompileOutput`, `GlueMode`, Manifest), Trait `CompileBackend` |
-| `crates/backend-wasmrustwasm` | Standard-Backend: `compiler::compile` + `gluegen` Minimal |
-| `crates/backend-c` | C99-Emitter für die native Teilmenge (`emit-c`), Tests mit clang |
-| `crates/cli` | `wasmrustwasm`-Kommandozeile: build/check/probe/serve/daemon/emit-c/build-native/ir-* |
+| `crates/compiler` | Lexer, parser, typecheck, IR, emitter, `wasmenc`, `wasmmeta`, selfhost entry |
+| `crates/zipio` | Read ZIPs (store/deflate), write (always store), path sanitizer, limits, Cargo root detection |
+| `crates/gluegen` | JS glue: `Minimal` (raw exports + loader) or `Bindgen` (wasm-bindgen) |
+| `crates/backend` | Domain types (`BuildOptions`, `CompileOutput`, `GlueMode`, manifest), trait `CompileBackend` |
+| `crates/backend-wasmrustwasm` | Default backend: `compiler::compile` + `gluegen` minimal |
+| `crates/backend-c` | C99 emitter for the native subset (`emit-c`), tests with clang |
+| `crates/cli` | `wasmrustwasm` command line: build/check/probe/serve/daemon/emit-c/build-native/ir-* |
 
-## Compiler-Module
+## Compiler modules
 
-| Modul | Verantwortung |
+| Module | Responsibility |
 |---|---|
-| `ast.rs` | AST-Arena: `Expr`-Kinder sind `u32`-IDs (`NO_EXPR = 0`); `AstProgram.exprs` hält die Arena |
-| `lexer.rs` | ASCII-Lexer: Tokens, Attribute, Strings/Bytes, Zahlen/Suffixe, Kommentare |
-| `parser.rs` | Präzedenz-Climbing, Statements/Ausdrücke, Items (fn/struct/enum/impl/trait/mod/const/static), Muster, Makros |
-| `typecheck.rs` | Namensauflösung, Typinferenz, Layout, Lowering nach `TExpr`/`TStmt`; größte Datei |
-| `ir.rs` | ID-basierte IR-Arenen (`IrExpr`/`IrStmt`), Lowering aus `TExpr`/`TStmt` |
-| `irmit.rs` | Streaming-Emitter: eine Funktion nach der anderen, Encodierung direkt in Bytes |
-| `wasmenc.rs` | Byte-Fundament: LEB128, Sections, Header, Instruktionen (kein `wasm-encoder` im Selfhost) |
-| `wasmmeta.rs` | Export-/Signatur-Metadaten aus dem erzeugten Modul (für Glue/`.d.ts`/Demo) |
-| `lib.rs` | `compile`, `compile_source`, `prepare`, `subset_doc`, Fehler-/Phasencodes |
+| `ast.rs` | AST arena: `Expr` children are `u32` IDs (`NO_EXPR = 0`); `AstProgram.exprs` holds the arena |
+| `lexer.rs` | ASCII lexer: tokens, attributes, strings/bytes, numbers/suffixes, comments |
+| `parser.rs` | Precedence climbing, statements/expressions, items (fn/struct/enum/impl/trait/mod/const/static), patterns, macros |
+| `typecheck.rs` | Name resolution, type inference, layout, lowering to `TExpr`/`TStmt`; largest file |
+| `ir.rs` | ID-based IR arenas (`IrExpr`/`IrStmt`), lowering from `TExpr`/`TStmt` |
+| `irmit.rs` | Streaming emitter: one function after another, encoding directly into bytes |
+| `wasmenc.rs` | Byte foundation: LEB128, sections, header, instructions (no `wasm-encoder` in selfhost) |
+| `wasmmeta.rs` | Export/signature metadata from the generated module (for glue/`.d.ts`/demo) |
+| `lib.rs` | `compile`, `compile_source`, `prepare`, `subset_doc`, error/phase codes |
 
-Der frühere Legacy-Emitter `codegen.rs` ist entfernt; `irmit` ist der einzige
-Wasm-Emitter.
+The former legacy emitter `codegen.rs` is removed; `irmit` is the only
+Wasm emitter.
 
-## AST-Arena
+## AST arena
 
-Der Parser gibt keine tief verschachtelten `Box`-Bäume zurück, sondern eine
-Arena:
+The parser does not return deeply nested `Box` trees but an arena:
 
-- `ast::Expr`-Knoten liegen in `AstProgram.exprs`.
-- Kinder sind `u32`-Indizes; `NO_EXPR` ist der Nullwert.
-- `Stmt`-Felder tragen ebenfalls IDs.
-- Der Typecheck bewegt die Arena in `FnCx.exprs` und greift über `ast_of`/`infer_id`
-  zu.
+- `ast::Expr` nodes live in `AstProgram.exprs`.
+- Children are `u32` indices; `NO_EXPR` is the null value.
+- `Stmt` fields also carry IDs.
+- The typecheck moves the arena into `FnCx.exprs` and accesses it via
+  `ast_of`/`infer_id`.
 
-Vorteile: wenige Allokationen, stabile IDs, bessere Selfhost-Tauglichkeit. Der
-Preis ist, dass man beim Lesen immer die Arena mitführen muss.
+Advantages: few allocations, stable IDs, better selfhost suitability. The
+price is that you always have to carry the arena while reading.
 
-## Typen, Slots und Layout
+## Types, slots, and layout
 
-WebAssembly kennt nur wenige Werttypen. Der Compiler bildet alle Composite-Werte
-auf **lineare Slots** ab (I32/I64/F32/F64), die in Locals oder im Heap liegen:
+WebAssembly knows only a few value types. The compiler maps all composite
+values onto **linear slots** (I32/I64/F32/F64) that live in locals or on the
+heap:
 
-- Skalare: 1 Slot.
-- `String`: 2 Slots `(ptr, len)`.
-- `Vec<T>`: 3 Slots `(ptr, len, cap)`; `Vec<u8>` hat Stride 1.
-- Struct: Felder in Deklarationsreihenfolge, jeweils mit ihrem Slot-Bedarf.
-- Enum: 1 Tag-Slot + Payload-Slots; das Layout wird pro Variante möglichst
-  überlappend (Greedy-Union) gewählt.
-- `Option<T>`: synthetisches Enum `__opt_<T>` mit `None`/`Some`.
-- `Box<T>`: 1 Zeiger-Slot; der Inhalt liegt im Heap (`alloc` + `StoreAt`).
-- Große Parameter-Gruppen werden ab einer Schwelle als Pointer/SlotRange
-  übergeben; große Rückgaben laufen über einen Out-Pointer.
-- `&mut`-Parameter geben ihre Slots am Ende über die Multi-Return-Liste zurück
-  (Copy-back).
+- Scalars: 1 slot.
+- `String`: 2 slots `(ptr, len)`.
+- `Vec<T>`: 3 slots `(ptr, len, cap)`; `Vec<u8>` has stride 1.
+- Struct: fields in declaration order, each with its slot requirement.
+- Enum: 1 tag slot + payload slots; the layout is chosen per variant with as
+  much overlap as possible (greedy union).
+- `Option<T>`: synthetic enum `__opt_<T>` with `None`/`Some`.
+- `Box<T>`: 1 pointer slot; the content lives on the heap (`alloc` + `StoreAt`).
+- Large parameter groups are passed as a pointer/SlotRange above a threshold;
+  large returns go through an out-pointer.
+- `&mut` parameters return their slots at the end via the multi-return list
+  (copy-back).
 
-Der Typecheck erzeugt `TStmt`/`TExpr` mit Slot-Indizes; der Emitter kennt keine
-Namen mehr. Pending-Statements (z. B. Materialisierung von Call-Argumenten)
-müssen vor der Verwendung emittiert werden; die Reihenfolge ist eine häufige
-Fehlerquelle.
+The typecheck produces `TStmt`/`TExpr` with slot indices; the emitter no longer
+knows any names. Pending statements (e.g. materialization of call arguments)
+must be emitted before use; the ordering is a frequent source of errors.
 
-### Slot-Modell (schematisch)
+### Slot model (schematic)
 
 ```mermaid
 flowchart TB
-    S["Skalar<br/>1 Slot"] --> L["Lokale / Heap"]
+    S["scalar<br/>1 slot"] --> L["locals / heap"]
     STR["String<br/>(ptr, len)"] --> L
     V["Vec<br/>(ptr, len, cap)"] --> L
-    E["Enum<br/>Tag + Payload"] --> L
-    O["Option&lt;T&gt;<br/>synthetisches Enum"] --> L
-    BX["Box&lt;T&gt;<br/>1 Pointer"] --> L
-    L --> EM["Emitter<br/>wasmenc"]
+    E["enum<br/>tag + payload"] --> L
+    O["Option&lt;T&gt;<br/>synthetic enum"] --> L
+    BX["Box&lt;T&gt;<br/>1 pointer"] --> L
+    L --> EM["emitter<br/>wasmenc"]
 ```
 
-Große Parameter-Gruppen werden ab einer Schwelle als Pointer/SlotRange
-übergeben; große Rückgaben laufen über einen Out-Pointer.
+Large parameter groups are passed as a pointer/SlotRange above a threshold;
+large returns go through an out-pointer.
 
-## IR und Emitter
+## IR and emitter
 
-`ir.rs` lowert `TExpr`/`TStmt` in ID-basierte Arenen:
+`ir.rs` lowers `TExpr`/`TStmt` into ID-based arenas:
 
-- `IrExpr`/`IrStmt` enthalten Kinder als `u32`.
-- Blöcke sind `Vec<u32>`.
-- `lower_fn_into` kann Arenen wiederverwenden.
+- `IrExpr`/`IrStmt` contain children as `u32`.
+- Blocks are `Vec<u32>`.
+- `lower_fn_into` can reuse arenas.
 
-`irmit.rs` emittiert daraus direkt Wasm-Bytes:
+`irmit.rs` emits Wasm bytes directly from them:
 
-- `compile_streamed` prüft, lowert und encodiert Funktion für Funktion.
-- `emit_streamed` schreibt Sections und Codebytes.
-- `wasmenc` liefert ULEB/SLEB, Namen, Sections und Instruktionen.
-- `wasmmeta` liest später Exporte/Signaturen für Glue und `.d.ts`.
+- `compile_streamed` checks, lowers, and encodes function by function.
+- `emit_streamed` writes sections and code bytes.
+- `wasmenc` provides ULEB/SLEB, names, sections, and instructions.
+- `wasmmeta` later reads exports/signatures for glue and `.d.ts`.
 
-Der Streaming-Pfad hält den Speicherbedarf niedrig; der Selfhost-Compiler
-profitiert davon besonders.
+The streaming path keeps memory usage low; the selfhost compiler benefits
+from this in particular.
 
 ## Backends
 
-### wasmrustwasm (Standard)
+### wasmrustwasm (default)
 
-`backend-wasmrustwasm` ist das Standard-Backend:
+`backend-wasmrustwasm` is the default backend:
 
-1. `project_source` löst Cargo.toml, Workspace-Member und Pfad-Dependencies auf
-   und konkateniert die Quelldateien.
-2. `compiler::compile` erzeugt das Wasm-Modul.
-3. `gluegen` erzeugt `<name>.js` (Minimal-Mode) sowie `.d.ts`/`index.html`.
+1. `project_source` resolves Cargo.toml, workspace members, and path
+   dependencies, and concatenates the source files.
+2. `compiler::compile` produces the Wasm module.
+3. `gluegen` produces `<name>.js` (minimal mode) as well as `.d.ts`/`index.html`.
 
-`GlueMode::Minimal` exportiert die rohen Funktionen und einen kleinen Loader.
-`GlueMode::Bindgen` ist nur mit wasm-bindgen sinnvoll und wird im
-wasmrustwasm-Pfad abgelehnt.
+`GlueMode::Minimal` exports the raw functions and a small loader.
+`GlueMode::Bindgen` only makes sense with wasm-bindgen and is rejected in the
+wasmrustwasm path.
 
-### C-Backend
+### C backend
 
-`backend-c` ist ein C99-Emitter für die native Teilmenge. Er nutzt eine
-32-Bit-Speicherruntime (Strings/Vecs/Structs/Enums/Multi-Return) und wird über
-`wasmrustwasm emit-c` bzw. `build-native` verwendet. Die Tests kompilieren mit
-clang und führen die Binaries aus (ignored Tests).
+`backend-c` is a C99 emitter for the native subset. It uses a
+32-bit memory runtime (strings/Vecs/structs/enums/multi-return) and is used via
+`wasmrustwasm emit-c` or `build-native`. The tests compile with clang and run
+the binaries (ignored tests).
 
-## Host-ABI / D4 (Prototyp)
+## Host ABI / D4 (prototype, internal)
 
-`hostabi/` beschreibt die künftige Host-Schicht für D4 (`fs`, `path`, `time`,
-`env`, `io`): VFS/OPFS/Node-Adapter, Capability-Flags und ABI v1 mit
-`wasmrust.*`-Importen oder HostEnv-Block (Zeiger 1016). Der Prototyp ist
-getestet (`node hostabi/run_hostabi.mjs` → **141/141 OK**, inkl.
-`fs_roundtrip` über Memory/Node/Fake-OPFS/Import-ABI), aber **nicht** in
-`compiler::compile`, den Emitter oder den Glue-Pfad eingebunden. Die
-bestehenden Builtins/VFS bleiben aktiv; die File-/Handle-ABI **v1**
+`hostabi/` describes the future host layer for D4 (`fs`, `path`, `time`,
+`env`, `io`): VFS/OPFS/Node adapters, capability flags, and ABI v1 with
+`wasmrust.*` imports or a HostEnv block (pointer 1016). The prototype is
+tested (`node hostabi/run_hostabi.mjs` → **141/141 OK**, including
+`fs_roundtrip` via memory/Node/fake OPFS/import ABI), but is **not** wired into
+`compiler::compile`, the emitter, or the glue path. The existing
+builtins/VFS remain active; the file/handle ABI **v1**
 (`file_open/read/write/seek/tell/flush/close`, `FileTable`, max. 64
-Handles/128 MiB) ist hostseitig fertig und über `file_*`-Importe nutzbar;
-der Kern-Handle-Typ und `std::fs::File`/`OpenOptions` fehlen noch
-(Memory-Modus-Handles = ABI-2). Die Kern-Anbindung (Path/Duration/
-`io::Error`, Result-Signaturen, Result-Match, `HostRuntime`/Capabilities,
-Kern-Handle-Typ) ist offen; Checkliste: `hostabi/INTEGRATION.md`. Details:
-`hostabi/REPORT.md`, `hostabi/ABI.md`.
+handles/128 MiB) is complete on the host side and usable via `file_*` imports;
+the core handle type and `std::fs::File`/`OpenOptions` are still missing
+(memory-mode handles = ABI-2). The core integration (path/Duration/
+`io::Error`, Result signatures, Result match, `HostRuntime`/capabilities,
+core handle type) is open; checklist: `hostabi/INTEGRATION.md`. Details:
+`hostabi/REPORT.md`, `hostabi/ABI.md`. This prototype is **not part of this
+public snapshot**.
 
-## ZIP und Projektform
+## ZIP and project shape
 
-`zipio` liest Store- und Deflate-ZIPs tolerant, schreibt aber immer Store-only.
-Es gelten:
+`zipio` reads store and deflate ZIPs tolerantly but always writes store-only.
+The following apply:
 
-- maximal 4096 Dateien,
-- maximal 128 MiB pro Datei,
-- maximal 512 MiB gesamt,
-- Pfad-Sanitizer: kein `..`, keine absoluten Pfade,
-- Cargo-Root: `Cargo.toml` im Root oder genau ein Top-Level-Ordner; tiefere
-  Manifeste als Fallback; mehrere Top-Level-Kandidaten sind ein Fehler.
+- at most 4096 files,
+- at most 128 MiB per file,
+- at most 512 MiB total,
+- path sanitizer: no `..`, no absolute paths,
+- Cargo root: `Cargo.toml` in the root or exactly one top-level folder; deeper
+  manifests as fallback; multiple top-level candidates are an error.
 
-## Selfhost und Bootstrap
+## Selfhost and bootstrap
 
-Die Bootstrap-Kette:
+The bootstrap chain:
 
-1. `cargo` baut den nativen Compiler.
-2. Der native Compiler kompiliert den Compiler-Quelltext zu `compiler.wasm`.
-3. `compiler.wasm` kompiliert denselben Quelltext erneut.
-4. Die beiden erzeugten Module sind byte-identisch (Fixpoint `c2 == c3`).
+1. `cargo` builds the native compiler.
+2. The native compiler compiles the compiler source to `compiler.wasm`.
+3. `compiler.wasm` compiles the same source again.
+4. The two generated modules are byte-identical (fixpoint `c2 == c3`).
 
-Wichtige Artefakte:
+Important artifacts:
 
-- `target/wasmrustwasm/compiler_project.wasm` — vom Selfhost-Project-Test erzeugt.
-- `target/wasmrustwasm/compiler.wasm` — kanonischer Stand (von `check_all`
-  kopiert).
-- `dist/compiler.wasm` — veröffentlichter Stand (von `scripts/dist.sh` kopiert).
+- `target/wasmrustwasm/compiler_project.wasm` — produced by the selfhost project test.
+- `target/wasmrustwasm/compiler.wasm` — canonical state (copied by `check_all`).
+- `dist/compiler.wasm` — published state (copied by `scripts/dist.sh`).
 
-Der Selfhost-Test schreibt den Quelltext in eine Datei und ruft
-`scripts/selfhost_build.mjs`/`selfhost_fixpoint.mjs` auf. Der Fixpoint ist der
-stärkste Nachweis, dass der Compiler seine eigene Teilmenge beherrscht.
+The selfhost test writes the source to a file and calls
+`scripts/selfhost_build.mjs`/`selfhost_fixpoint.mjs`. The fixpoint is the
+strongest proof that the compiler masters its own subset.
 
 ```mermaid
 flowchart LR
-    SRC["Compiler-Quelltext<br/>+ Bootstrap-Entry"] --> C1["nativer Compiler"]
+    SRC["compiler source<br/>+ bootstrap entry"] --> C1["native compiler"]
     C1 --> W1["compiler1.wasm"]
-    W1 --> C2["selfhosted Compiler"]
+    W1 --> C2["selfhosted compiler"]
     SRC --> C2
     C2 --> W2["compiler2.wasm"]
-    W2 --> C3["selfhosted Compiler"]
+    W2 --> C3["selfhosted compiler"]
     SRC --> C3
     C3 --> W3["compiler3.wasm"]
     W2 -. "c2 == c3" .- W3
 ```
 
-## Einstiegspunkte
+## Entry points
 
-| Pfad | Einstieg |
+| Path | Entry |
 |---|---|
 | CLI | `crates/cli/src/main.rs` → `wasmrustwasm ...` |
-| Native Kompilierung | `compiler::compile(src)` |
-| Externe Quelle im WASM | `compile_source(ptr, len)` |
+| Native compilation | `compiler::compile(src)` |
+| External source in WASM | `compile_source(ptr, len)` |
 | Browser | `dist/wasmrust.js` → `createRunner`/`loadRunner` |
 | Builder | `examples/builder_web/` → `app.mjs` → `build_worker.mjs` |
 | Selfhost | `crates/compiler/tests/selfhost.rs` + `scripts/selfhost_*.mjs` |
 
-## Weiterlesen
+## Further reading
 
-- Wie ändere ich was? → [`development.md`](development.md)
-- Tests und Gates → [`testing.md`](testing.md)
-- Sprachumfang → [`subset.md`](subset.md)
-- Bauen und `dist/` → [`building.md`](building.md)
-- Erste Schritte → [`tutorial-t0.md`](tutorial-t0.md)
-- Std-API → [`std-api.md`](std-api.md)
-- Nativer Pfad → [`native.md`](native.md)
+- How do I change what? → [`development.md`](development.md)
+- Tests and gates → [`testing.md`](testing.md)
+- Language scope → [`subset.md`](subset.md)
+- Building and `dist/` → [`building.md`](building.md)
+- First steps → [`tutorial-t0.md`](tutorial-t0.md)
+- Std API → [`std-api.md`](std-api.md)
+- Native path → [`native.md`](native.md)
 - Deployment → [`deployment.md`](deployment.md)

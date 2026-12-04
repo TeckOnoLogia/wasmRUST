@@ -23,7 +23,7 @@ bad()  { echo "FAIL $1"; fail=1; }
 echo "== build --workspace =="
 $CARGO build --workspace >/tmp/gate_build.log 2>&1
 if [ $? -eq 0 ] && ! grep -qE '^(warning|error)' /tmp/gate_build.log; then
-  ok "build (0 Warnungen)"
+  ok "build (0 warnings)"
 else
   grep -E '^(warning|error)' /tmp/gate_build.log | head -10
   bad "build"
@@ -36,26 +36,26 @@ for t in "${tests[@]:-}"; do
   grep -E '^test result' /tmp/gate_test.log | head -1 | sed 's/^/     /'
 done
 
-echo "== compiler-Suite =="
+echo "== compiler suite =="
 if $CARGO test -p compiler >/tmp/gate_compiler.log 2>&1; then ok "compiler"; else bad "compiler"; fi
 grep -E '^test result' /tmp/gate_compiler.log | awk '{s+=$4; f+=$6} END {printf "     %d Tests, %d failed\n", s, f}'
 
-echo "== rust100-Orakel =="
+echo "== rust100 oracle =="
 if $CARGO test -p compiler --test rust100_compare -- --ignored --nocapture >/tmp/gate_rust100.log 2>&1; then ok "rust100"; else bad "rust100"; fi
 echo "     PASS: $(grep -cE 'PASS$' /tmp/gate_rust100.log)"
 
-echo "== Selfhost-Smoke =="
+echo "== selfhost smoke =="
 if $CARGO test -p compiler --test selfhost selfhost_run_smoke -- --ignored --nocapture >/tmp/gate_smoke.log 2>&1; then ok "selfhost_run_smoke"; else bad "selfhost_run_smoke"; fi
 grep -E '^run: ' /tmp/gate_smoke.log | head -1 | sed 's/^/     /'
 
-echo "== Selfhost-Whole =="
+echo "== selfhost whole =="
 if $CARGO test -p compiler --test selfhost selfhost_whole_wall -- --ignored --nocapture >/tmp/gate_whole.log 2>&1; then ok "selfhost_whole_wall"; else bad "selfhost_whole_wall"; fi
 grep -E '^whole: ' /tmp/gate_whole.log | head -1 | sed 's/^/     /'
 
 if [ "$mode" = "full" ]; then
   echo "== check_all =="
   if ./scripts/check_all.sh >/tmp/gate_all.log 2>&1; then ok "check_all"; else bad "check_all"; fi
-  grep -E 'stage_|Browser-Smoke|ALLES|FAILED' /tmp/gate_all.log | tail -6 | sed 's/^/     /'
+  grep -E 'stage_|Browser-Smoke|ALL GREEN|FAILED' /tmp/gate_all.log | tail -6 | sed 's/^/     /'
 fi
 
 if [ "$fail" != "0" ]; then echo; echo "GATE FAIL"; exit 1; fi

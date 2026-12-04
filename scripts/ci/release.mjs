@@ -51,7 +51,7 @@ if (opts['skip-native'] !== true) {
     const cliArg = relCli.startsWith('..') ? cli : relCli;
     nativeReproOk = step('native_repro', 'node', ['scripts/native_repro.mjs', '--cli', cliArg]);
 } else {
-    notes.push('native_repro per --skip-native uebersprungen');
+    notes.push('native_repro skipped via --skip-native');
     if (exists('compat/n6-native-repro.json')) {
         nativeReproOk = readJson('compat/n6-native-repro.json').ok === true;
     }
@@ -60,16 +60,16 @@ if (opts['skip-native'] !== true) {
 // 2) Optional: compiler.wasm aus dem Selfhost-Test
 if (opts['with-compiler'] === true) {
     if (!step('compiler_wasm', 'node', ['scripts/ci/compiler_wasm.mjs'])) {
-        console.error('REL-5 release: compiler.wasm fehlgeschlagen');
+        console.error('REL-5 release: compiler.wasm failed');
         process.exit(1);
     }
 } else {
-    notes.push('compiler.wasm nicht neu gebaut (--with-compiler fuer Selfhost-Wasm)');
+    notes.push('compiler.wasm not rebuilt (--with-compiler for the selfhost wasm)');
 }
 
 // 3) Release-Basis (Native-Workstream, unverändert)
 if (!step('release.sh', 'bash', ['scripts/release.sh', version, outDir])) {
-    console.error('REL-5 release: release.sh fehlgeschlagen');
+    console.error('REL-5 release: release.sh failed');
     process.exit(1);
 }
 
@@ -86,7 +86,7 @@ if (opts['skip-native-assets'] !== true) {
     const idx = join(outDir, 'native', 'index.json');
     nativeAssetsOk = stepOk && exists(idx) && readJson(idx).ok === true;
 } else {
-    notes.push('native_assets per --skip-native-assets uebersprungen');
+    notes.push('native_assets skipped via --skip-native-assets');
 }
 
 // 4b) Toolchain-Addon + Cross-Asset-Manifest
@@ -96,17 +96,17 @@ if (opts['skip-assets'] !== true) {
     if (opts['allow-missing-assets'] === true) assetArgs.push('--allow-missing-native');
     assetsOk = step('assets', 'node', assetArgs);
 } else {
-    notes.push('assets per --skip-assets uebersprungen');
+    notes.push('assets skipped via --skip-assets');
 }
 
 // 5) SBOM/Provenienz/Lizenzen
 if (opts['skip-sbom'] !== true) {
     if (!step('sbom', 'node', ['scripts/ci/sbom.mjs', '--release', outDir, '--write'])) {
-        console.error('REL-5 release: SBOM fehlgeschlagen');
+        console.error('REL-5 release: SBOM failed');
         process.exit(1);
     }
 } else {
-    notes.push('sbom per --skip-sbom uebersprungen');
+    notes.push('sbom skipped via --skip-sbom');
 }
 
 // 6) Signier-Preflight + Dry-Run-Scaffold
@@ -122,11 +122,11 @@ if (opts['skip-sign'] !== true) {
 }
 if (opts['skip-sign'] !== true) {
     if (!step('sign', 'node', ['scripts/ci/sign.mjs', '--release', outDir, '--write', '--dry-run'])) {
-        console.error('REL-5 release: Signier-Scaffold fehlgeschlagen');
+        console.error('REL-5 release: signing scaffold failed');
         process.exit(1);
     }
 } else {
-    notes.push('sign per --skip-sign uebersprungen');
+    notes.push('sign skipped via --skip-sign');
 }
 
 // 7) RELEASE.json (ohne sich selbst/Checksums)
@@ -232,11 +232,11 @@ const release = {
             : null,
     },
     notes: [
-        'Release-Basis aus scripts/release.sh (Native-Workstream, unveraendert)',
-        'native Demo-Assets unter native/ (Host + Cross-Objekte/Archive)',
-        'SBOM.cdx.json/PROVENANCE.json/LICENSES.md aus scripts/ci/sbom.mjs',
-        'SIGNING.json ist dry-run, signed:false (keine Zertifikate im Repo)',
-        'dist/ wird zentral gebaut und hier nur referenziert/geprueft',
+        'Release base from scripts/release.sh (native workstream, unchanged)',
+        'native demo assets under native/ (host + cross objects/archives)',
+        'SBOM.cdx.json/PROVENANCE.json/LICENSES.md from scripts/ci/sbom.mjs',
+        'SIGNING.json is dry-run, signed:false (no certificates in the repo)',
+        'dist/ is built centrally and only referenced/checked here',
         ...notes,
     ],
 };
@@ -265,7 +265,7 @@ if (opts['skip-verify'] !== true) {
         `local-${process.platform}-${process.arch}`,
     ]);
 } else {
-    notes.push('verify per --skip-verify uebersprungen');
+    notes.push('verify skipped via --skip-verify');
 }
 
 // 9b) j6/i4-Konsistenzberichte (REL-14)
@@ -275,16 +275,16 @@ if (opts['skip-verify'] !== true && opts['skip-reports'] !== true) {
     if (opts['allow-missing-assets'] === true) reportArgs.push('--allow-missing-assets');
     reportsOk = step('release_reports', 'node', reportArgs);
 } else {
-    notes.push('release_reports per --skip-verify/--skip-reports uebersprungen');
+    notes.push('release_reports skipped via --skip-verify/--skip-reports');
 }
 
 const totalBytes = releaseFiles.reduce((n, f) => n + f.bytes, 0);
 console.log(
-    `REL-5 release ${version}: ${releaseFiles.length} dateien (${totalBytes} B), ` +
+    `REL-5 release ${version}: ${releaseFiles.length} files (${totalBytes} B), ` +
     `native ${release.nativeAssets?.okEntries ?? 0}/${release.nativeAssets?.entries ?? 0}, ` +
-    `toolchain ${release.toolchainAddon?.version ?? 'fehlt'}, ` +
-    `source ${release.sourceDigest.slice(0, 12)}…, verify ${verifyOk ? 'ok' : 'FEHLER'}, ` +
-    `reports ${reportsOk ? 'ok' : 'FEHLER'}`,
+    `toolchain ${release.toolchainAddon?.version ?? 'missing'}, ` +
+    `source ${release.sourceDigest.slice(0, 12)}…, verify ${verifyOk ? 'ok' : 'ERROR'}, ` +
+    `reports ${reportsOk ? 'ok' : 'ERROR'}`,
 );
 if (!verifyOk || !reportsOk || !assetsOk || problems.length > 0) {
     for (const p of problems) console.error('  ' + p);

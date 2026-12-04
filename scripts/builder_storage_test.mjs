@@ -51,7 +51,7 @@ function ok(name, cond, detail) {
 }
 
 // --- H5: lokale Versionen -------------------------------------------------
-ok('versionen: leer', V.listVersions().length === 0);
+ok('versions: empty', V.listVersions().length === 0);
 V.clearVersions();
 
 const unsafe = V.saveVersion({
@@ -66,49 +66,49 @@ const unsafe = V.saveVersion({
 });
 const unsafeList = V.listVersions();
 ok(
-    'versionen: pfad-filter',
+    'versions: path filter',
     unsafeList.length === 1 &&
         Object.keys(unsafeList[0].files).length === 1 &&
         unsafeList[0].files['src/lib.rs'] === 'fn a() {}',
     JSON.stringify(unsafeList[0] && unsafeList[0].files)
 );
-ok('versionen: name/aktiv', unsafe.name === 'sicher' && unsafe.active === 'src/lib.rs');
+ok('versions: name/active', unsafe.name === 'sicher' && unsafe.active === 'src/lib.rs');
 
 let last = null;
 for (let i = 0; i < 10; i++) {
     last = V.saveVersion({ name: 'v' + i, files: { 'src/lib.rs': 'fn v' + i + '() {}' } });
 }
 const capped = V.listVersions();
-ok('versionen: max 8', capped.length === 8, String(capped.length));
-ok('versionen: neueste zuerst', capped[0].id === last.id);
+ok('versions: max 8', capped.length === 8, String(capped.length));
+ok('versions: newest first', capped[0].id === last.id);
 ok(
-    'versionen: get',
+    'versions: get',
     !!V.getVersion(last.id) && V.getVersion(last.id).files['src/lib.rs'] === 'fn v9() {}'
 );
-ok('versionen: unbekannte id', V.getVersion('fehlt') === null);
+ok('versions: unknown id', V.getVersion('fehlt') === null);
 
 const exported = JSON.parse(V.exportVersions());
 ok(
-    'versionen: export',
+    'versions: export',
     exported.schema === 1 && exported.kind === 'wasmrust-builder-versions' && Array.isArray(exported.versions) && exported.versions.length === 8
 );
 
 V.deleteVersion(last.id);
-ok('versionen: delete', V.listVersions().length === 7 && V.getVersion(last.id) === null);
+ok('versions: delete', V.listVersions().length === 7 && V.getVersion(last.id) === null);
 V.clearVersions();
-ok('versionen: clear', V.listVersions().length === 0);
+ok('versions: clear', V.listVersions().length === 0);
 
 // --- H6: opt-in Diagnose --------------------------------------------------
-ok('telemetrie: standard aus', T.telemetryEnabled() === false);
-ok('telemetrie: off schreibt nichts', T.recordEvent('build-start', { inputBytes: 12 }) === null && T.listEvents().length === 0);
-ok('telemetrie: kein storage', (() => {
+ok('telemetry: off by default', T.telemetryEnabled() === false);
+ok('telemetry: off writes nothing', T.recordEvent('build-start', { inputBytes: 12 }) === null && T.listEvents().length === 0);
+ok('telemetry: no storage', (() => {
     const saved = globalThis.localStorage;
     globalThis.localStorage = undefined;
     const off = T.telemetryEnabled() === false && T.setTelemetryEnabled(true) === false;
     globalThis.localStorage = saved;
     return off;
 })());
-ok('telemetrie: aktivieren', T.setTelemetryEnabled(true) === true && T.telemetryEnabled() === true);
+ok('telemetry: enable', T.setTelemetryEnabled(true) === true && T.telemetryEnabled() === true);
 
 T.recordEvent('session-start');
 const done = T.recordEvent('build-done', {
@@ -127,12 +127,12 @@ const done = T.recordEvent('build-done', {
 });
 const allowed = new Set(['t', 'kind', 'ms', 'inputBytes', 'wasmBytes', 'initialBytes', 'peakBytes', 'errorLen', 'phase']);
 ok(
-    'telemetrie: nur whitelist',
+    'telemetry: allowlist only',
     !!done && Object.keys(done).every((k) => allowed.has(k)) && done.ms === 13,
     done ? Object.keys(done).join(',') : 'null'
 );
 ok(
-    'telemetrie: keine PII',
+    'telemetry: no PII',
     !!done &&
         done.source === undefined &&
         done.url === undefined &&
@@ -141,27 +141,27 @@ ok(
         done.errorText === undefined
 );
 const badPhase = T.recordEvent('build-done', { phase: 'download', ms: 1 });
-ok('telemetrie: phase whitelist', !!badPhase && badPhase.phase === undefined);
+ok('telemetry: phase allowlist', !!badPhase && badPhase.phase === undefined);
 const before = T.listEvents().length;
-ok('telemetrie: unbekannter typ', T.recordEvent('pii', { ms: 1 }) === null && T.listEvents().length === before);
+ok('telemetry: unknown type', T.recordEvent('pii', { ms: 1 }) === null && T.listEvents().length === before);
 
 for (let i = 0; i < 60; i++) T.recordEvent('build-start', { inputBytes: i });
-ok('telemetrie: ringpuffer 50', T.listEvents().length === 50, String(T.listEvents().length));
+ok('telemetry: ring buffer 50', T.listEvents().length === 50, String(T.listEvents().length));
 const evs = T.listEvents();
 ok(
-    'telemetrie: zeitstempel',
+    'telemetry: timestamps',
     evs.every((e) => typeof e.t === 'string' && !Number.isNaN(Date.parse(e.t))) &&
         evs.every((e) => typeof e.kind === 'string')
 );
 const tExport = JSON.parse(T.exportEvents());
 ok(
-    'telemetrie: export',
+    'telemetry: export',
     tExport.schema === 1 && tExport.kind === 'wasmrust-builder-telemetry' && tExport.enabled === true && tExport.events.length === 50
 );
 T.clearEvents();
-ok('telemetrie: clear', T.listEvents().length === 0);
+ok('telemetry: clear', T.listEvents().length === 0);
 T.setTelemetryEnabled(false);
-ok('telemetrie: wieder aus', T.telemetryEnabled() === false);
+ok('telemetry: off again', T.telemetryEnabled() === false);
 
 // --- keine externen Dienste ----------------------------------------------
 const sources = ['examples/builder_web/versions.mjs', 'examples/builder_web/telemetry.mjs'].map((p) =>
@@ -169,9 +169,9 @@ const sources = ['examples/builder_web/versions.mjs', 'examples/builder_web/tele
 );
 const network = /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|https?:\/\//;
 ok(
-    'module: keine netzwerk-apis',
+    'module: no network APIs',
     sources.every((s) => !network.test(s)),
-    sources.map((s) => (network.test(s) ? 'treffer' : 'sauber')).join(',')
+    sources.map((s) => (network.test(s) ? 'hit' : 'clean')).join(',')
 );
 
 if (outPath) {
@@ -190,5 +190,5 @@ if (outPath) {
         ) + '\n'
     );
 }
-console.log('builder-storage: ' + (failed === 0 ? 'OK' : failed + ' FEHLER'));
+console.log('builder-storage: ' + (failed === 0 ? 'OK' : failed + ' failures'));
 process.exit(failed === 0 ? 0 : 1);

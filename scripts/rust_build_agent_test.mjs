@@ -27,18 +27,18 @@ async function waitReady() {
         }
         await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error('agent nicht bereit');
+    throw new Error('agent not ready');
 }
 try {
     await waitReady();
     const caps = await fetch(base + '/capabilities');
     if (!caps.ok) throw new Error('capabilities fehlgeschlagen: ' + caps.status);
     const cap = await caps.json();
-    if (!cap.host || !cap.host.platform) throw new Error('capabilities host fehlt');
+    if (!cap.host || !cap.host.platform) throw new Error('capabilities host missing');
     if (!cap.toolchains || cap.toolchains.cargo !== true) {
-        throw new Error('capabilities toolchains.cargo fehlt');
+        throw new Error('capabilities toolchains.cargo missing');
     }
-    if (typeof cap.targets.tauri !== 'boolean') throw new Error('capabilities targets.tauri fehlt');
+    if (typeof cap.targets.tauri !== 'boolean') throw new Error('capabilities targets.tauri missing');
     console.log('agent-capabilities=ok');
     const r = await fetch(base + '/build-rust', {
         method: 'POST',
@@ -49,8 +49,8 @@ try {
     const outZip = Buffer.from(await r.arrayBuffer());
     const files = readZip(outZip);
     const wasm = files.get('agentdemo.wasm');
-    if (!wasm) throw new Error('agentdemo.wasm fehlt');
-    if (!WebAssembly.validate(wasm)) throw new Error('wasm ungültig');
+    if (!wasm) throw new Error('agentdemo.wasm missing');
+    if (!WebAssembly.validate(wasm)) throw new Error('wasm invalid');
     const inst = await WebAssembly.instantiate(wasm, {});
     const value = inst.instance.exports.run(5);
     console.log('ok run(5)=' + value + ' bytes=' + wasm.length);

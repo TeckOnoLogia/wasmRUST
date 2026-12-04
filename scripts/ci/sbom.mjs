@@ -44,7 +44,11 @@ function cargoMetadata() {
         try {
             return run(base);
         } catch (e) {
-            throw new Error('cargo metadata fehlgeschlagen (offline): ' + String(e.message ?? e).slice(0, 300));
+            try {
+                return run(['metadata', '--locked', '--format-version', '1']);
+            } catch (e2) {
+                throw new Error('cargo metadata failed: ' + String(e2.message ?? e2).slice(0, 300));
+            }
         }
     }
 }
@@ -213,17 +217,17 @@ const cdx = {
             'bom-ref': rootRef,
             name: 'wasmrustwasm',
             version,
-            description: 'Rust-Subset-Compiler mit direktem Wasm-Emitter',
+            description: 'Rust subset compiler with a direct Wasm emitter',
             licenses: [{ expression: 'MIT OR Apache-2.0' }],
             properties: [
                 { name: 'wasmrust:version', value: version },
                 { name: 'wasmrust:license', value: 'MIT OR Apache-2.0' },
                 { name: 'wasmrust:source-digest', value: digest.digest },
                 { name: 'wasmrust:source-files', value: String(digest.files) },
-                { name: 'wasmrust:rustc', value: toolchain.rustc || 'unbekannt' },
-                { name: 'wasmrust:cargo', value: toolchain.cargo || 'unbekannt' },
-                { name: 'wasmrust:node', value: toolchain.node || 'unbekannt' },
-                { name: 'wasmrust:clang', value: toolchain.clang || 'unbekannt' },
+                { name: 'wasmrust:rustc', value: toolchain.rustc || 'unknown' },
+                { name: 'wasmrust:cargo', value: toolchain.cargo || 'unknown' },
+                { name: 'wasmrust:node', value: toolchain.node || 'unknown' },
+                { name: 'wasmrust:clang', value: toolchain.clang || 'unknown' },
                 { name: 'wasmrust:os', value: toolchain.os },
                 { name: 'wasmrust:arch', value: toolchain.arch },
                 {
@@ -337,21 +341,21 @@ const provenance = {
 
 function licensesMarkdown() {
     const lines = [];
-    lines.push('# Lizenzen — wasmRUST');
+    lines.push('# Licenses — wasmRUST');
     lines.push('');
-    lines.push('Projekt: **MIT OR Apache-2.0** laut `Cargo.toml`; der beiliegende `LICENSE`-Text ist MIT.');
+    lines.push('Project: **MIT OR Apache-2.0** per `Cargo.toml`; the bundled `LICENSE` text is MIT.');
     lines.push('');
-    lines.push('## Workspace-Crates');
+    lines.push('## Workspace crates');
     lines.push('');
-    lines.push('| Crate | Version | Lizenz |');
+    lines.push('| Crate | Version | License |');
     lines.push('|---|---|---|');
     for (const c of workspaceComponents) {
         lines.push(`| ${c.name} | ${c.version} | ${c.licenses?.[0]?.expression ?? 'NOASSERTION'} |`);
     }
     lines.push('');
-    lines.push('## Eingebundene Abhängigkeiten (Runtime-/Build-Closure)');
+    lines.push('## Included dependencies (runtime/build closure)');
     lines.push('');
-    lines.push('| Crate | Version | Lizenz | Quelle |');
+    lines.push('| Crate | Version | License | Source |');
     lines.push('|---|---|---|---|');
     for (const c of components) {
         const src = c.properties?.find((p) => p.name === 'wasmrust:source')?.value ?? '';
@@ -359,32 +363,32 @@ function licensesMarkdown() {
     }
     if (unknown.length > 0) {
         lines.push('');
-        lines.push('## Ohne Lizenzangabe in Cargo metadata');
+        lines.push('## Without license information in Cargo metadata');
         lines.push('');
         for (const u of unknown) lines.push(`- ${u}`);
     }
     lines.push('');
-    lines.push('## Werkzeuge (nicht eingebettet)');
+    lines.push('## Tools (not embedded)');
     lines.push('');
-    lines.push('| Werkzeug | Zweck | Lizenz/Hinweis |');
+    lines.push('| Tool | Purpose | License/Note |');
     lines.push('|---|---|---|');
-    lines.push('| rustc/cargo 1.100.0 | Bootstrap und Orakel | MIT/Apache-2.0 |');
-    lines.push('| clang/lld | C-Backend, Linken | Apache-2.0 mit LLVM-Ausnahme |');
-    lines.push('| node | Tests, Glue, Build-Server | MIT |');
-    lines.push('| zig (optional) | Cross-Linking | MIT (Addon, nur Manifest/Pruefsummen im Repo) |');
+    lines.push('| rustc/cargo 1.100.0 | Bootstrap and oracle | MIT/Apache-2.0 |');
+    lines.push('| clang/lld | C backend, linking | Apache-2.0 with LLVM exception |');
+    lines.push('| node | Tests, glue, build server | MIT |');
+    lines.push('| zig (optional) | Cross-linking | MIT (addon; only manifest/checksums in the repo) |');
     if (zigManifest) {
         lines.push('');
-        lines.push('## Toolchain-Addon');
+        lines.push('## Toolchain addon');
         lines.push('');
         lines.push(
-            `Zig **${zigManifest.version}** (${zigManifest.license}) aus ` +
-            `\`toolchains/zig.json\`; SHA256 des Manifests: ` +
-            `\`${sha256File('toolchains/zig.json')}\`. Binaerdateien werden ` +
-            'nicht mitgeliefert, sondern bei Bedarf SHA256-geprueft geladen.',
+            `Zig **${zigManifest.version}** (${zigManifest.license}) from ` +
+            `\`toolchains/zig.json\`; SHA256 of the manifest: ` +
+            `\`${sha256File('toolchains/zig.json')}\`. Binaries are ` +
+            'not bundled but downloaded on demand with SHA256 verification.',
         );
     }
     lines.push('');
-    lines.push('Quelle: `cargo metadata --offline --locked`, `compat/THIRD_PARTY.md`.');
+    lines.push('Source: `cargo metadata --offline --locked`, `compat/THIRD_PARTY.md`.');
     lines.push('');
     return lines.join('\n');
 }
@@ -395,7 +399,7 @@ const provText = JSON.stringify(provenance, null, 2) + '\n';
 
 if (writeRelease) {
     if (!exists(releaseDir)) {
-        console.error('SBOM: release-verzeichnis fehlt: ' + releaseDir);
+        console.error('SBOM: release directory missing: ' + releaseDir);
         process.exit(1);
     }
     writeFileSync(join(releaseDir, 'SBOM.cdx.json'), cdxText);
@@ -438,7 +442,7 @@ const report = {
     unknownLicenses: unknown,
     releaseFiles: releaseFiles.length,
     ok: allComponents.length > 0 && unknown.length === 0 && Boolean(toolchain.rustc && toolchain.node),
-    problems: unknown.length > 0 ? unknown.map((u) => 'lizenz fehlt: ' + u) : [],
+    problems: unknown.length > 0 ? unknown.map((u) => 'license missing: ' + u) : [],
     files: {
         cdx: writeRelease ? 'SBOM.cdx.json' : '',
         provenance: writeRelease ? 'PROVENANCE.json' : '',
@@ -447,8 +451,8 @@ const report = {
 };
 writeJson(reportPath, report);
 console.log(
-    'REL-3 SBOM: ' + allComponents.length + ' komponenten (' + components.length +
-    ' third-party), ' + licSet.size + ' lizenz-ausdruecke, digest ' + digest.digest.slice(0, 12) +
+    'REL-3 SBOM: ' + allComponents.length + ' components (' + components.length +
+    ' third-party), ' + licSet.size + ' license expressions, digest ' + digest.digest.slice(0, 12) +
     '… -> ' + reportPath,
 );
 if (!report.ok) {

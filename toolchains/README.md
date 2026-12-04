@@ -1,23 +1,23 @@
-# toolchains/ — gepinnte Toolchain-Manifeste
+# toolchains/ — pinned toolchain manifests
 
-Hier liegen **nur Manifeste und Pruefsummen**, keine Binaerdateien. Der
-Downloader (`wasmrustwasm toolchain install` oder
-`scripts/fetch_toolchain.mjs`) laedt die Archive in den Cache und prueft
-SHA256 + Bytes vor dem Auspacken.
+This directory contains **only manifests and checksums**, no binaries. The
+downloader (`wasmrustwasm toolchain install` or
+`scripts/fetch_toolchain.mjs`) downloads the archives into the cache and verifies
+SHA256 + bytes before unpacking.
 
 ## `zig.json`
 
-- Version **0.13.0** (gepinnt), Lizenz **MIT**, Quelle
+- Version **0.13.0** (pinned), license **MIT**, source
   `https://ziglang.org/download/index.json`.
 - Hosts: `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`, `linux-aarch64`,
   `windows-x86_64`, `windows-aarch64`.
-- Archive: `.tar.xz` (macOS/Linux), `.zip` (Windows).
-- `strip_components: 1` entfernt den Archiv-Wurzelordner; `binary` ist der
-  Pfad zur ausfuehrbaren Datei danach.
-- `targets` listet die Cross-Ziele, fuer die `zig cc`/`zig ar` genutzt werden
-  (ELF/COFF/Mach-O, inkl. statischer Archive).
+- Archives: `.tar.xz` (macOS/Linux), `.zip` (Windows).
+- `strip_components: 1` removes the archive root folder; `binary` is the
+  path to the executable afterwards.
+- `targets` lists the cross targets for which `zig cc`/`zig ar` are used
+  (ELF/COFF/Mach-O, incl. static archives).
 
-## Schema (Version 1)
+## Schema (version 1)
 
 ```json
 {
@@ -31,7 +31,7 @@ SHA256 + Bytes vor dem Auspacken.
   "urls": {
     "darwin-aarch64": {
       "url": "https://…",
-      "sha256": "64 hex zeichen",
+      "sha256": "64 hex characters",
       "bytes": 44892040,
       "archive": "tar.xz",
       "strip_components": 1,
@@ -42,35 +42,35 @@ SHA256 + Bytes vor dem Auspacken.
 }
 ```
 
-Regeln:
+Rules:
 
-- `schema` muss 1 sein; `kind`, `version`, `license` nicht leer.
-- `url` nur `https://` oder `file://` (letzteres fuer Tests/lokale Mirrors).
-- `sha256` exakt 64 Hex-Zeichen; `bytes` > 0 und ≤ 512 MiB.
-- `archive` nur `zip` oder `tar.xz`.
-- `binary`/`root` sind relative, sichere Pfade (keine `..`, keine absoluten
-  Pfade, kein Backslash).
-- Unbekannte Hosts werden mit einer Liste der verfuegbaren Hosts abgelehnt.
+- `schema` must be 1; `kind`, `version`, `license` not empty.
+- `url` only `https://` or `file://` (the latter for tests/local mirrors).
+- `sha256` exactly 64 hex characters; `bytes` > 0 and ≤ 512 MiB.
+- `archive` only `zip` or `tar.xz`.
+- `binary`/`root` are relative, safe paths (no `..`, no absolute
+  paths, no backslash).
+- Unknown hosts are rejected with a list of the available hosts.
 
 ## Cache
 
 ```
 ~/.cache/wasmrustwasm/toolchains/
-  downloads/<sha256>.tar.xz      # geprueft, offline wiederverwendbar
+  downloads/<sha256>.tar.xz      # verified, reusable offline
   zig-0.13.0/<host>/zig
   zig-0.13.0/<host>/.wasmrust-toolchain.json
 ```
 
-`--cache-dir`/`WASMRUST_TOOLCHAIN_CACHE` ueberschreiben die Wurzel;
-`WASMRUST_TOOLCHAIN_DIR` und ein vorhandenes Projekt-`.wasmrust/toolchains/`
-sind Fallbacks. `--offline` nutzt nur vorhandene
-Archive/Installationen und bricht sonst klar ab. `--from-file` installiert ein
-lokal vorliegendes Archiv (weiterhin SHA256-geprueft).
+`--cache-dir`/`WASMRUST_TOOLCHAIN_CACHE` override the root;
+`WASMRUST_TOOLCHAIN_DIR` and an existing project `.wasmrust/toolchains/`
+are fallbacks. `--offline` uses only existing
+archives/installations and otherwise aborts with a clear error. `--from-file` installs a
+locally available archive (still SHA256-verified).
 
-## Providers/Plugins
+## Providers/plugins
 
-Die eingebauten Provider sind `host-clang`, `zig`, `mingw`, `musl-gcc`; ein
-Custom-Provider ist ein JSON-Manifest (Schema 1) mit `cc`, `ar` und optional
+The built-in providers are `host-clang`, `zig`, `mingw`, `musl-gcc`; a
+custom provider is a JSON manifest (schema 1) with `cc`, `ar`, and optionally
 `zig`:
 
 ```json
@@ -88,25 +88,25 @@ Custom-Provider ist ein JSON-Manifest (Schema 1) mit `cc`, `ar` und optional
 }
 ```
 
-Relative Programme werden relativ zum Manifest aufgeloest; sie muessen
-ausfuehrbar sein. `hosts`/`targets` sind optional (leer = alle bekannten).
-`rewrite_target` uebersetzt Rust-Tripel in Zig-Tripel; `drop_target` entfernt
-`-target` fuer GCC-Wrapper (mingw/musl). Beides ist optional.
-Auswahl: `--toolchain plugin:<name> --toolchain-dir <verzeichnis>`.
+Relative programs are resolved relative to the manifest; they must
+be executable. `hosts`/`targets` are optional (empty = all known).
+`rewrite_target` translates Rust triples into Zig triples; `drop_target` removes
+`-target` for GCC wrappers (mingw/musl). Both are optional.
+Selection: `--toolchain plugin:<name> --toolchain-dir <directory>`.
 
-## System-Provider (nicht verwaltet)
+## System providers (unmanaged)
 
-`system-providers.json` dokumentiert die Provider, die **nur aus dem PATH**
-kommen und nicht heruntergeladen/gepinnt werden:
+`system-providers.json` documents the providers that come **only from the PATH**
+and are not downloaded/pinned:
 
 | Provider | Status | Targets |
 |---|---|---|
-| `host-clang` | System (clang/cc/gcc + ar) | Host |
-| `mingw` | System; auf diesem Host nicht installiert | `x86_64-pc-windows-gnu` |
-| `musl-gcc` | System; auf diesem Host nicht installiert | Linux musl |
-| `zig` | **managed** 0.13.0 (Cache) | ELF/COFF/Mach-O |
+| `host-clang` | system (clang/cc/gcc + ar) | host |
+| `mingw` | system; not installed on this host | `x86_64-pc-windows-gnu` |
+| `musl-gcc` | system; not installed on this host | Linux musl |
+| `zig` | **managed** 0.13.0 (cache) | ELF/COFF/Mach-O |
 
-Fehlt ein System-Provider, gibt es eine deutsche Fehlermeldung/Skip – kein
-stiller Fallback. Windows-Host-Shims werden als `.cmd` erzeugt
-(`shim.rs`, `#[cfg(windows)]`); auf macOS/Linux sind sie nicht ausführbar und
-werden hier nicht getestet. Der getestete PE-Pfad ist Windows-GNU über Zig.
+If a system provider is missing, there is a German error message/skip — no
+silent fallback. Windows host shims are generated as `.cmd`
+(`shim.rs`, `#[cfg(windows)]`); on macOS/Linux they are not executable and
+are not tested here. The tested PE path is Windows GNU via Zig.

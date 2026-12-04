@@ -1,42 +1,42 @@
-# `dist/` — das fertige Paket
+# `dist/` — the ready-to-use package
 
-`dist/` enthält den gebauten Compiler und den JS-Treiber. Es ist das
-Auslieferungsartefakt; Quelltext und Tests liegen im Repository.
+`dist/` contains the built compiler and the JS driver. It is the
+delivery artifact; source and tests live in the repository.
 
-## Inhalt
+## Contents
 
-| Datei | Zweck |
+| File | Purpose |
 |---|---|
-| `compiler.wasm` | der Compiler (Rust-Teilmenge → WebAssembly) |
-| `wasmrust.js` | ESM-Treiber (`createRunner`, `loadRunner`, `compile`, `run`) |
-| `wasmrust.d.ts` | TypeScript-Typen für die JS-API |
-| `example.mjs` | Node-Minimalbeispiel (`run(5) = 6`) |
-| `package.json` | `"type": "module"` für Node-ESM |
-| `README.md` | Kurzanleitung |
-| `LICENSE` | MIT-Lizenz |
-| `VERSION` | Version des Pakets |
-| `SHA256SUMS` | Prüfsummen aller Dateien |
-| `BUILD-INFO.txt` | Version, Snapshot, Wasm-Hash/-Größe, `source_newest` |
+| `compiler.wasm` | the compiler (Rust subset → WebAssembly) |
+| `wasmrust.js` | ESM driver (`createRunner`, `loadRunner`, `compile`, `run`) |
+| `wasmrust.d.ts` | TypeScript types for the JS API |
+| `example.mjs` | minimal Node example (`run(5) = 6`) |
+| `package.json` | `"type": "module"` for Node ESM |
+| `README.md` | quick guide |
+| `LICENSE` | MIT license |
+| `VERSION` | package version |
+| `SHA256SUMS` | checksums of all files |
+| `BUILD-INFO.txt` | version, snapshot, Wasm hash/size, `source_newest` |
 
-## Erzeugen
+## Creating it
 
 ```sh
 ./scripts/dist.sh
 ```
 
-Voraussetzung ist ein frisches `target/wasmrustwasm/compiler.wasm`. Das Skript
-bricht ab, wenn eine Datei in `crates/compiler/src` neuer als das Wasm ist:
+The prerequisite is a fresh `target/wasmrustwasm/compiler.wasm`. The script
+aborts if a file in `crates/compiler/src` is newer than the Wasm:
 
 ```sh
-./scripts/check_all.sh          # baut compiler_project.wasm + kopiert nach compiler.wasm
-# oder gezielt:
+./scripts/check_all.sh          # builds compiler_project.wasm + copies to compiler.wasm
+# or specifically:
 cargo +1.100.0 test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
 cp target/wasmrustwasm/compiler_project.wasm target/wasmrustwasm/compiler.wasm
 ./scripts/dist.sh
 ```
 
-`--no-wasm` erzeugt ein Paket ohne `compiler.wasm` (nur Treiber/Doku); der
-Builder funktioniert dann nicht. `--out <dir>` ändert das Zielverzeichnis.
+`--no-wasm` produces a package without `compiler.wasm` (only driver/docs); the
+builder then does not work. `--out <dir>` changes the target directory.
 
 ## Node
 
@@ -45,7 +45,7 @@ node dist/example.mjs
 # run(5) = 6
 ```
 
-Eigener Code:
+Your own code:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -63,23 +63,23 @@ console.log(await runner.run(src, 'run', [5])); // 6
 ```js
 import { loadRunner } from './dist/wasmrust.js';
 
-const runner = await loadRunner();          // lädt ./compiler.wasm
-const wasm = runner.compile(quelle);        // Uint8Array
-const wert = await runner.run(quelle, 'run', [5]);
+const runner = await loadRunner();          // loads ./compiler.wasm
+const wasm = runner.compile(source);        // Uint8Array
+const value = await runner.run(source, 'run', [5]);
 ```
 
-`loadRunner` nutzt `fetch` und funktioniert in Browser/Worker. In Node ohne
-`fetch(file://)` die Bytes selbst lesen und `createRunner(bytes)` verwenden
-(siehe Beispiel oben).
+`loadRunner` uses `fetch` and works in browsers/workers. In Node without
+`fetch(file://)`, read the bytes yourself and use `createRunner(bytes)`
+(see example above).
 
-## Prüfsummen
+## Checksums
 
 ```sh
 cd dist
 shasum -a 256 -c SHA256SUMS
 ```
 
-`BUILD-INFO.txt` enthält zusätzlich:
+`BUILD-INFO.txt` additionally contains:
 
 ```
 version=...
@@ -90,56 +90,55 @@ source_newest=...
 generated=...
 ```
 
-Damit lässt sich ein Paket eindeutig einem Quellstand zuordnen.
+This lets a package be mapped unambiguously to a source state.
 
-## Versionierung und Updates
+## Versioning and updates
 
-- `VERSION` im Repository ist die Quelle; `dist/VERSION` wird kopiert.
-- `dist/BUILD-INFO.txt` dokumentiert den Snapshot.
-- Nach Änderungen am Compiler: neu bauen → `dist.sh` → `public_sync.sh --check`.
-- Der Frische-Guard verhindert, dass neuer Quelltext mit altem Wasm veröffentlicht
-  wird.
-- `--no-wasm` ist für schlanke Snapshots gedacht; das Wasm kann dann als
-  Release-Asset separat verteilt werden.
+- `VERSION` in the repository is the source; `dist/VERSION` is copied.
+- `dist/BUILD-INFO.txt` documents the snapshot.
+- After compiler changes: rebuild → `dist.sh` → `public_sync.sh --check`.
+- The freshness guard prevents new source from being published with an old Wasm.
+- `--no-wasm` is intended for lean snapshots; the Wasm can then be
+  distributed separately as a release asset.
 
 ## Deployment
 
-- **Browser:** `compiler.wasm` + `wasmrust.js` same-origin bereitstellen; der
-  Builder lädt beide (siehe [`browser.md`](browser.md)).
-- **Node:** `dist/wasmrust.js` importieren, Bytes von `compiler.wasm` lesen.
-- **Paket:** `dist/` als Ganzes kopieren; `README.md`/`SHA256SUMS` mitliefern.
-- **MIME:** `.wasm` als `application/wasm` ausliefern; `.js` als
-  `text/javascript`; HTTPS für OPFS/Service Worker.
+- **Browser:** serve `compiler.wasm` + `wasmrust.js` same-origin; the
+  builder loads both (see [`browser.md`](browser.md)).
+- **Node:** import `dist/wasmrust.js`, read bytes from `compiler.wasm`.
+- **Package:** copy `dist/` as a whole; ship `README.md`/`SHA256SUMS`.
+- **MIME:** serve `.wasm` as `application/wasm`; `.js` as
+  `text/javascript`; HTTPS for OPFS/service worker.
 
 ## API
 
-Die vollständige JS-API (Optionen, Limits, Fehler) steht in
-[`usage.md`](usage.md). Kurz:
+The complete JS API (options, limits, errors) is in
+[`usage.md`](usage.md). In short:
 
 - `createRunner(source, options?)` → `{ compile, instantiate, run, evalNumber,
   instance, exports }`
-- `loadRunner(url?, options?)` → lädt `compiler.wasm` per `fetch`
-- `RunnerError` für Ladefehler/fehlende Exporte/Limits
+- `loadRunner(url?, options?)` → loads `compiler.wasm` via `fetch`
+- `RunnerError` for load errors/missing exports/limits
 
-## Warum nicht direkt `target/`?
+## Why not use `target/` directly?
 
-`target/` ist Build-Ausgabe und kann jederzeit überschrieben werden. `dist/` ist
-kuratiert, mit Hashes, Version und Doku; nur dieses Verzeichnis wird
-veröffentlicht.
+`target/` is build output and can be overwritten at any time. `dist/` is
+curated, with hashes, version, and docs; only this directory is
+published.
 
-## Public-Staging (Owner)
+## Public staging (owner)
 
 ```sh
-# im Repository-Root
-./scripts/public_sync.sh --check   # baut Staging + Browser-Smoke
-./scripts/public_sync.sh --push    # nur Freitag/Owner, Remote nötig
+# in the repository root
+./scripts/public_sync.sh --check   # builds staging + browser smoke
+./scripts/public_sync.sh --push    # Friday/owner only, remote required
 ```
 
-Checkliste vor dem Push:
+Checklist before the push:
 
-1. `VERSION`/`compiler.wasm` konsistent (`dist.sh`-Guard).
-2. `./scripts/gate.sh --full` grün.
-3. `compat/p0-report.json` grün (Browser).
-4. Docs-Linkcheck 0 broken; keine PII/internen MDs.
-5. `dist/SHA256SUMS` verifiziert.
-6. Kein Push außerhalb des Owner-/Freitagslaufs.
+1. `VERSION`/`compiler.wasm` consistent (`dist.sh` guard).
+2. `./scripts/gate.sh --full` green.
+3. `compat/p0-report.json` green (browser).
+4. Docs link check 0 broken; no PII/internal MDs.
+5. `dist/SHA256SUMS` verified.
+6. No push outside the owner/Friday run.

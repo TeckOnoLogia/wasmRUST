@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const [wasmPath, srcPath, outPath] = process.argv.slice(2);
 if (!wasmPath || !srcPath || !outPath) {
-    console.error('aufruf: node selfhost_bootstrap.mjs <compiler.wasm> <compiler-src.txt> <out.wasm>');
+    console.error('usage: node selfhost_bootstrap.mjs <compiler.wasm> <compiler-src.txt> <out.wasm>');
     process.exit(2);
 }
 
@@ -25,7 +25,7 @@ if (r[0] !== 1) {
     for (let i = 0; i < elen; i++) {
         msg += String.fromCharCode(dv.getUint8(eptr + i));
     }
-    console.error('compile-fehler: ' + msg);
+    console.error('compile error: ' + msg);
     process.exit(1);
 }
 

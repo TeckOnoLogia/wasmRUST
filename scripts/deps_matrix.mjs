@@ -128,8 +128,8 @@ const report = {
 };
 writeFileSync('compat/f2-f7.json', JSON.stringify(report, null, 2) + '\n');
 console.log(
-    'F2/F7: ohne features=' + valueOff + ', mit bonus=' + valueOn +
-    ' (erwartet 24/31), target/vendor/dep: ' +
-    (report.ok ? 'ok' : 'FEHLER') + ' -> compat/f2-f7.json',
+    'F2/F7: without features=' + valueOff + ', with bonus=' + valueOn +
+    ' (expected 24/31), target/vendor/dep: ' +
+    (report.ok ? 'ok' : 'FAIL') + ' -> compat/f2-f7.json',
 );
 process.exit(report.ok ? 0 : 1);

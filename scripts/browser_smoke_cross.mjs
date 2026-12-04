@@ -25,7 +25,7 @@ const compilerPath = opt('--compiler', defaultCompilerPath);
 const outPath = opt('--out', 'compat/browser-smoke-cross.json');
 
 if (!existsSync(compilerPath)) {
-    console.error('browser-cross: compiler.wasm fehlt: ' + compilerPath);
+    console.error('browser-cross: compiler.wasm missing: ' + compilerPath);
     process.exit(1);
 }
 
@@ -34,7 +34,7 @@ try {
     pw = await import('playwright');
 } catch {
     console.log(
-        'Browser-Cross: skip — playwright fehlt (npm i playwright && npx playwright install ' +
+        'Browser-Cross: skip — playwright missing (npm i playwright && npx playwright install ' +
             browserName + ')'
     );
     if (requirePw) process.exit(1);
@@ -85,7 +85,7 @@ const port = server.address().port;
 
 const launcher = pw[browserName];
 if (!launcher) {
-    console.error('browser-cross: unbekannter browser: ' + browserName);
+    console.error('browser-cross: unknown browser: ' + browserName);
     server.close();
     process.exit(1);
 }
@@ -135,7 +135,7 @@ try {
         skipped: knownStack ? true : undefined,
         knownLimitation: knownStack ? 'webkit-wasm-stack' : undefined,
         reason: knownStack
-            ? 'WebKit: aktueller Compiler trappt bei Funktionsaufrufen (Wasm-Stack/Frames, FnCx::infer_call); P0-Skip, nach Kern-Frame-Reduktion erneut testen'
+            ? 'WebKit: the current compiler traps on function calls (Wasm stack/frames, FnCx::infer_call); P0 skip, retest after core frame reduction'
             : undefined,
         extrasOk,
         result,
@@ -161,7 +161,7 @@ try {
             browser: browserName,
             skipped: true,
             ok: true,
-            reason: 'browser nicht installiert (npx playwright install ' + browserName + ')',
+            reason: 'browser not installed (npx playwright install ' + browserName + ')',
         };
         mkdirSync('compat', { recursive: true });
         writeFileSync(outPath, JSON.stringify(skip, null, 2) + '\n');

@@ -72,7 +72,7 @@
     {
       "name": "target-release-available",
       "ok": false,
-      "detail": "nicht verfügbar (Bootstrap-Modus erlaubt)"
+      "detail": "not available (bootstrap mode allowed)"
     },
     {
       "name": "rust-src",
@@ -87,7 +87,7 @@
     {
       "name": "required-targets-installed",
       "ok": false,
-      "detail": "2/9 installiert: fehlt x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc"
+      "detail": "2/9 installed: missing x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc"
     }
   ],
   "status": "bootstrap"

@@ -404,9 +404,9 @@
   ],
   "ok": true,
   "notes": [
-    "Core (compiler.wasm, Lizenzen, Addon-Manifest, Reports) muss identisch sein",
-    "Cross-Native (native/<triple>/**) kann bei unterschiedlichem Host-Clang abweichen und wird als Warnung gefuehrt",
-    "platforms unterschiedlich ist erwartet; native/host/** und Tagesdatum-Dateien sind ausgenommen",
-    "Toolchain-Addon: Manifest-SHA256 und Version muessen identisch sein"
+    "Core (compiler.wasm, licenses, addon manifest, reports) must be identical",
+    "Cross-native (native/<triple>/**) may differ with a different host clang and is tracked as a warning",
+    "different platforms are expected; native/host/** and date-stamped files are excluded",
+    "Toolchain addon: manifest SHA256 and version must be identical"
   ]
 }

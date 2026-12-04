@@ -7,8 +7,8 @@
   "artifacts": [
     {
       "name": "compiler.wasm",
-      "bytes": 19127633,
-      "sha256": "4aa5c4800e8e8b61acfc5aa9f94f8fe16cac3232ca2cb78a9b095fe4897513cd"
+      "bytes": 19571024,
+      "sha256": "7222e014c5a64ed90bf378c0f532c5dcc70e7547b8a2c299f7addb173cd1f3e7"
     },
     {
       "name": "compiler2.wasm",
@@ -23,37 +23,37 @@
     {
       "name": "h5-builder-zip.json",
       "bytes": 427,
-      "sha256": "0f547030d0c7f3c4843311336cd4cf4d4ef8591fd6fa3fb99520a5708f054f89"
+      "sha256": "a8bdbf96377248ec1005adc63dfe4f33a25f55d8887366fd0b9d3852c82bc2ca"
     },
     {
       "name": "i3-fuzz.json",
       "bytes": 490,
-      "sha256": "351747e218ac7625de92c0fb648ef4837424da541ccf9b9294853e19a4fd73ae"
+      "sha256": "37bb4d95364a684daa7b369459f764d2a051340925ccdd11f56e2ccfdce1496e"
     },
     {
       "name": "j1-checklist.json",
-      "bytes": 5380,
-      "sha256": "5388417d2b222bc915f882f2cf04bb94eacf48fbdac625ec75b8db97ee4fcde9"
+      "bytes": 5377,
+      "sha256": "873f09b7670b2f959ea356f9b90914a98a7a97e4d248ad3c887b58a7c9510e1f"
     },
     {
       "name": "j2-std-report.json",
-      "bytes": 110364,
-      "sha256": "0def463f8466305848e14215b6d77993982f25a0038817a9df7eeb8d73ad2941"
+      "bytes": 110350,
+      "sha256": "e60f6ae6d8eef5cef62f188bad44f55ba181c395c3303ad601441f0675f34cb8"
     },
     {
       "name": "j4-platform.json",
-      "bytes": 10528,
-      "sha256": "d260053d82d0bd1650db146ad35cfdee075dd03e8713168a989a1b691e8a1a1a"
+      "bytes": 10530,
+      "sha256": "25f075f62cb3237c167597500f438b886af193d233663e06cb8cbdd459901da7"
     },
     {
       "name": "j5-budgets.json",
       "bytes": 980,
-      "sha256": "ef5de08884dc7b0d800660505a49b5d929f07fcfc0d86da32d7247a159c6aa17"
+      "sha256": "10076a25bd476ff4d598076ed8f5057cc4e3314006895cda8ccce9b6f9bcc210"
     },
     {
       "name": "n6-native-repro.json",
-      "bytes": 6650,
-      "sha256": "06fe5c42248287855c59e8e15856cb24ebb22609e0aa39eb62601d9fa4966a57"
+      "bytes": 6646,
+      "sha256": "40fcec0eda441f03a35cad1093da78a364fbfade0a42068c6273d6631e234af7"
     }
   ],
   "artifactCount": 10,
@@ -61,8 +61,8 @@
   "sbomPackages": 58,
   "attestation": {
     "signed": false,
-    "reason": "keine signaturzertifikate/Apple-ID vorhanden (Owner-Input); attestation = sha256-bind der artefakte",
-    "checksumsSha256": "7b02ef8978736d86488ae70d0c03c91b1fa4370c74575f4ed13c3f0c437e44b7"
+    "reason": "no signing certificates/Apple ID available (owner input); attestation = sha256 binding of the artifacts",
+    "checksumsSha256": "deb17bec8f4ed753438440d84c76c49e5765f20c35cf6ba17afc2a3d2eb35081"
   },
   "releaseVerify": {
     "ok": true,
@@ -165,8 +165,8 @@
   "compilerWasmPresent": true,
   "compilerWasm": {
     "path": "compiler.wasm",
-    "bytes": 19127633,
-    "sha256": "4aa5c4800e8e8b61acfc5aa9f94f8fe16cac3232ca2cb78a9b095fe4897513cd"
+    "bytes": 19571024,
+    "sha256": "7222e014c5a64ed90bf378c0f532c5dcc70e7547b8a2c299f7addb173cd1f3e7"
   },
   "distPresent": true,
   "nativeRepro": {
@@ -197,9 +197,9 @@
   "skips": [],
   "ok": true,
   "notes": [
-    "release.sh + release_verify ohne Aenderung",
-    "compiler.wasm aus selfhost_project_zip (falls --with-compiler)",
-    "Signierung/Notarisierung offen (Owner-Secrets, dry-run)",
-    "native Cross-Assets unter native/<triple>/ (Host separat)"
+    "release.sh + release_verify unchanged",
+    "compiler.wasm from selfhost_project_zip (if --with-compiler)",
+    "Signing/notarization pending (owner secrets, dry-run)",
+    "native cross assets under native/<triple>/ (host separate)"
   ]
 }

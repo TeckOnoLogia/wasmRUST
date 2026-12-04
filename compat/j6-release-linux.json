@@ -56,7 +56,7 @@
   "sbomPackages": 58,
   "attestation": {
     "signed": false,
-    "reason": "keine signaturzertifikate/Apple-ID vorhanden (Owner-Input); attestation = sha256-bind der artefakte",
+    "reason": "no signing certificates/Apple ID available (owner input); attestation = sha256 binding of artifacts",
     "checksumsSha256": "aa1f95e0b702dc8ab3cd688282413f7c06dd5779921095892a2194194fa155e0"
   },
   "releaseVerify": {
@@ -115,7 +115,7 @@
     },
     "problems": [],
     "skips": [
-      "dist/ nicht vorhanden (zentraler Build)"
+      "dist/ not present (central build)"
     ]
   },
   "assets": {
@@ -192,9 +192,9 @@
   "skips": [],
   "ok": true,
   "notes": [
-    "release.sh + release_verify ohne Aenderung",
-    "compiler.wasm aus selfhost_project_zip (falls --with-compiler)",
+    "release.sh + release_verify unchanged",
+    "compiler.wasm from selfhost_project_zip (if --with-compiler)",
     "Signierung/Notarisierung offen (Owner-Secrets, dry-run)",
-    "native Cross-Assets unter native/<triple>/ (Host separat)"
+    "native cross assets under native/<triple>/ (host separate)"
   ]
 }

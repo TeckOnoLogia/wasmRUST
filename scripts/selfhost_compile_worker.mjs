@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 const argv = process.argv.slice(2);
 if (argv.length < 3) {
     console.error(
-        'aufruf: node selfhost_compile_worker.mjs <compiler.wasm> <in.rs> <out.wasm> [--stack-mb n]'
+        'usage: node selfhost_compile_worker.mjs <compiler.wasm> <in.rs> <out.wasm> [--stack-mb n]'
     );
     process.exit(2);
 }

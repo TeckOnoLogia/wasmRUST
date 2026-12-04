@@ -11,7 +11,7 @@ self.onmessage = async (event) => {
             return;
         }
         if (runner === null) {
-            throw new Error('runner nicht initialisiert');
+            throw new Error('runner not initialized');
         }
         if (msg.type === 'compile') {
             const bytes = runner.compile(msg.source);
@@ -28,7 +28,7 @@ self.onmessage = async (event) => {
             self.postMessage({ type: 'result', id: msg.id, value });
             return;
         }
-        throw new Error('unbekannter befehl: ' + msg.type);
+        throw new Error('unknown command: ' + msg.type);
     } catch (e) {
         self.postMessage({
             type: 'error',

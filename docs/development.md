@@ -1,249 +1,251 @@
-# Entwicklung und KI-Onboarding
+# Development and AI onboarding
 
-Diese Seite ist der Einstieg für Änderungen am Compiler. Sie erklärt, wo man
-welche Art von Feature einbaut, welche Regeln gelten und wie man Fehler findet.
+This page is the entry point for changes to the compiler. It explains where
+to add which kind of feature, which rules apply, and how to find bugs.
 
-## In 10 Minuten orientieren
+## Get oriented in 10 minutes
 
-1. [`architecture.md`](architecture.md) — Pipeline und Crates.
-2. [`testing.md`](testing.md) — wie man Änderungen verifiziert.
-3. [`subset.md`](subset.md) — was die Sprache kann und was nicht.
+1. [`architecture.md`](architecture.md) — pipeline and crates.
+2. [`testing.md`](testing.md) — how to verify changes.
+3. [`subset.md`](subset.md) — what the language can and cannot do.
 4. `crates/compiler/src/lib.rs` — `compile`, `compile_source`, `prepare`.
-5. `crates/compiler/tests/common/mod.rs` — geteilte E2E-Quellen und Aufrufe.
+5. `crates/compiler/tests/common/mod.rs` — shared E2E sources and calls.
 
-## Repository-Layout
+## Repository layout
 
 ```
 crates/
-  compiler/        Lexer, Parser, Typecheck, IR, Emitter, wasmenc, wasmmeta
-  cli/             wasmrustwasm-Kommandozeile
-  backend/         Domänentypen + CompileBackend-Trait
-  backend-wasmrustwasm/  Standard-Backend
-  backend-c/       C99-Emitter (native Teilmenge)
-  gluegen/         JS-Glue (minimal/bindgen)
-  zipio/           ZIP I/O, Limits, Cargo-Root
+  compiler/        lexer, parser, typecheck, IR, emitter, wasmenc, wasmmeta
+  cli/             wasmrustwasm command line
+  backend/         domain types + CompileBackend trait
+  backend-wasmrustwasm/  default backend
+  backend-c/       C99 emitter (native subset)
+  gluegen/         JS glue (minimal/bindgen)
+  zipio/           ZIP I/O, limits, Cargo root
 examples/
-  rust100/         Rust-1.100-Orakel (T0/T1)
-  apps/            kombinierte Apps (T2)
-  t3/              Plattform-/Native-Fälle
-  builder_web/     serverloser Browser-Builder
-  browser_smoke/   interner Browser-Smoke
-hostabi/           D4-Host-ABI-Prototyp (VFS/Path/Time/Env/IO)
-scripts/           Gates, Selfhost, Build-Server, Runner, P0, dist
-compat/            generierte Reports (Korpus, Browser, Budgets, Std-Matrix)
-docs/              diese Doku
-dist/              fertiges Paket (Wasm + JS + Hashes)
+  rust100/         Rust 1.100 oracle (T0/T1)
+  apps/            combined apps (T2)
+  t3/              platform/native cases
+  builder_web/     serverless browser builder
+  browser_smoke/   internal browser smoke
+hostabi/           D4 host ABI prototype (VFS/path/time/env/IO; internal, not part of this public snapshot)
+scripts/           gates, selfhost, build server, runner, P0, dist
+compat/            generated reports (corpus, browser, budgets, std matrix)
+docs/              this documentation
+dist/              ready-to-use package (Wasm + JS + hashes)
 ```
 
-## Wo ändert man was?
+## Where do I change what?
 
-| Änderung | Datei(en) |
+| Change | File(s) |
 |---|---|
-| Neues Token/Schlüsselwort | `lexer.rs` |
-| Neue Syntax / Statement / Ausdruck | `parser.rs` + `ast.rs` (Arena-Knoten) |
-| Neues Item (struct/enum/impl/trait/mod/const) | `parser.rs`, ggf. `ast.rs` |
-| Namensauflösung / Typinferenz / Layout | `typecheck.rs` |
-| Lowering nach `TExpr`/`TStmt` | `typecheck.rs` |
-| Neue IR-Operation | `ir.rs` + `irmit.rs` (und ggf. `wasmenc.rs`) |
-| Wasm-Byte-Encoding | `wasmenc.rs` |
-| Export-/Signatur-Metadaten | `wasmmeta.rs` |
-| JS-Glue / `.d.ts` / Demo | `gluegen` |
-| CLI-Option / Fehlercode | `crates/cli/src/main.rs` |
-| ZIP-/Projektauflösung | `zipio`, `backend-wasmrustwasm` |
-| C-Backend | `crates/backend-c` |
-| Host-ABI/D4-Prototyp | `hostabi/` (Host, VFS, ABI; nicht im Kernpfad) |
-| E2E-Testfall | `crates/compiler/tests/common/mod.rs` + passende Suite |
-| Doku | `docs/` und `docs/public-README.md` |
+| New token/keyword | `lexer.rs` |
+| New syntax / statement / expression | `parser.rs` + `ast.rs` (arena nodes) |
+| New item (struct/enum/impl/trait/mod/const) | `parser.rs`, possibly `ast.rs` |
+| Name resolution / type inference / layout | `typecheck.rs` |
+| Lowering to `TExpr`/`TStmt` | `typecheck.rs` |
+| New IR operation | `ir.rs` + `irmit.rs` (and possibly `wasmenc.rs`) |
+| Wasm byte encoding | `wasmenc.rs` |
+| Export/signature metadata | `wasmmeta.rs` |
+| JS glue / `.d.ts` / demo | `gluegen` |
+| CLI option / error code | `crates/cli/src/main.rs` |
+| ZIP/project resolution | `zipio`, `backend-wasmrustwasm` |
+| C backend | `crates/backend-c` |
+| Host ABI/D4 prototype | `hostabi/` (host, VFS, ABI; not in the core path; internal) |
+| E2E test case | `crates/compiler/tests/common/mod.rs` + matching suite |
+| Docs | `docs/` and `docs/public-README.md` |
 
-## Workflow für ein Sprachfeature
+## Workflow for a language feature
 
-1. **Minimalbeispiel** schreiben, das heute scheitert. Prüfen, ob rustc es
-   akzeptiert (Teilmenge!) und welches Ergebnis es liefert.
-2. **Lexer/Parser**: Token, AST-Knoten, Parser-Zweig. Bei Mustern auf
-   Reihenfolge/Disambiguierung achten (Struct-Literal vs. Block, `if let`,
-   Match-Arme, Pfade).
-3. **Typecheck**: Namensauflösung, Typen, Slots/Layout, Pending-Reihenfolge.
-   Neue `TStmt`/`TExpr`-Varianten zuerst hier.
-4. **IR/Emitter**: `ir.rs`-Knoten, `irmit.rs`-Emission, ggf. `wasmenc.rs`.
-5. **Tests**: Positivfall in der passenden E2E-Suite, Negativfall in
-   `compile_fail.rs`, ggf. rust100-Programm.
-6. **Gates**: `./scripts/gate.sh --quick`; bei Kernänderungen Selfhost-Whole +
-   Fixpoint; bei Browseränderungen `browser_smoke.mjs`.
-7. **Doku**: `docs/subset.md`/`usage.md` aktualisieren, wenn sich das Verhalten
-   ändert; `dist/` neu bauen.
+1. Write a **minimal example** that fails today. Check whether rustc accepts
+   it (subset!) and what result it produces.
+2. **Lexer/parser**: token, AST node, parser branch. For patterns, watch
+   ordering/disambiguation (struct literal vs. block, `if let`,
+   match arms, paths).
+3. **Typecheck**: name resolution, types, slots/layout, pending order.
+   New `TStmt`/`TExpr` variants first here.
+4. **IR/emitter**: `ir.rs` nodes, `irmit.rs` emission, possibly `wasmenc.rs`.
+5. **Tests**: positive case in the matching E2E suite, negative case in
+   `compile_fail.rs`, possibly a rust100 program.
+6. **Gates**: `./scripts/gate.sh --quick`; for core changes selfhost whole +
+   fixpoint; for browser changes `browser_smoke.mjs`.
+7. **Docs**: update `docs/subset.md`/`usage.md` when behavior
+   changes; rebuild `dist/`.
 
-## Stilregeln
+## Style rules
 
-### Allgemein
+### General
 
-- Keine Kommentare außer wo zwingend nötig.
-- Fehlermeldungen deutsch, mit Funktion/Kontext; keine `unwrap`-Panics im
-  Compilerpfad, wo ein `CompileError` möglich ist.
-- Kein `anyhow` im Kern; `thiserror` + explizite Fehlertypen.
-- Keine neuen Abhängigkeiten im Compiler-Kern; Komfort-Crates nur in CLI,
-  Tests oder Werkzeugen.
-- Tests mit exakten Werten; keine „ungefähr“-Asserts.
-- Keine personenbezogenen Pfade/Interna in öffentlichen Dateien.
+- No comments except where strictly necessary.
+- Error messages in German, with function/context; no `unwrap` panics in the
+  compiler path where a `CompileError` is possible.
+- No `anyhow` in the core; `thiserror` + explicit error types.
+- No new dependencies in the compiler core; convenience crates only in CLI,
+  tests, or tools.
+- Tests with exact values; no "approximate" asserts.
+- No personal paths/internal details in public files.
 
-### Selfhost-Teilmenge
+### Selfhost subset
 
-Der Compiler muss sich selbst kompilieren. Deshalb gelten in
-`crates/compiler/src` zusätzliche Regeln:
+The compiler must compile itself. Therefore additional rules apply in
+`crates/compiler/src`:
 
-- Keine `HashMap`/`HashSet` im Kern (parallele Vecs/Indizes verwenden).
-- Keine Iterator-Adapter-Ketten, wo eine Index-`while`-Schleife reicht.
-- Keine `Option<Composite>`/`Box`-Muster, die der Selfhost nicht parst;
-  stattdessen Sentinels, `has`-Flags, Struct-Rückgaben oder Out-Parameter.
-- Keine Tupel-/Result-Rückgaben mit `if let Ok((..))` in heißen Pfaden, wenn
-  eine Struct-/Out-Param-Form möglich ist.
-- AST-Knoten bleiben Arena-IDs; keine neuen `Box`-Bäume.
-- Enum-Payloads/Layouts nicht mit Deklarationsreihenfolge verwechseln.
-- `&mut`-Copy-back, Pending-Statements und String-/Vec-Slots sind heikel.
+- No `HashMap`/`HashSet` in the core (use parallel Vecs/indices).
+- No iterator adapter chains where an index `while` loop suffices.
+- No `Option<Composite>`/`Box` patterns that selfhost does not parse;
+  instead sentinels, `has` flags, struct returns, or out parameters.
+- No tuple/Result returns with `if let Ok((..))` in hot paths when
+  a struct/out-param form is possible.
+- AST nodes remain arena IDs; no new `Box` trees.
+- Do not confuse enum payloads/layouts with declaration order.
+- `&mut` copy-back, pending statements, and String/Vec slots are delicate.
 
-Die Regeln oben sind die verbindliche Zusammenfassung für den Compiler-Kern.
+The rules above are the authoritative summary for the compiler core.
 
-## Debug-Playbook
+## Debug playbook
 
 ```sh
-# Syntax/Typecheck
-wasmrustwasm check projekt.zip --json
+# syntax/typecheck
+wasmrustwasm check project.zip --json
 wasmrustwasm check src/lib.rs
 
-# IR-Lowering
-wasmrustwasm ir-check projekt.zip
+# IR lowering
+wasmrustwasm ir-check project.zip
 wasmrustwasm ir-emit src/lib.rs -o out.wasm
 
-# C-Backend
-wasmrustwasm emit-c projekt.zip -o out.c
+# C backend
+wasmrustwasm emit-c project.zip -o out.c
 clang out.c -o app && ./app
 
-# Wasm validieren / ausführen
+# validate / run Wasm
 node -e "const fs=require('fs');const b=fs.readFileSync('out.wasm');console.log(WebAssembly.validate(b))"
 ```
 
-Weitere Werkzeuge:
+Other tools:
 
-| Werkzeug | Zweck |
+| Tool | Purpose |
 |---|---|
-| `cargo test ... -- --nocapture` | Testausgaben/Fehlermeldungen |
-| `tests/differential.rs` | rustc-Orakel (ignored) |
-| `tests/selfhost.rs` | Selfhost-Wall/Whole |
-| `scripts/selfhost_lint.sh` | Subset-Baseline-Zähler |
-| `scripts/arena_stage_probe.mjs` | Guest-Speicher pro Stufe |
-| `scripts/memory_report.sh` | native Allokationen/Peak |
-| `scripts/browser_smoke.mjs` | Browser-Pfad inkl. Builder |
-| `compat/*.json` | letzte Reports |
+| `cargo test ... -- --nocapture` | test output/error messages |
+| `tests/differential.rs` | rustc oracle (ignored) |
+| `tests/selfhost.rs` | selfhost wall/whole |
+| `scripts/selfhost_lint.sh` | subset baseline counters |
+| `scripts/arena_stage_probe.mjs` | guest memory per stage |
+| `scripts/memory_report.sh` | native allocations/peak |
+| `scripts/browser_smoke.mjs` | browser path incl. builder |
+| `compat/*.json` | latest reports |
 
-## Invarianten und häufige Fallstricke
+## Invariants and common pitfalls
 
-- **Pending-Statements:** Materialisierungen (Call-Argumente, Literale,
-  Payload-Kopien) müssen **vor** der Verwendung emittiert werden. Ein
-  `CallStore` in einem `if`-Zweig darf nicht die Bedingung eines anderen
-  Statements überschreiben.
-- **Slots:** `String` = `(ptr,len)`, `Vec` = `(ptr,len,cap)`, Enum =
-  Tag + Payload, `Option<T>` = synthetisches Enum. Falsche Slot-Zahlen führen
-  zu OOB/Traps.
-- **Enum-Layout:** Payload-Offsets sind variantenspezifisch und überlappen
-  absichtlich; niemals Feldreihenfolge annehmen.
-- **`&mut`:** Copy-back über die Multi-Return-Liste; bei Tail/Return/`?` alle
-  Pfade prüfen.
-- **Box:** 1-Zeiger-Modell; Deref nur an den vorgesehenen Stellen; `Box::new`
-  alloziert und schreibt Slots.
-- **If/Match-Werte:** Unit- vs. Wert-Form; divergierende Zweige; `else`-Fehlen.
-- **Literale:** Strings werden interniert; Float-Suffixe/Bits beachten.
-- **Vergleiche:** `f() == g()` materialisiert beide Seiten in Temps; Reihenfolge
-  und Pending beachten.
-- **Selfhost:** Neue Sprache im Compiler selbst bedeutet oft, dass der
-  selfhosted Parser/Typecheck sie zuerst können muss. Lieber konservative
-  Konstrukte verwenden.
+- **Pending statements:** materializations (call arguments, literals,
+  payload copies) must be emitted **before** use. A
+  `CallStore` in an `if` branch must not overwrite the condition of another
+  statement.
+- **Slots:** `String` = `(ptr,len)`, `Vec` = `(ptr,len,cap)`, enum =
+  tag + payload, `Option<T>` = synthetic enum. Wrong slot counts lead
+  to OOB/traps.
+- **Enum layout:** payload offsets are variant-specific and intentionally
+  overlap; never assume field order.
+- **`&mut`:** copy-back via the multi-return list; check all paths for
+  tail/return/`?`.
+- **Box:** 1-pointer model; deref only at the intended places; `Box::new`
+  allocates and writes slots.
+- **If/match values:** unit vs. value form; diverging branches; missing
+  `else`.
+- **Literals:** strings are interned; mind float suffixes/bits.
+- **Comparisons:** `f() == g()` materializes both sides into temps; mind order
+  and pending.
+- **Selfhost:** New language in the compiler itself often means the
+  selfhosted parser/typecheck must support it first. Prefer conservative
+  constructs.
 
-## Definition of Done
+## Definition of done
 
-Eine Änderung ist fertig, wenn:
+A change is done when:
 
-- das Feature nativ und im Browser/Wasm funktioniert,
-- mindestens ein E2E-Test + ein Negativfall existieren,
-- `cargo test -p compiler` und die betroffenen Crates grün sind,
-- rust100/Korpus nicht regressieren,
-- bei Compiler-Kernänderungen Selfhost-Whole und Fixpoint grün sind,
-- `./scripts/gate.sh --quick` (größere Änderungen: `--full`) grün ist,
-- `wasmrustwasm check` gute Fehlermeldungen liefert,
-- die Doku aktualisiert ist,
-- `target/wasmrustwasm/compiler.wasm` neu gebaut und `dist/` aktualisiert ist,
-- keine Warnungen, keine PII, keine internen Notizen im Public-Staging.
+- the feature works natively and in the browser/Wasm,
+- at least one E2E test + one negative case exist,
+- `cargo test -p compiler` and the affected crates are green,
+- rust100/corpus do not regress,
+- for compiler core changes, selfhost whole and fixpoint are green,
+- `./scripts/gate.sh --quick` (larger changes: `--full`) is green,
+- `wasmrustwasm check` produces good error messages,
+- the documentation is updated,
+- `target/wasmrustwasm/compiler.wasm` is rebuilt and `dist/` is updated,
+- no warnings, no PII, no internal notes in public staging.
 
-## Aktueller Stand (v2.613)
+## Current state (v2.613)
 
-- 693 Tests (Gate), rust100+Apps **454/454** (405 rust100 + 49 Apps),
-  CLI-E2E **56/56**, Korpus **469/469** (t0 297, t1 98, t2 59, t3 15),
-  Compile-Fail 124.
-- Apps-Runner **50/50** (49 Korpus-Apps + Regression `app_matrix_nested`
-  aus `apps/red/`, grün); Oracle **276** (212 grün / 0 rot /
-  32 abgelehnt / 32 Extension); Security **480 Fälle / 471 PASS /
-  0 FINDING / 9 INFO** (strict grün).
-- Prep **290 Expected** (112/160/17); T3-Vendor **105 Fälle** (102 grün, 3 offen:
-  default-members, Glob, build=false); J2 Std **146/146** (16 offen).
-- **Vec-Index-Bounds:** `v[i]`-Lesen prüft für Skalar, String-Paare und
-  Bytes `0 <= i < len` und trappt bei OOB (`vec_index_oob`,
-  `vec_string_read_oob`, `vec_byte_read_oob` grün). Seit dem
-  String-Store-Fix prüft auch `v[i] = s` auf `Vec<String>`
-  (`vec_string_store_oob` grün). Seit dem Kernel-P0-Fix sind **23/23
-  Bounds-Orakelfälle grün** (Store/Named/Byte/VecVec/LoadAt/StrSlice).
-- **`entry()`-Bindungsform (behoben):** `let mut c = m.entry(k).or_insert(0);
-  *c += 1;` schreibt jetzt zurück (Entry-Referenz); `and_modify`, `or_default`,
-  Zwei-Schlüssel- und Struct-Feld-Maps sind grün. Offen: Inline-Form
-  `*m.entry(..) += 1` (Parser) und String-Entry-Bindungen (Value-Kopie).
-- **Unit-Ok (`Result<(), E>`) vollständig:** Annotation, Lokale, Zuweisung,
-  `Ok(())`/`Err(())`, `match` (Statement/Wert), `if let Ok(())`, Return und
-  `?` sind grün; der frühere stille Match-Miscompile ist behoben.
-- ***App-Findings geschlossen:** `name(n).len()` (String-Rückgabe-Ketten),
-  Enum-Init per `if`, Enum-Feld-Zuweisung aus einem Aufruf und
-  `Vec<Struct>::sort_by` sind grün.
-- **`push_str`/`push(char)`-Speicher:** Stage 1 amortisiert String-Lokale
-  und by-value `mut String`-Parameter: 40k/100k → 42–46 ms, Guest 64 MiB;
-  500k/1M ≈ 44–47 ms. Fallback O(n²) für Felder, `Vec<String>`,
-  `&mut`-Param, Rückgaben und Strings mit Kopie/Vergleich/Format im Rumpf.
-- **Host-ABI (D4):** Prototyp `hostabi/` (**141/141** Tests; VFS/OPFS/Node,
-  Path/Time/Env/IO, Capabilities, ABI v1); `fs_roundtrip` läuft als
-  E2E-Test über Memory-, Node-, Fake-OPFS- und Import-ABI-Pfad. Noch nicht
-  im Compilerpfad. Die File-/Handle-ABI v1 (`file_open/read/write/seek/
-  tell/flush/close`, `FileTable`, max. 64 Handles/128 MiB) ist hostseitig
-  fertig; im Kern fehlen Handle-Typ und `std::fs::File`/`OpenOptions`.
-  Memory-Modus-Handles sind ABI-2. Checkliste: `hostabi/INTEGRATION.md`.
-- F12 (`[glue] name`) ist zentral in `backend::config` validiert
-  (`[A-Za-z0-9_-]{1,128}`, kein Pfad); der Selfhost-Treiber prüft dasselbe
-  Muster.
-- C-vs-WASM-Differential **61 Beispiele** (0 Skips); Oracle-Differential
-  **36/36**, Fuzz **335/360** (Seed 10), Bench **20/20**.
-- Fixpoint **19.125.539 B / 42,14 s** (c2==c3);
-  Selfhost `whole` **19.122.094 B**; Dist **19.127.633 B**
-  (SHA `4aa5c480…`).
-- Guest **711/974 MiB**, Reserve **~1091 MiB** (Budget 2 GiB).
-- Toolchain: Managed Zig **0.13.0**, Plattformmatrix **7/9 Shared+Link**
-  (2 MSVC-Skip), Release-Selftest **21/21**, Repro **72 Dateien**.
-- Browser-P0: Standard/Offline/Stress grün; Firefox 159 grün.
-- Offene Ausbaubereiche: Sprach-/Std-Rest (u. a. Adapterketten,
-  D6 `std::path`/`std::time`/`std::env`, D7 Async-Randfälle, String-
-  Entry-Bindungen, Inline-Entry-Form, Push-Fallback-Pfade,
-  `Vec<Struct>::sort_by` ist inzwischen grün),
-  Host-ABI-Anbindung samt Kern-Handle-Typ, native C, Plattform,
-  Browser/Deployment, Doku/Release. Details in `subset.md` und den Reports.
+- 701 tests (gate), rust100+apps **454/454** (405 rust100 + 49 apps),
+  CLI E2E **56/56**, corpus **469/469** (t0 297, t1 98, t2 59, t3 15),
+  compile-fail 124.
+- Apps runner **50/50** (49 corpus apps + internal regression `app_matrix_nested`
+  from `apps/red/`, green); oracle **276** (212 green / 0 red /
+  32 rejected / 32 extension); security **480 cases / 471 PASS /
+  0 FINDING / 9 INFO** (strict green).
+- Prep **290 expected** (122/150/17); T3 vendor **105 cases** (102 green, 3 open:
+  default-members, glob, build=false); J2 std **146/146** (16 open).
+- **Vec index bounds:** `v[i]` reads check `0 <= i < len` for scalars, String
+  pairs, and bytes, and trap on OOB (`vec_index_oob`,
+  `vec_string_read_oob`, `vec_byte_read_oob` green). Since the
+  String-store fix, `v[i] = s` on `Vec<String>` is checked as well
+  (`vec_string_store_oob` green). Since the kernel P0 fix, **23/23
+  bounds oracle cases are green** (store/named/byte/VecVec/LoadAt/StrSlice).
+- **`entry()` binding form (fixed):** `let mut c = m.entry(k).or_insert(0);
+  *c += 1;` now writes back (entry reference); `and_modify`, `or_default`,
+  two-key and struct-field maps are green. Open: inline form
+  `*m.entry(..) += 1` (parser) and String entry bindings (value copy).
+- **Unit-Ok (`Result<(), E>`) complete:** annotation, locals, assignment,
+  `Ok(())`/`Err(())`, `match` (statement/value), `if let Ok(())`, return, and
+  `?` are green; the earlier silent match miscompile is fixed.
+- ***App findings closed:** `name(n).len()` (String return chains),
+  enum init via `if`, enum field assignment from a call, and
+  `Vec<Struct>::sort_by` are green.
+- **`push_str`/`push(char)` memory:** stage 1 amortizes String locals
+  and by-value `mut String` parameters: 40k/100k → 42–46 ms, guest 64 MiB;
+  500k/1M ≈ 44–47 ms. Fallback O(n²) for fields, `Vec<String>`,
+  `&mut` params, returns, and Strings with copy/comparison/format in the body.
+- **Host ABI (D4):** prototype `hostabi/` (**141/141** tests; VFS/OPFS/Node,
+  path/time/env/IO, capabilities, ABI v1); `fs_roundtrip` runs as an
+  E2E test via the memory, Node, fake-OPFS, and import-ABI paths. Not yet
+  in the compiler path. The file/handle ABI v1 (`file_open/read/write/seek/
+  tell/flush/close`, `FileTable`, max. 64 handles/128 MiB) is complete on the
+  host side; the core still lacks the handle type and `std::fs::File`/`OpenOptions`.
+  Memory-mode handles are ABI-2. Checklist: `hostabi/INTEGRATION.md`.
+  The `hostabi/` prototype is **not part of this public snapshot**.
+- F12 (`[glue] name`) is validated centrally in `backend::config`
+  (`[A-Za-z0-9_-]{1,128}`, no path); the selfhost driver checks the same
+  pattern.
+- C-vs-WASM differential **61 examples** (0 skips); oracle differential
+  **36/36**, fuzz **335/360** (seed 10), bench **20/20**.
+- Fixpoint **19,568,935 B / 53.16 s** (c2==c3);
+  selfhost `whole` **19,565,493 B**; dist **19,571,032 B**
+  (SHA `5c866f60…`).
+- Guest **716/985 MiB**, reserve **~1063 MiB** (budget 2 GiB).
+- Toolchain: managed Zig **0.13.0**, platform matrix **7/9 shared+link**
+  (2 MSVC skips), release self-test **21/21**, repro **72 files**.
+- Browser P0: standard/offline/stress green; Firefox 159 green.
+- Open expansion areas: language/std remainder (among others adapter chains,
+  D6 `std::path`/`std::time`/`std::env`, D7 async edge cases, String
+  entry bindings, inline entry form, push fallback paths,
+  `Vec<Struct>::sort_by` is green by now),
+  host ABI integration including the core handle type, native C, platform,
+  browser/deployment, docs/release. Details in `subset.md` and the reports.
 
-## KI-Hinweise
+## AI notes
 
-- Erst Tests/Quellen lesen, dann ändern; keine Features „raten“.
-- Vor dem Bauen prüfen: `git`-freie Arbeitsweise, keine PII, keine internen
-  MDs im Public-Staging.
-- Nach Kernänderungen: Wasm neu bauen, sonst blockiert der Frische-Guard.
-- Bei widersprüchlichen Walls: die kleinste Repro bauen, `--nocapture` nutzen,
-  nicht mehrere Features gleichzeitig.
-- Öffentliche Doku bleibt eigenständig; interne Arbeitsnotizen gehören nicht
+- Read tests/sources first, then change; do not "guess" features.
+- Before building, check: git-free workflow, no PII, no internal
+  MDs in public staging.
+- After core changes: rebuild the Wasm, otherwise the freshness guard blocks.
+- For conflicting walls: build the smallest repro, use `--nocapture`,
+  do not do multiple features at once.
+- Public docs remain standalone; internal working notes do not belong
   in `docs/`.
 
-## Weiterlesen
+## Further reading
 
-- [`tutorial-t0.md`](tutorial-t0.md) — Einstieg
-- [`std-api.md`](std-api.md) — Std-API-Matrix
-- [`native.md`](native.md) — C-Backend/Plattform
-- [`deployment.md`](deployment.md) — Auslieferung
-- [`releases.md`](releases.md) — Änderungen
+- [`tutorial-t0.md`](tutorial-t0.md) — getting started
+- [`std-api.md`](std-api.md) — std API matrix
+- [`native.md`](native.md) — C backend/platform
+- [`deployment.md`](deployment.md) — deployment
+- [`releases.md`](releases.md) — changes

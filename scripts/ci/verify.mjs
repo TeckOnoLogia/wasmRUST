@@ -47,7 +47,7 @@ function readMaybe(path) {
 }
 
 if (!exists(releaseDir)) {
-    console.error('REL-6 verify: release-verzeichnis fehlt: ' + releaseDir);
+    console.error('REL-6 verify: release directory missing: ' + releaseDir);
     process.exit(1);
 }
 
@@ -61,13 +61,13 @@ if (!skipReleaseVerify) {
             stdio: ['ignore', 'pipe', 'pipe'],
         });
         i4 = readMaybe('compat/i4-release.json');
-        check('release_verify', i4?.ok === true, 'release_verify nicht ok');
+        check('release_verify', i4?.ok === true, 'release_verify not ok');
     } catch (e) {
         const msg = String(e.stderr ?? e.message ?? e).slice(0, 400);
-        check('release_verify', false, 'release_verify fehlgeschlagen: ' + msg);
+        check('release_verify', false, 'release_verify failed: ' + msg);
     }
 } else {
-    skips.push('release_verify per --skip-release-verify uebersprungen');
+    skips.push('release_verify skipped via --skip-release-verify');
 }
 
 // 2) Version + Manifest
@@ -77,10 +77,10 @@ if (exists(join(releaseDir, 'manifest.json'))) {
     check(
         'manifest_artifacts',
         Array.isArray(m.artifacts) && m.artifacts.length > 0,
-        'manifest ohne artefakte',
+        'manifest without artifacts',
     );
 } else {
-    check('manifest_version', false, 'manifest.json fehlt');
+    check('manifest_version', false, 'manifest.json missing');
 }
 
 // 3) CI-Checksums decken alle Dateien ab
@@ -114,10 +114,10 @@ if (exists(sumsPath)) {
     check(
         'ci_checksums',
         bad === 0 && mismatch === 0 && listed.size === files.length,
-        `CI-CHECKSUMS: ${bad} ungueltig, ${mismatch} abweichend, ${listed.size} gelistet / ${files.length} dateien`,
+        `CI-CHECKSUMS: ${bad} invalid, ${mismatch} mismatched, ${listed.size} listed / ${files.length} files`,
     );
 } else {
-    check('ci_checksums', false, 'CI-CHECKSUMS.txt fehlt');
+    check('ci_checksums', false, 'CI-CHECKSUMS.txt missing');
 }
 
 // 4) SBOM + Provenienz + Lizenzen
@@ -126,19 +126,19 @@ if (cdx) {
     check(
         'sbom_format',
         cdx.bomFormat === 'CycloneDX' && cdx.specVersion === '1.5',
-        'SBOM.cdx.json: format/version falsch',
+        'SBOM.cdx.json: wrong format/version',
     );
     check(
         'sbom_components',
         Array.isArray(cdx.components) && cdx.components.length > 0,
-        'SBOM ohne komponenten',
+        'SBOM without components',
     );
     const noLicense = (cdx.components ?? []).filter(
         (c) => !Array.isArray(c.licenses) || c.licenses.length === 0,
     );
-    check('sbom_licenses', noLicense.length === 0, `${noLicense.length} komponenten ohne lizenz`);
+    check('sbom_licenses', noLicense.length === 0, `${noLicense.length} components without a license`);
 } else if (!allowBasic) {
-    check('sbom_format', false, 'SBOM.cdx.json fehlt');
+    check('sbom_format', false, 'SBOM.cdx.json missing');
 }
 
 const prov = readMaybe(join(releaseDir, 'PROVENANCE.json'));
@@ -146,7 +146,7 @@ if (prov) {
     check(
         'provenance_digest',
         typeof prov.sourceDigest === 'string' && /^[0-9a-f]{64}$/.test(prov.sourceDigest),
-        'PROVENANCE sourceDigest fehlt/ungueltig',
+        'PROVENANCE sourceDigest missing/invalid',
     );
     check('provenance_version', prov.version === version, 'PROVENANCE version != VERSION');
     const cdxDigest = cdx?.metadata?.component?.properties?.find(
@@ -155,15 +155,15 @@ if (prov) {
     check(
         'provenance_bindet_sbom',
         cdxDigest === prov.sourceDigest,
-        'SBOM/Provenienz-Digest weichen ab',
+        'SBOM/provenance digests differ',
     );
     check(
         'provenance_repro',
         prov.reproducibility?.ok === true && prov.reproducibility?.runs === 2,
-        'PROVENANCE: native-repro nicht ok/runs!=2',
+        'PROVENANCE: native-repro not ok/runs!=2',
     );
 } else if (!allowBasic) {
-    check('provenance_digest', false, 'PROVENANCE.json fehlt');
+    check('provenance_digest', false, 'PROVENANCE.json missing');
 }
 
 const licensesPath = join(releaseDir, 'LICENSES.md');
@@ -172,10 +172,10 @@ if (exists(licensesPath)) {
     check(
         'licenses_md',
         text.includes('MIT') && text.includes('Apache-2.0'),
-        'LICENSES.md ohne MIT/Apache-2.0',
+        'LICENSES.md without MIT/Apache-2.0',
     );
 } else if (!allowBasic) {
-    check('licenses_md', false, 'LICENSES.md fehlt');
+    check('licenses_md', false, 'LICENSES.md missing');
 }
 
 // 4b) Toolchain-Addon + Cross-Assets (REL-12)
@@ -190,10 +190,10 @@ if (addon) {
             addon.hosts.length > 0 &&
             Array.isArray(addon.targets) &&
             addon.targets.length > 0,
-        'TOOLCHAIN-ADDON.json: validiert/hosts/targets/binaryIncluded fehlt',
+        'TOOLCHAIN-ADDON.json: validated/hosts/targets/binaryIncluded missing',
     );
 } else if (!allowBasic) {
-    check('toolchain_addon', false, 'TOOLCHAIN-ADDON.json fehlt');
+    check('toolchain_addon', false, 'TOOLCHAIN-ADDON.json missing');
 }
 const assets = readMaybe(join(releaseDir, 'ASSETS.json'));
 if (assets) {
@@ -207,10 +207,10 @@ if (assets) {
         assets.ok === true &&
             assets.toolchainAddon?.validated === true &&
             (nativeOk || nativeSkipped),
-        'ASSETS.json: ok/toolchain/native/cross unvollstaendig',
+        'ASSETS.json: ok/toolchain/native/cross incomplete',
     );
 } else if (!allowBasic) {
-    check('release_assets', false, 'ASSETS.json fehlt');
+    check('release_assets', false, 'ASSETS.json missing');
 }
 
 // 5) Signier-Report: unsigniert mit Begruendung, keine Secrets
@@ -221,25 +221,25 @@ if (signingPreflight) {
         signingPreflight.secretsInReport === false &&
             signingPreflight.ready !== undefined &&
             signingPreflight.ok === true,
-        'SIGNING-PREFLIGHT.json: secrets/ready/ok fehlt',
+        'SIGNING-PREFLIGHT.json: secrets/ready/ok missing',
     );
 } else {
-    skips.push('SIGNING-PREFLIGHT.json fehlt');
+    skips.push('SIGNING-PREFLIGHT.json missing');
 }
 const signing = readMaybe(join(releaseDir, 'SIGNING.json'));
 if (signing) {
     const unsignedOk =
         signing.signed === true ||
         (signing.signed === false && typeof signing.reason === 'string' && signing.reason.length > 10);
-    check('signing_status', unsignedOk, 'SIGNING.json: signed/reason fehlt');
+    check('signing_status', unsignedOk, 'SIGNING.json: signed/reason missing');
     const text = JSON.stringify(signing);
     check(
         'signing_keine_secrets',
         !/BEGIN [A-Z ]*PRIVATE KEY|PRIVATE KEY-----|password\s*[:=]\s*[^<\s]/.test(text),
-        'SIGNING.json enthaelt moegliche secrets',
+        'SIGNING.json contains possible secrets',
     );
 } else if (!allowBasic) {
-    check('signing_status', false, 'SIGNING.json fehlt');
+    check('signing_status', false, 'SIGNING.json missing');
 }
 
 // 6) Release-Manifest (CI)
@@ -249,12 +249,12 @@ if (rel) {
     check(
         'release_files',
         Array.isArray(rel.releaseFiles) && rel.releaseFiles.length > 0,
-        'RELEASE.json ohne releaseFiles',
+        'RELEASE.json without releaseFiles',
     );
     check(
         'release_source_digest',
         typeof rel.sourceDigest === 'string' && /^[0-9a-f]{64}$/.test(rel.sourceDigest),
-        'RELEASE.json sourceDigest fehlt',
+        'RELEASE.json sourceDigest missing',
     );
     if (rel.nativeAssets?.ok === true) {
         check(
@@ -263,28 +263,28 @@ if (rel) {
             'native-assets: host run(5)!=6',
         );
     } else {
-        skips.push('native-assets skip/fehlt (Toolchain oder Plattform)');
+        skips.push('native-assets skip/missing (toolchain or platform)');
     }
     check(
         'release_toolchain_addon',
         rel.toolchainAddon?.validated === true &&
             rel.toolchainAddon?.binaryIncluded === false,
-        'RELEASE.json toolchainAddon fehlt/nicht validiert',
+        'RELEASE.json toolchainAddon missing/not validated',
     );
     check(
         'release_assets',
         rel.assets?.ok === true &&
             ((rel.assets?.cross?.targets ?? 0) > 0 ||
                 rel.assets?.native?.skipped === true),
-        'RELEASE.json assets fehlt/cross leer',
+        'RELEASE.json assets missing/cross empty',
     );
     check(
         'release_signing_preflight',
         rel.signingPreflight?.secretsInReport === false && rel.signingPreflight?.ok === true,
-        'RELEASE.json signingPreflight fehlt/secrets',
+        'RELEASE.json signingPreflight missing/secrets',
     );
 } else if (!allowBasic) {
-    check('release_version', false, 'RELEASE.json fehlt');
+    check('release_version', false, 'RELEASE.json missing');
 }
 
 // 7) Plattformmatrix + native Repro
@@ -308,9 +308,9 @@ if (j4) {
     const documented =
         sharedDocumented &&
         (c.linkSkip ?? 0) + (c.linkOk ?? 0) === 9;
-    check('j4_shared_link_dokumentiert', documented, 'j4: shared/link-status unvollstaendig');
+    check('j4_shared_link_dokumentiert', documented, 'j4: shared/link status incomplete');
 } else {
-    skips.push('compat/j4-platform.json fehlt');
+    skips.push('compat/j4-platform.json missing');
 }
 
 const n6 = readMaybe('compat/n6-native-repro.json');
@@ -318,12 +318,12 @@ if (n6) {
     check(
         'n6_repro',
         n6.ok === true && n6.runs === 2 && (n6.targets ?? []).every((t) => t.ok === true),
-        'n6-native-repro: nicht ok',
+        'n6-native-repro: not ok',
     );
     const host = (n6.targets ?? []).find((t) => t.target === 'host');
     check('n6_host_run', host?.runValue === 6, 'n6: host run(5)!=6');
 } else {
-    skips.push('compat/n6-native-repro.json fehlt');
+    skips.push('compat/n6-native-repro.json missing');
 }
 
 // 8) dist/ optional (wird zentral gebaut)
@@ -345,12 +345,12 @@ if (exists('dist')) {
             const p = join('dist', m[2]);
             if (!exists(p) || sha256File(p) !== m[1]) bad += 1;
         }
-        check('dist_checksums', bad === 0, `dist/SHA256SUMS: ${bad} abweichend`);
+        check('dist_checksums', bad === 0, `dist/SHA256SUMS: ${bad} mismatched`);
     } else {
-        skips.push('dist/SHA256SUMS fehlt');
+        skips.push('dist/SHA256SUMS missing');
     }
 } else {
-    skips.push('dist/ nicht vorhanden (zentraler Build)');
+    skips.push('dist/ not present (central build)');
 }
 
 // 9) Release-Dateien im Report (ohne generierte Metadaten)
@@ -387,8 +387,8 @@ const report = {
 };
 writeJson(outPath, report);
 console.log(
-    'REL-6 verify [' + platform + ']: ' + (report.ok ? 'ok' : 'FEHLER (' + problems.length + ')') +
-    ' — ' + Object.keys(checks).length + ' checks, ' + releaseFiles.length + ' release-dateien -> ' + outPath,
+    'REL-6 verify [' + platform + ']: ' + (report.ok ? 'ok' : 'ERROR (' + problems.length + ')') +
+    ' — ' + Object.keys(checks).length + ' checks, ' + releaseFiles.length + ' release files -> ' + outPath,
 );
 for (const p of problems) console.error('  ' + p);
 process.exit(report.ok ? 0 : 1);

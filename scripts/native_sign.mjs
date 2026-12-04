@@ -58,7 +58,7 @@ export function signNative(options = {}) {
     if (!target || !existsSync(target)) {
         report.ok = false;
         report.status = 'error';
-        report.notes.push('ziel fehlt: ' + target);
+        report.notes.push('target missing: ' + target);
         return finalize(report, out);
     }
 
@@ -76,20 +76,20 @@ export function signNative(options = {}) {
             report.status = 'dry-run';
         } else if (!report.checks.codesign) {
             report.ok = false;
-            report.notes.push('codesign fehlt');
+            report.notes.push('codesign missing');
         } else {
             run('codesign', args);
             report.signed = true;
             report.status = 'signed';
         }
     } else {
-        report.notes.push('keine identity (--identity/CODESIGN_IDENTITY) -> unsigniert');
+        report.notes.push('no identity (--identity/CODESIGN_IDENTITY) -> unsigned');
         if (dryRun) report.status = 'dry-run';
     }
 
     if (profile !== '' && !isApp) {
         report.ok = false;
-        report.notes.push('notarisierung nur fuer .app-bundles unterstuetzt');
+        report.notes.push('notarization only supported for .app bundles');
     } else if (profile !== '') {
         const zip = join(tmpdir(), basename(target) + '.zip');
         const zipArgs = ['-c', '-k', '--keepParent', target, zip];
@@ -100,10 +100,10 @@ export function signNative(options = {}) {
             report.status = 'dry-run';
         } else if (!report.checks.notarytool) {
             report.ok = false;
-            report.notes.push('notarytool/xcrun fehlt');
+            report.notes.push('notarytool/xcrun missing');
         } else if (!report.checks.ditto) {
             report.ok = false;
-            report.notes.push('ditto fehlt (App-ZIP fuer Notary)');
+            report.notes.push('ditto missing (app ZIP for notary)');
         } else {
             run('ditto', zipArgs);
             run('xcrun', submitArgs);
@@ -111,7 +111,7 @@ export function signNative(options = {}) {
             report.status = 'notarized';
         }
     } else {
-        report.notes.push('kein notary-profile (--notary-profile/NOTARY_PROFILE) -> keine Notarisierung');
+        report.notes.push('no notary profile (--notary-profile/NOTARY_PROFILE) -> no notarization');
         if (dryRun) report.status = 'dry-run';
     }
 
@@ -145,7 +145,7 @@ if (isMain) {
     const dryRun = args.includes('--dry-run');
     if (!path) {
         console.error(
-            'aufruf: node scripts/native_sign.mjs --path <app|dylib> [--identity <id>] ' +
+            'usage: node scripts/native_sign.mjs --path <app|dylib> [--identity <id>] ' +
             '[--notary-profile <profile>] [--bundle-id <id>] [--dry-run] [--out <json>]'
         );
         process.exit(2);

@@ -84,7 +84,7 @@ const useRe = /^pub\s+use\s+/;
 
 const src = rustSrcPath();
 if (src === '' || !existsSync(src)) {
-    console.error('std-api-matrix: rust-src fehlt (rustup component add rust-src)');
+    console.error('std-api-matrix: rust-src missing (rustup component add rust-src)');
     process.exit(2);
 }
 
@@ -236,7 +236,7 @@ if (process.argv.includes('--json')) {
         console.log(
             '  ' +
                 c +
-                ': dateien=' +
+                ': files=' +
                 s.files +
                 ' module=' +
                 s.modules +

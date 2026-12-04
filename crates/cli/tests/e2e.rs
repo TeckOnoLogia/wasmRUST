@@ -899,7 +899,10 @@ fn e2e_native_c_agent_limits() {
         .expect("node");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "zip-limit muss greifen");
-    assert!(stderr.contains("zu groß"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("too large") || stderr.contains("zu groß"),
+        "stderr: {stderr}"
+    );
     let out = base("timeout")
         .arg("--timeout-ms")
         .arg("1")
@@ -954,7 +957,7 @@ fn e2e_tauri_scaffold() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "scaffold: {stdout}\n{stderr}");
-    assert!(stdout.contains("dateien=8"), "stdout: {stdout}");
+    assert!(stdout.contains("files=8"), "stdout: {stdout}");
     for rel in [
         "package.json",
         "ui/index.html",

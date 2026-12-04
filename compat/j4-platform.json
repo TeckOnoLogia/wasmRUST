@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j4-platform-matrix",
-  "generated": "2026-12-04T18:15:55.563Z",
+  "generated": "2026-12-04T21:14:59.230Z",
   "cli": "target/debug/wasmrustwasm",
   "toolchains": {
     "host": "darwin-arm64",
@@ -333,5 +333,5 @@
     "linkOk": 7,
     "linkSkip": 2
   },
-  "link_note": "zig vorhanden; cross-shared/link gebaut; MSVC ohne Windows-SDK skip"
+  "link_note": "zig available; cross-shared/link built; MSVC without Windows SDK skip"
 }

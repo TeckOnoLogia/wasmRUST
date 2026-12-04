@@ -417,6 +417,9 @@ fn main() {
                 match compiler::compile(&src) {
                     Ok(b) => {
                         println!("compile={:?} bytes={}", tc0.elapsed(), b.len());
+                        if let Some(op) = &out_path {
+                            std::fs::write(op, &b).expect("wasm schreiben");
+                        }
                     }
                     Err(e) => {
                         println!("compile-err {}", e.msg);

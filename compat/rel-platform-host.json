@@ -289,7 +289,7 @@
     "crossFiles": 36
   },
   "notes": [
-    "portable = compiler.wasm + Cross-native + Lizenzen + Reports (ohne native/host/**, manifest/attestation/checksums)",
+    "portable = compiler.wasm + cross-native + licenses + reports (without native/host/**, manifest/attestation/checksums)",
     "Host-/Tagesdatum-Dateien bleiben aussen vor"
   ]
 }

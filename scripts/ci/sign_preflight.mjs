@@ -183,9 +183,9 @@ export function signingEnvStatus(options = {}) {
         commands,
         ok: invalid.length === 0,
         notes: [
-            'Nur Praesenz/Format, keine Werte und keine Zertifikate im Report',
-            'ready=false ohne Owner-Env ist erwartet (Scaffold, signed:false)',
-            'echte Ausfuehrung nur mit sign.mjs --execute auf Owner-Host/Runner',
+            'Presence/format only; no values and no certificates in the report',
+            'ready=false without owner env is expected (scaffold, signed:false)',
+            'real execution only with sign.mjs --execute on the owner host/runner',
         ],
     };
 }
@@ -207,7 +207,7 @@ if (isMain) {
     if (opts['write-release'] !== undefined && opts['write-release'] !== true) {
         const releaseDir = String(opts['write-release']);
         if (!exists(releaseDir)) {
-            console.error('REL-11 preflight: release-verzeichnis fehlt: ' + releaseDir);
+            console.error('REL-11 preflight: release directory missing: ' + releaseDir);
             process.exit(1);
         }
         writeJson(join(releaseDir, 'SIGNING-PREFLIGHT.json'), report);
@@ -216,9 +216,9 @@ if (isMain) {
         .map(([k, v]) => `${k}=${v ? 'ready' : 'missing'}`)
         .join(', ');
     console.log(
-        'REL-11 signing-preflight: ' + (status.ok ? 'ok' : 'FEHLER') +
-        ' — ' + bits + (simulate ? ' (simuliert)' : '') + ' -> ' + outPath,
+        'REL-11 signing-preflight: ' + (status.ok ? 'ok' : 'ERROR') +
+        ' — ' + bits + (simulate ? ' (simulated)' : '') + ' -> ' + outPath,
     );
-    for (const name of status.invalid) console.error('  ungueltig: ' + name);
+    for (const name of status.invalid) console.error('  invalid: ' + name);
     process.exit(status.ok ? 0 : 1);
 }

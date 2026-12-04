@@ -26,11 +26,11 @@ const t4b = make('t4b', '[package]\nname = "t4b"\nversion = "0.1.0"\n\n[dependen
 const rows = [t0, t1, t3, t4a, t4b].map((d) => probeCargo(d));
 const got = rows.map((r) => r.tier).join(',');
 if (got !== 'T0,T1,T3,T4,T4') {
-    console.error('tiers falsch: ' + got);
+    console.error('tiers wrong: ' + got);
     process.exit(1);
 }
 if (!rows[0].ownCompiler || rows[2].ownCompiler) {
-    console.error('ownCompiler-Klassifikation falsch');
+    console.error('ownCompiler classification wrong');
     process.exit(1);
 }
 console.log('cargo-probe ok: ' + got);

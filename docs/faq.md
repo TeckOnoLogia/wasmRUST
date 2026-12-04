@@ -1,131 +1,133 @@
 # FAQ
 
-## Was ist wasmRUST?
+## What is wasmRUST?
 
-Ein eigenständiger Compiler für eine definierte Rust-Teilmenge, der direkt
-WebAssembly emittiert (kein LLVM, kein cargo/wasm-bindgen im
-Produktionspfad). Er kann sich selbst kompilieren (Fixpoint).
+A standalone compiler for a defined Rust subset that emits
+WebAssembly directly (no LLVM, no cargo/wasm-bindgen in the
+production path). It can compile itself (fixpoint).
 
-## Ist das schon 1.0?
+## Is this already 1.0?
 
-Nein. Der aktuelle Stand ist eine **Early Preview** (v2.613). T0/T1 sind
-produktiv nutzbar, T2/T3 und die native Signierung sind im Ausbau. Die
-goal.md-Metrik liegt bei **29,4 % „done“ / 63,0 % gewichtet** (Stand
-v2.613); das ist bewusst konservativ gezählt (ganze Arbeitspakete).
+No. The current state is an **Early Preview** (v2.613). T0/T1 are
+production-usable; T2/T3 and native signing are being expanded. The
+goal.md metric is at **29.4% "done" / 63.0% weighted** (as of
+v2.613); this is deliberately counted conservatively (whole work packages).
+(`goal.md` is internal and not part of this public snapshot.)
 
-## Wann kommt der nächste öffentliche Stand?
+## When is the next public snapshot?
 
-Geplant ist ein Upload **möglichst jeden Freitag** (Best Effort, manuell
-durch den Maintainer, Tag `snapshot-JJJJ-MM-TT`). Bis 1.0 sind das
-**Pre-Releases**; Zwischenstände können ausfallen. Der letzte Freitagsstand
-ist der öffentliche Referenzstand.
+An upload is planned **as many Fridays as possible** (best effort, manually
+by the maintainer, tag `snapshot-YYYY-MM-DD`). Until 1.0 these are
+**pre-releases**; some weeks may be skipped. The latest Friday snapshot
+is the public reference.
 
-## Ist das normales Rust?
+## Is this normal Rust?
 
-Nein. Es ist eine **Teilmenge**. T0/T1 sind voll unterstützt, T2 ist eine
-Std-Teilmenge, T3 braucht Vendor-Quellen, T4 wird abgelehnt. Die Details
-stehen in [`subset.md`](subset.md) und [`std-api.md`](std-api.md).
+No. It is a **subset**. T0/T1 are fully supported, T2 is a
+std subset, T3 needs vendor sources, T4 is rejected. The details
+are in [`subset.md`](subset.md) and [`std-api.md`](std-api.md).
 
-## Kann ich mein bestehendes Cargo-Projekt bauen?
+## Can I build my existing Cargo project?
 
-Wenn es T0/T1 ist (keine externen Crates, keine Build-Skripte/Proc-Macros):
-ja. Bei T2/T3 nur, wenn die verwendeten APIs in der Matrix stehen und
-Registry-Crates als `vendor/<name>` vorliegen. `probe` klassifiziert das
-Projekt.
+If it is T0/T1 (no external crates, no build scripts/proc macros):
+yes. For T2/T3 only if the APIs used are in the matrix and
+registry crates are available as `vendor/<name>`. `probe` classifies the
+project.
 
 ```sh
-wasmrustwasm probe projekt.zip
-wasmrustwasm check projekt.zip --json
-wasmrustwasm build projekt.zip -o out.zip
+wasmrustwasm probe project.zip
+wasmrustwasm check project.zip --json
+wasmrustwasm build project.zip -o out.zip
 ```
 
-## Was bedeutet T4 genau?
+## What exactly does T4 mean?
 
-`build.rs`, Proc-Macros, native Link-Dependencies und ähnliche
-Build-Zeit-Abhängigkeiten. Sie werden im 1.0-Vertrag **abgelehnt**;
-`--allow-unsupported` erzwingt den Versuch, ist aber kein Support-Versprechen.
+`build.rs`, proc macros, native link dependencies, and similar
+build-time dependencies. They are **rejected** in the 1.0 contract;
+`--allow-unsupported` forces the attempt but is not a support promise.
 
-## Warum ist die WASM-Datei so groß?
+## Why is the WASM file so large?
 
-`compiler.wasm` enthält den gesamten Compiler (Lexer, Parser, Typecheck, IR,
-Emitter, Selfhost). Ca. 18,6 MB, gzip ca. 2,4 MB. Das ist der Preis für einen
-Compiler, der im Browser ohne Server läuft.
+`compiler.wasm` contains the entire compiler (lexer, parser, typecheck, IR,
+emitter, selfhost). Approx. 18.6 MB, gzip approx. 2.4 MB. That is the price for a
+compiler that runs in the browser without a server.
 
-## Wie schnell ist der Browser-Compiler?
+## How fast is the browser compiler?
 
-Auf einem typischen Laptop: T0-Beispiel ~0,5 s; Stress mit 20.000 Funktionen
-~1,3–1,4 s bei ~230 MiB Guest-Peak. Die Budgets stehen im Browser-Smoke.
+On a typical laptop: T0 example ~0.5 s; stress with 20,000 functions
+~1.3–1.4 s at ~230 MiB guest peak. The budgets are in the browser smoke.
 
-## Warum trappt mein Programm ohne Meldung?
+## Why does my program trap without a message?
 
-`panic!`/`assert!`/`unreachable!` erzeugen im Wasm einen Trap. Es gibt derzeit
-keine Panic-Meldung/Hook im Browser. Der Trap ist beabsichtigt; die Meldung
-ist ein offener C10-Punkt.
+`panic!`/`assert!`/`unreachable!` produce a trap in Wasm. There is currently
+no panic message/hook in the browser. The trap is intentional; the message
+is an open C10 item.
 
-## Warum trappt `v[i]` außerhalb der Grenzen?
+## Why does `v[i]` trap out of bounds?
 
-Für Skalar-, String- und Byte-Lesen prüft der Compiler seit dem Bounds-Fix
-`0 <= i < len` und trappt bei OOB wie rustc (`vec_index_oob`,
-`vec_string_read_oob`, `vec_byte_read_oob` grün). Seit dem String-Store-Fix
-gilt das auch für `v[i] = s` auf `Vec<String>` (`vec_string_store_oob`
-grün). Seit dem Kernel-P0-Fix sind **23/23 Bounds-Orakelfälle grün**
-(Store/Named/Byte/VecVec/LoadAt/StrSlice). Die `entry()`-Bindungsform
-schreibt jetzt zurück; offen bleiben Inline-`*m.entry(..) += 1` (Parser)
-und String-Entry-Bindungen (Value-Kopie).
+For scalar, String, and byte reads, the compiler has checked
+`0 <= i < len` since the bounds fix and traps on OOB like rustc (`vec_index_oob`,
+`vec_string_read_oob`, `vec_byte_read_oob` green). Since the String-store fix
+this also applies to `v[i] = s` on `Vec<String>` (`vec_string_store_oob`
+green). Since the kernel P0 fix, **23/23 bounds oracle cases are green**
+(store/named/byte/VecVec/LoadAt/StrSlice). The `entry()` binding form
+now writes back; open remain inline `*m.entry(..) += 1` (parser)
+and String entry bindings (value copy).
 
-## Gibt es `std::path`/`std::time`/`std::env`?
+## Is there `std::path`/`std::time`/`std::env`?
 
-Teilweise: `std::path` (`Path`/`PathBuf`, `Path::new`, `file_name`, …),
-`Duration`/`UNIX_EPOCH` und ein wasm-statisches `std::env` (`var`=Err,
-`args`=0) sind im Kern vorhanden. `SystemTime::now()`, Threads und Netz
-fehlen; die D6-Plattformorakel sind in dieser Umgebung überwiegend rot
-(32 rot, 1 Extension; toolchain-abhängig). `hostabi/` enthält einen
-hostseitigen Prototyp für `fs`/`path`/`time`/`env`/`io` mit VFS/OPFS/Node,
-Capabilities und ABI v1 (**141/141** Tests), aber noch ohne Anbindung an
-`build`/`run`. `fs_roundtrip` läuft als E2E-Test über Memory-, Node-,
-Fake-OPFS- und Import-ABI-Pfad. Die File-/Handle-ABI **v1** (`file_*`,
-max. 64 Handles/128 MiB) ist hostseitig fertig; im Kern fehlen Handle-Typ
-und `std::fs::File`/`OpenOptions`. Checkliste:
+Partially: `std::path` (`Path`/`PathBuf`, `Path::new`, `file_name`, …),
+`Duration`/`UNIX_EPOCH`, and a WASM-static `std::env` (`var`=Err,
+`args`=0) exist in the core. `SystemTime::now()`, threads, and networking
+are missing; the D6 platform oracles are mostly red in this environment
+(32 red, 1 extension; toolchain-dependent). `hostabi/` (internal, not part
+of this public snapshot) contains a host-side prototype for
+`fs`/`path`/`time`/`env`/`io` with VFS/OPFS/Node,
+capabilities, and ABI v1 (**141/141** tests), but not yet wired into
+`build`/`run`. `fs_roundtrip` runs as an E2E test across the memory, Node,
+fake OPFS, and import-ABI paths. The file/handle ABI **v1** (`file_*`,
+max. 64 handles/128 MiB) is finished on the host side; the core still lacks
+the handle type and `std::fs::File`/`OpenOptions`. Checklist:
 `hostabi/INTEGRATION.md`.
 
-## Warum funktioniert `std::fs` im Browser?
+## Why does `std::fs` work in the browser?
 
-Datei-I/O läuft über eine **VFS-ABI** (OPFS/Service Worker), nicht über das
-Host-Dateisystem. `read_dir`, `write`, `rename`, `copy` usw. sind in der
-Teilmenge über die VFS verfügbar. `std::path` (`Path`/`PathBuf`), `std::time`
-(`Duration`/`UNIX_EPOCH`) und `std::env::var` sind offen (D6); `std::thread`,
-`std::net` und `Metadata` ebenfalls (D4).
+File I/O runs through a **VFS ABI** (OPFS/service worker), not through the
+host filesystem. `read_dir`, `write`, `rename`, `copy`, etc. are available in the
+subset via the VFS. `std::path` (`Path`/`PathBuf`), `std::time`
+(`Duration`/`UNIX_EPOCH`), and `std::env::var` are open (D6); `std::thread`,
+`std::net`, and `Metadata` as well (D4).
 
-## Warum sind Maps langsamer als in Rust?
+## Why are maps slower than in Rust?
 
-`HashMap`/`BTreeMap` sind als Vec-basiert implementiert. Das ist für kleine
-und mittlere Projekte ausreichend, aber nicht für hochperformante
-Indexstrukturen. BTree-Container sortieren bei der Iteration. Auch
-`String::push_str`/`push(char)` allozieren pro Aufruf einen neuen Puffer;
-viele Aufrufe in Schleifen sind O(n²) und treiben den Guest-Speicher
-(5k×2 ≈ 250 MiB, 10k×1 ≈ 500 MiB, 10k×4 Zeichen ≈ 2,0 GiB, 100k OOM).
+`HashMap`/`BTreeMap` are implemented as Vec-based containers. That is sufficient for small
+and medium projects, but not for high-performance
+index structures. BTree containers sort during iteration. Also
+`String::push_str`/`push(char)` allocate a new buffer per call;
+many calls in loops are O(n²) and drive the guest memory
+(5k×2 ≈ 250 MiB, 10k×1 ≈ 500 MiB, 10k×4 characters ≈ 2.0 GiB, 100k OOM).
 
-## Unterstützt wasmRUST Traits/Generics/async?
+## Does wasmRUST support traits/generics/async?
 
-Teilweise: Traits mit Bounds/Default-Methoden/Operator-Traits, Generics mit
-Monomorphisierung, `dyn Trait` statisch. Async ist eine **Ready-Future-
-Teilmenge**: `async fn`/Blöcke, `.await`, `block_on`, `join!`; echte Vtables,
-GATs, ein echter Executor/`spawn` sowie Async-Closures und async
-Struct-Rückgaben fehlen.
+Partially: traits with bounds/default methods/operator traits, generics with
+monomorphization, `dyn Trait` statically. Async is a **ready-future
+subset**: `async fn`/blocks, `.await`, `block_on`, `join!`; real vtables,
+GATs, a real executor/`spawn`, as well as async closures and async
+struct returns are missing.
 
-## Kann ich native Binaries bauen?
+## Can I build native binaries?
 
-Ja, über den C-Backend-Pfad:
+Yes, via the C backend path:
 
 ```sh
 wasmrustwasm build-native app.zip -o out --binary run --run 5
 ```
 
-Erzeugt C, Shared Library, statische Bibliothek, Binary und optional ein
-macOS-`.app`. Cross-Targets: `--target`; Cross-Link braucht `zig`.
+Produces C, shared library, static library, binary, and optionally a
+macOS `.app`. Cross targets: `--target`; cross-linking needs `zig`.
 Details: [`native.md`](native.md).
 
-## Wie signiere/notarisiere ich eine `.app`?
+## How do I sign/notarize a `.app`?
 
 ```sh
 node scripts/native_sign.mjs --path out/demo.app --dry-run
@@ -134,32 +136,32 @@ node scripts/native_sign.mjs --path out/demo.app \
   --notary-profile "wasmrust-notary"
 ```
 
-Ohne Zertifikate/Apple-ID bleibt es unsigniert; der Report dokumentiert das.
+Without certificates/Apple ID it stays unsigned; the report documents that.
 
-## Wie aktualisiere ich `dist/`?
+## How do I update `dist/`?
 
 ```sh
-./scripts/check_all.sh     # baut compiler.wasm
-./scripts/dist.sh          # erzeugt dist/ + Hashes
+./scripts/check_all.sh     # builds compiler.wasm
+./scripts/dist.sh          # creates dist/ + hashes
 ```
 
-`dist.sh` verweigert ein veraltetes Wasm (Quellen neuer als Wasm).
+`dist.sh` refuses a stale Wasm (sources newer than the Wasm).
 
-## Wie veröffentliche ich?
+## How do I publish?
 
-Das öffentliche Staging wird über `scripts/public_sync.sh` gebaut. Push nur
-durch den Owner/Freitagslauf. Keine internen MDs, keine PII.
+The public staging is built via `scripts/public_sync.sh`. Push only
+by the owner/Friday run. No internal MDs, no PII.
 
-## Wo finde ich Beispiele?
+## Where do I find examples?
 
-- `examples/rust100/` — rustc-1.100-Orakel
-- `examples/apps/` — kombinierte Apps
-- `examples/t3/` — Plattform-/VFS-Fälle
-- `examples/builder_web/` — Browser-Builder
-- [`tutorial-t0.md`](tutorial-t0.md) — Einstieg
+- `examples/rust100/` — rustc 1.100 oracle
+- `examples/apps/` — combined apps
+- `examples/t3/` — platform/VFS cases
+- `examples/builder_web/` — browser builder
+- [`tutorial-t0.md`](tutorial-t0.md) — getting started
 
-## Wo melde ich Fehler?
+## Where do I report bugs?
 
-Wenn das Repo öffentlich ist: Issue mit Minimalbeispiel, `check --json`-Ausgabe,
-Version (`VERSION`), Ziel und erwartetem Verhalten. Keine personenbezogenen
-Daten in Issues.
+If the repo is public: issue with a minimal example, `check --json` output,
+version (`VERSION`), target, and expected behavior. No personal
+data in issues.

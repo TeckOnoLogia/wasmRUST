@@ -93,7 +93,7 @@ function workflowParity() {
     const missing = [];
     for (const e of expected) {
         if (!exists(e.file)) {
-            missing.push(e.file + ': datei fehlt');
+            missing.push(e.file + ': file missing');
             continue;
         }
         const text = readFileSync(e.file, 'utf8');
@@ -133,7 +133,7 @@ function hostSteps() {
             cmd: 'cargo',
             args: ['+1.100.0', 'test', '-p', 'backend-c', '--test', 'native_c', '--', '--ignored'],
             skip: process.platform === 'win32',
-            skipReason: 'Windows: C-Differential nicht Teil der Matrix',
+            skipReason: 'Windows: C differential not part of the matrix',
         },
         {
             id: 'selfhost-smoke',
@@ -151,14 +151,14 @@ function hostSteps() {
                 '--nocapture',
             ],
             skip: process.platform !== 'linux',
-            skipReason: 'Workflow: selfhost smoke nur auf Linux (host erneut im Linux-Job)',
+            skipReason: 'Workflow: selfhost smoke on Linux only (host rerun in the Linux job)',
         },
         {
             id: 'native-repro',
             cmd: 'node',
             args: ['scripts/native_repro.mjs'],
             skip: skipNative || process.platform === 'win32',
-            skipReason: skipNative ? '--skip-native' : 'Windows: optionaler clang-Schritt',
+            skipReason: skipNative ? '--skip-native' : 'Windows: optional clang step',
         },
         {
             id: 'native-matrix',
@@ -181,7 +181,7 @@ function hostSteps() {
             cmd: 'node',
             args: ['-e', '0'],
             skip: true,
-            skipReason: '--skip-selftest (separat ausgefuehrt)',
+            skipReason: '--skip-selftest (run separately)',
         });
     }
     if (profile === 'full' || profile === 'release') {
@@ -272,9 +272,9 @@ function ensureLinuxImage() {
     });
     if (inspect.status === 0) return { ok: true, built: false };
     if (opts['no-build-image'] === true) {
-        return { ok: false, reason: 'Image fehlt und --no-build-image gesetzt' };
+        return { ok: false, reason: 'image missing and --no-build-image set' };
     }
-    process.stdout.write(`[ci-local] baue Linux-CI-Image ${linuxImage} (${linuxPlatform})\n`);
+    process.stdout.write(`[ci-local] building Linux CI image ${linuxImage} (${linuxPlatform})\n`);
     const build = spawnSync(
         'docker',
         ['build', '--platform', linuxPlatform, '-f', 'scripts/ci/Dockerfile.ci', '-t', linuxImage, '.'],
@@ -283,7 +283,7 @@ function ensureLinuxImage() {
     if (build.status !== 0) {
         return {
             ok: false,
-            reason: 'Image-Build fehlgeschlagen',
+            reason: 'image build failed',
             tail: tail(String(build.stderr || '') + String(build.stdout || '')),
         };
     }
@@ -318,7 +318,7 @@ function prepareLinuxSource() {
         { encoding: 'utf8', timeout: 120000 },
     );
     if (rsync.status !== 0) {
-        throw new Error('rsync fehlgeschlagen: ' + tail(String(rsync.stderr || ''), 500));
+        throw new Error('rsync failed: ' + tail(String(rsync.stderr || ''), 500));
     }
     return dir;
 }
@@ -406,7 +406,7 @@ function parseContainerSteps(output, ids) {
                 status: 'fail',
                 durationMs: null,
                 exitCode: null,
-                tail: 'kein marker im container-log',
+                tail: 'no marker in container log',
                 command: '',
                 skipReason: '',
             },
@@ -417,20 +417,20 @@ function parseContainerSteps(output, ids) {
 
 function runLinuxSuite() {
     if (!dockerAvailable()) {
-        skips.push('Linux-Container: docker nicht erreichbar');
+        skips.push('Linux container: docker not reachable');
         return {
             label: 'linux-container',
             platform: linuxPlatform,
             executed: false,
             ok: false,
             skipped: true,
-            reason: 'docker nicht erreichbar',
+            reason: 'docker not reachable',
             steps: [],
         };
     }
     const image = ensureLinuxImage();
     if (!image.ok) {
-        skips.push('Linux-Container: ' + image.reason);
+        skips.push('Linux container: ' + image.reason);
         return {
             label: 'linux-container',
             platform: linuxPlatform,
@@ -481,7 +481,7 @@ function runLinuxSuite() {
     for (const s of steps) s.durationMs = s.durationMs ?? null;
     const fails = steps.filter((s) => s.status === 'fail').length;
     if (res.status !== 0 || fails > 0) {
-        problems.push(`linux-container: ${fails} schritte fehlgeschlagen`);
+        problems.push(`linux-container: ${fails} steps failed`);
     }
     const srcCompat = join(src, 'compat');
     const copies = [
@@ -519,11 +519,11 @@ function runCrossPlatformCompare() {
     const hostSnap = 'compat/rel-platform-host.json';
     const linuxSnap = 'compat/rel-platform-linux.json';
     if (!exists(hostSnap) || !exists(linuxSnap)) {
-        skips.push('Cross-Platform-Vergleich: Snapshot fehlt');
+        skips.push('Cross-platform comparison: snapshot missing');
         return {
             ok: false,
             skipped: true,
-            reason: 'host/linux snapshot fehlt',
+            reason: 'host/linux snapshot missing',
             report: 'compat/rel-repro-platform.json',
         };
     }
@@ -566,14 +566,14 @@ const windows = {
     executed: false,
     ok: false,
     skipped: true,
-    reason: 'kein lokaler Windows-Runner; Workflow windows-2022 vorbereitet (COFF/Signatur)',
+    reason: 'no local Windows runner; windows-2022 workflow prepared (COFF/signing)',
     steps: [],
 };
 
 if (!parity.ok) problems.push('workflow-parity: ' + parity.missing.join('; '));
-if (host && !host.ok) problems.push('host: ' + host.failedSteps + ' schritte fehlgeschlagen');
-if (linux && !linux.skipped && !linux.ok) problems.push('linux: schritte fehlgeschlagen');
-if (cross && !cross.skipped && !cross.ok) problems.push('cross-platform: vergleich fehlgeschlagen');
+if (host && !host.ok) problems.push('host: ' + host.failedSteps + ' steps failed');
+if (linux && !linux.skipped && !linux.ok) problems.push('linux: steps failed');
+if (cross && !cross.skipped && !cross.ok) problems.push('cross-platform: comparison failed');
 
 const linuxOk = linux ? linux.ok || linux.skipped : true;
 const ok =
@@ -597,24 +597,24 @@ const report = {
         workflowCheck: parity.workflowCheck,
         host: host?.ok === true,
         linux: linux ? (linux.ok === true ? true : linux.skipped === true ? 'skip' : false) : 'skip',
-        windows: 'skip (kein Runner)',
+        windows: 'skip (no runner)',
         crossPlatform: cross ? (cross.ok ? true : 'skip') : 'skip',
     },
     problems,
     skips,
     ok,
     notes: [
-        'Host-Schritte spiegeln ci.yml/release.yml; Linux laeuft im Docker-Image scripts/ci/Dockerfile.ci',
-        'Windows ist lokal nicht ausfuehrbar; COFF/Signatur bleibt CI-/Owner-Aufgabe',
-        'Keine Secrets, keine Netzwerkpflicht in Standard-Tests (Docker-Image-Build ausgenommen)',
-        'Cross-Platform vergleicht portable Dateien ohne native/host/**',
+        'Host steps mirror ci.yml/release.yml; Linux runs in the Docker image scripts/ci/Dockerfile.ci',
+        'Windows cannot run locally; COFF/signing remains a CI/owner task',
+        'No secrets, no network requirement in standard tests (except the Docker image build)',
+        'Cross-platform compares portable files without native/host/**',
     ],
 };
 
 writeJson(outPath, report);
 const status = ok ? 'PASS' : 'FAIL (' + problems.length + ')';
 console.log(
-    `REL-9 ci-local: ${status} — host ${host?.executedSteps ?? 0} schritte, ` +
+    `REL-9 ci-local: ${status} — host ${host?.executedSteps ?? 0} steps, ` +
         `linux ${linux ? (linux.skipped ? 'skip' : linux.ok ? 'ok' : 'fail') : 'skip'}, ` +
         `windows skip -> ${outPath}`,
 );

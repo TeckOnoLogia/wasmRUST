@@ -7,7 +7,7 @@
   "ok": true,
   "skipped": true,
   "knownLimitation": "webkit-wasm-stack",
-  "reason": "WebKit: aktueller Compiler trappt bei Funktionsaufrufen (Wasm-Stack/Frames, FnCx::infer_call); P0-Skip, nach Kern-Frame-Reduktion erneut testen",
+  "reason": "WebKit: the current compiler traps on function calls (Wasm stack/frames, FnCx::infer_call); P0 skip, retest after core frame reduction",
   "extrasOk": false,
   "result": {
     "status": "error",

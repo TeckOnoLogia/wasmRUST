@@ -25,12 +25,12 @@ for (let i = 0; i < args.length; i++) {
     else if (args[i] === '--keep') keep = true;
     else if (args[i] === '--out') outReport = args[++i];
     else {
-        console.error('unbekannte option: ' + args[i]);
+        console.error('unknown option: ' + args[i]);
         process.exit(2);
     }
 }
 if (!existsSync(cli)) {
-    console.error('N6: cli fehlt: ' + cli + ' (cargo build --workspace)');
+    console.error('N6: cli missing: ' + cli + ' (cargo build --workspace)');
     process.exit(1);
 }
 
@@ -75,12 +75,12 @@ function build(outDir, target, withBinary) {
 
 function collect(outDir) {
     const manifestPath = join(outDir, 'demo.native.json');
-    if (!existsSync(manifestPath)) throw new Error('manifest fehlt: ' + manifestPath);
+    if (!existsSync(manifestPath)) throw new Error('manifest missing: ' + manifestPath);
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const rows = [];
     for (const a of manifest.artifacts ?? []) {
         const p = join(outDir, a.path);
-        if (!existsSync(p)) throw new Error('artefakt fehlt: ' + a.path);
+        if (!existsSync(p)) throw new Error('artifact missing: ' + a.path);
         const data = readFileSync(p);
         rows.push({
             kind: a.kind,
@@ -106,7 +106,7 @@ if (process.platform === 'darwin') {
 }
 const skipped = [];
 if (!clang) {
-    skipped.push('clang fehlt: native builds uebersprungen');
+    skipped.push('clang missing: native builds skipped');
 }
 
 const results = [];
@@ -134,7 +134,7 @@ if (clang) {
             const rb = byPath.get(ra.path);
             if (!rb) {
                 mismatches += 1;
-                artifacts.push({ path: ra.path, kind: ra.kind, equal: false, error: 'fehlt in lauf b' });
+                artifacts.push({ path: ra.path, kind: ra.kind, equal: false, error: 'missing in run b' });
                 continue;
             }
             const actual = sha256(rb.data);
@@ -153,7 +153,7 @@ if (clang) {
         for (const rb of b.rows) {
             if (!claimed.has(rb.path)) {
                 mismatches += 1;
-                artifacts.push({ path: rb.path, kind: rb.kind, equal: false, error: 'nur in lauf b' });
+                artifacts.push({ path: rb.path, kind: rb.kind, equal: false, error: 'only in run b' });
             }
         }
         const kinds = [...new Set(a.rows.map((r) => r.kind))].sort();
@@ -168,15 +168,15 @@ if (clang) {
                 );
                 if (runValue !== 6) {
                     mismatches += 1;
-                    problems.push(t.name + ': run(5)=' + runValue + ' statt 6');
+                    problems.push(t.name + ': run(5)=' + runValue + ' instead of 6');
                 }
             } catch (e) {
                 mismatches += 1;
-                problems.push(t.name + ': binary-start: ' + String(e.message ?? e).slice(0, 200));
+                problems.push(t.name + ': binary start: ' + String(e.message ?? e).slice(0, 200));
             }
         }
         const ok = mismatches === 0;
-        if (!ok) problems.push(t.name + ': ' + mismatches + ' artefakt-abweichung(en)');
+        if (!ok) problems.push(t.name + ': ' + mismatches + ' artifact mismatch(es)');
         results.push({
             target: t.triple || 'host',
             ok,
@@ -206,20 +206,20 @@ const report = {
     problems,
     skips: skipped,
     notes: [
-        'vergleich: SHA-256 + byte-gleichheit je manifest-artefakt',
+        'comparison: SHA-256 + byte equality per manifest artifact',
         zig
-            ? 'zig vorhanden: cross-shared/link separat in der plattformmatrix'
-            : 'zig fehlt: cross-shared/link als skip dokumentiert (objekte/archive/manifeste geprueft)',
-        'determinismus: ZERO_AR_DATE=1, SOURCE_DATE_EPOCH=0 (default), COFF-TimeDateStamp=0, macOS install_name=@rpath',
+            ? 'zig available: cross-shared/link separately in the platform matrix'
+            : 'zig missing: cross-shared/link documented as skip (objects/archives/manifests checked)',
+        'determinism: ZERO_AR_DATE=1, SOURCE_DATE_EPOCH=0 (default), COFF-TimeDateStamp=0, macOS install_name=@rpath',
     ],
-    workDir: keep ? root : '(entfernt)',
+    workDir: keep ? root : '(removed)',
 };
 mkdirSync('compat', { recursive: true });
 writeFileSync(outReport, JSON.stringify(report, null, 2) + '\n');
 console.log(
-    'N6: ' + (ok ? 'reproduzierbar' : 'ABWEICHUNG') + ' — ' +
-    results.filter((r) => r.ok).length + '/' + results.length + ' ziele, ' +
-    results.reduce((n, r) => n + (r.artifacts ?? 0), 0) + ' artefakte -> ' + outReport,
+    'N6: ' + (ok ? 'reproducible' : 'MISMATCH') + ' — ' +
+    results.filter((r) => r.ok).length + '/' + results.length + ' targets, ' +
+    results.reduce((n, r) => n + (r.artifacts ?? 0), 0) + ' artifacts -> ' + outReport,
 );
 for (const p of problems) console.error('  ' + p);
 if (!keep) rmSync(root, { recursive: true, force: true });

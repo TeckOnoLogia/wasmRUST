@@ -44,7 +44,7 @@ function readMaybe(path) {
 }
 
 if (!exists(releaseDir)) {
-    console.error('REL-14 reports: release-verzeichnis fehlt: ' + releaseDir);
+    console.error('REL-14 reports: release directory missing: ' + releaseDir);
     process.exit(1);
 }
 
@@ -60,29 +60,29 @@ const i4 = readMaybe('compat/i4-release.json');
 const verify = readMaybe('compat/rel-verify.json');
 const n6 = readMaybe('compat/n6-native-repro.json');
 
-check('manifest', Boolean(manifest), 'manifest.json fehlt');
-check('sbom', Boolean(sbom), 'SBOM.json fehlt');
-check('attestation', Boolean(attestation), 'ATTESTATION.json fehlt');
+check('manifest', Boolean(manifest), 'manifest.json missing');
+check('sbom', Boolean(sbom), 'SBOM.json missing');
+check('attestation', Boolean(attestation), 'ATTESTATION.json missing');
 check(
     'version',
     Boolean(manifest) &&
         manifest.version === version &&
         sbom?.version === version &&
         attestation?.version === version,
-    'versionen in manifest/SBOM/attestation != VERSION ' + version,
+    'versions in manifest/SBOM/attestation != VERSION ' + version,
 );
 check(
     'i4_release',
     i4?.ok === true && i4?.checks?.version_stimmig === true,
-    'compat/i4-release.json nicht ok/version',
+    'compat/i4-release.json not ok/version',
 );
-if (!i4) skips.push('compat/i4-release.json fehlt (release_verify noch nicht gelaufen)');
+if (!i4) skips.push('compat/i4-release.json missing (release_verify not run yet)');
 check(
     'rel_verify',
     verify?.ok === true && verify?.version === version,
-    'compat/rel-verify.json nicht ok/version',
+    'compat/rel-verify.json not ok/version',
 );
-if (!verify) skips.push('compat/rel-verify.json fehlt (verify noch nicht gelaufen)');
+if (!verify) skips.push('compat/rel-verify.json missing (verify not run yet)');
 check(
     'release_manifest',
     releaseManifest?.version === version,
@@ -94,42 +94,42 @@ check(
         manifest.artifacts.length > 0 &&
         Array.isArray(attestation?.artifacts) &&
         attestation.artifacts.length === manifest.artifacts.length,
-    'manifest/attestation artefaktlisten ungleich/leer',
+    'manifest/attestation artifact lists differ/empty',
 );
 check(
     'sbom_packages',
     Array.isArray(sbom?.packages) && sbom.packages.length > 0,
-    'SBOM.json ohne pakete',
+    'SBOM.json without packages',
 );
 check(
     'attestation_checksums',
     attestation?.checksums_file?.sha256 === sha256File(join(releaseDir, 'SHA256SUMS')),
-    'attestation bindet SHA256SUMS nicht',
+    'attestation does not bind SHA256SUMS',
 );
 check('signed_false', attestation?.signed === false, 'attestation.signed != false');
 check(
     'signing',
     signing?.signed === false && signing?.dryRun === true,
-    'SIGNING.json: kein dry-run/signed:false',
+    'SIGNING.json: no dry-run/signed:false',
 );
 if (signingPreflight) {
-    check('signing_preflight', signingPreflight.secretsInReport === false, 'SIGNING-PREFLIGHT enthaelt secrets');
+    check('signing_preflight', signingPreflight.secretsInReport === false, 'SIGNING-PREFLIGHT contains secrets');
     check(
         'signing_preflight_ready',
         signingPreflight.simulated === true ||
             (signingPreflight.ready?.macos === false &&
                 signingPreflight.ready?.notary === false &&
                 signingPreflight.ready?.windows === false),
-        'Signier-Preflight meldet unerwartete Bereitschaft',
+        'Signing preflight reports unexpected readiness',
         false,
     );
 } else {
-    skips.push('SIGNING-PREFLIGHT.json fehlt');
+    skips.push('SIGNING-PREFLIGHT.json missing');
 }
-check('toolchain_addon', Boolean(toolchainAddon) && toolchainAddon.validated === true, 'TOOLCHAIN-ADDON.json fehlt/ungueltig', !allowMissingAssets);
-check('assets', Boolean(assets?.ok), 'ASSETS.json fehlt/nicht ok', !allowMissingAssets);
-if (!toolchainAddon) skips.push('TOOLCHAIN-ADDON.json fehlt');
-if (!assets) skips.push('ASSETS.json fehlt');
+check('toolchain_addon', Boolean(toolchainAddon) && toolchainAddon.validated === true, 'TOOLCHAIN-ADDON.json missing/invalid', !allowMissingAssets);
+check('assets', Boolean(assets?.ok), 'ASSETS.json missing/not ok', !allowMissingAssets);
+if (!toolchainAddon) skips.push('TOOLCHAIN-ADDON.json missing');
+if (!assets) skips.push('ASSETS.json missing');
 
 const artifactCount = manifest?.artifacts?.length ?? 0;
 const releaseFiles = releaseManifest?.releaseFiles ?? [];
@@ -144,7 +144,7 @@ const ciChecksums = exists(join(releaseDir, 'CI-CHECKSUMS.txt'))
 check(
     'ci_checksums',
     ciChecksums.length === walkFiles(releaseDir).length - 1,
-    `CI-CHECKSUMS deckt ${ciChecksums.length} dateien, release hat ${walkFiles(releaseDir).length - 1} (ohne sich selbst)`,
+    `CI-CHECKSUMS covers ${ciChecksums.length} files, release has ${walkFiles(releaseDir).length - 1} (excluding itself)`,
 );
 
 const artifacts = (manifest?.artifacts ?? []).map((a) => ({
@@ -229,10 +229,10 @@ const report = {
     skips,
     ok,
     notes: [
-        'release.sh + release_verify ohne Aenderung',
-        'compiler.wasm aus selfhost_project_zip (falls --with-compiler)',
-        'Signierung/Notarisierung offen (Owner-Secrets, dry-run)',
-        'native Cross-Assets unter native/<triple>/ (Host separat)',
+        'release.sh + release_verify unchanged',
+        'compiler.wasm from selfhost_project_zip (if --with-compiler)',
+        'Signing/notarization pending (owner secrets, dry-run)',
+        'native cross assets under native/<triple>/ (host separate)',
         ...notes,
     ],
 };
@@ -258,8 +258,8 @@ const consistency = {
 writeJson(outPath, report);
 writeJson(consistencyPath, consistency);
 console.log(
-    'REL-14 reports: ' + (ok ? 'ok' : 'FEHLER (' + problems.length + ')') +
-    ' — j6 ' + artifactCount + ' artefakte, sbom ' + report.sbomPackages +
+    'REL-14 reports: ' + (ok ? 'ok' : 'ERROR (' + problems.length + ')') +
+    ' — j6 ' + artifactCount + ' artifacts, sbom ' + report.sbomPackages +
     ', i4 ' + (i4?.ok === true) + ', verify ' + (verify?.ok === true) +
     ' -> ' + outPath,
 );

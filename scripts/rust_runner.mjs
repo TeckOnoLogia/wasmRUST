@@ -23,7 +23,7 @@ export async function createRunner(source, options = {}) {
     } else if (source instanceof WebAssembly.Module) {
         bytes = source;
     } else {
-        throw new RunnerError('runner: wasm-bytes, ArrayBuffer oder WebAssembly.Module erwartet');
+        throw new RunnerError('runner: expected wasm bytes, an ArrayBuffer, or a WebAssembly.Module');
     }
     const { instance } = await WebAssembly.instantiate(bytes, options.imports ?? {});
     const e = instance.exports;
@@ -40,7 +40,7 @@ export async function createRunner(source, options = {}) {
     function checkMemory() {
         if (maxMemoryBytes > 0 && memBytes() > maxMemoryBytes) {
             throw new RunnerError(
-                'wasm-speicher zu groß: ' + memBytes() + ' > ' + maxMemoryBytes + ' bytes'
+                'wasm memory too large: ' + memBytes() + ' > ' + maxMemoryBytes + ' bytes'
             );
         }
     }
@@ -57,7 +57,7 @@ export async function createRunner(source, options = {}) {
         const text = enc.encode(src);
         if (maxSourceBytes > 0 && text.length > maxSourceBytes) {
             throw new RunnerError(
-                'quelle zu groß: ' + text.length + ' > ' + maxSourceBytes + ' bytes'
+                'source too large: ' + text.length + ' > ' + maxSourceBytes + ' bytes'
             );
         }
         const ptr = alloc(text.length);
@@ -72,7 +72,7 @@ export async function createRunner(source, options = {}) {
         out.set(new Uint8Array(e.memory.buffer, base, len));
         if (maxWasmBytes > 0 && out.length > maxWasmBytes) {
             throw new RunnerError(
-                'wasm zu groß: ' + out.length + ' > ' + maxWasmBytes + ' bytes'
+                'wasm too large: ' + out.length + ' > ' + maxWasmBytes + ' bytes'
             );
         }
         checkMemory();
@@ -89,7 +89,7 @@ export async function createRunner(source, options = {}) {
         const inst = await instantiate(wasm, imports);
         const f = inst.exports[exportName];
         if (typeof f !== 'function') {
-            throw new RunnerError(`export '${exportName}' fehlt`);
+            throw new RunnerError(`export '${exportName}' missing`);
         }
         const value = f(...args);
         checkMemory();

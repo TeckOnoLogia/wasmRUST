@@ -12,11 +12,11 @@ while [ $# -gt 0 ]; do
         --out) OUT="$2"; shift 2 ;;
         --no-wasm) WITH_WASM=0; shift ;;
         -h|--help)
-            echo "gebrauch: ./scripts/dist.sh [--out <dir>] [--no-wasm]"
+            echo "usage: ./scripts/dist.sh [--out <dir>] [--no-wasm]"
             exit 0
             ;;
         *)
-            echo "unbekanntes argument: $1"
+            echo "unknown argument: $1"
             exit 2
             ;;
     esac
@@ -62,14 +62,14 @@ done < <(find crates/compiler/src -name '*.rs' -type f -print)
 
 if [ "$WITH_WASM" = 1 ]; then
     if [ ! -f "$WASM" ]; then
-        echo "FEHLER: $WASM fehlt."
-        echo "Erst ./scripts/check_all.sh (oder den Selfhost-Project-Build) laufen lassen."
+        echo "ERROR: $WASM is missing."
+        echo "Run ./scripts/check_all.sh first (or the selfhost project build)."
         exit 1
     fi
     STALE="$(find crates/compiler/src -name '*.rs' -newer "$WASM" | head -1)"
     if [ -n "$STALE" ]; then
-        echo "FEHLER: compiler.wasm ist älter als der Compiler-Quelltext ($STALE)."
-        echo "Erst ./scripts/check_all.sh laufen lassen."
+        echo "ERROR: compiler.wasm is older than the compiler source ($STALE)."
+        echo "Run ./scripts/check_all.sh first."
         exit 1
     fi
     WASM_SHA="$(sha256_file "$WASM")"
@@ -144,28 +144,28 @@ export function loadRunner(
 EOF
 
 if [ "$WITH_WASM" = 1 ]; then
-    WASM_LINE="compiler.wasm (${WASM_BYTES} Bytes, SHA256 ${WASM_SHA})"
+    WASM_LINE="compiler.wasm (${WASM_BYTES} bytes, SHA256 ${WASM_SHA})"
 else
-    WASM_LINE="nicht enthalten (--no-wasm)"
+    WASM_LINE="not included (--no-wasm)"
 fi
 
 cat > "$OUT/README.md" <<EOF
-# wasmRUST ${VERSION} — fertiger Compiler
+# wasmRUST ${VERSION} — ready-to-use compiler
 
-> **Status: Early Preview.** Definierte Rust-Teilmenge, kein vollständiges
-> Rust. Native Binaries sind unsigniert; Prüfsummen siehe SHA256SUMS.
-> Öffentliche Snapshots: möglichst jeden Freitag (Best Effort, Pre-Release).
+> **Status: Early Preview.** Defined Rust subset, not full Rust. Native
+> binaries are unsigned; see SHA256SUMS for checksums. Public snapshots:
+> as many Fridays as possible (best effort, pre-release).
 
-Dieses Verzeichnis enthält den gebauten Compiler und den JS-Treiber.
-Quelltext, Tests und die ausführliche Doku liegen im Repository.
+This directory contains the built compiler and the JS driver.
+Source code, tests, and detailed documentation live in the repository.
 
-## Inhalt
+## Contents
 
-- compiler.wasm — der Compiler (Rust-Teilmenge → WebAssembly)
-- wasmrust.js — ESM-Treiber (createRunner/loadRunner/compile/run)
-- wasmrust.d.ts — Typen für die JS-API
-- example.mjs — Node-Minimalbeispiel
-- package.json — macht wasmrust.js in Node zu einem ES-Modul
+- compiler.wasm — the compiler (Rust subset → WebAssembly)
+- wasmrust.js — ESM driver (createRunner/loadRunner/compile/run)
+- wasmrust.d.ts — types for the JS API
+- example.mjs — minimal Node example
+- package.json — makes wasmrust.js an ES module in Node
 - SHA256SUMS, BUILD-INFO.txt, VERSION, LICENSE
 
 Wasm: ${WASM_LINE}
@@ -177,7 +177,7 @@ node example.mjs
 # run(5) = 6
 \`\`\`
 
-Eigener Code:
+Your own code:
 
 \`\`\`js
 import { readFileSync } from 'node:fs';
@@ -195,27 +195,27 @@ console.log(await runner.run(src, 'run', [5]));
 \`\`\`js
 import { loadRunner } from './wasmrust.js';
 
-const runner = await loadRunner();          // lädt ./compiler.wasm
-const wasm = runner.compile(quelle);        // Uint8Array
-const wert = await runner.run(quelle, 'run', [5]);
+const runner = await loadRunner();          // loads ./compiler.wasm
+const wasm = runner.compile(source);        // Uint8Array
+const value = await runner.run(source, 'run', [5]);
 \`\`\`
 
-Für einen lokalen Test den Ordner über HTTP ausliefern (Module/Wasm gehen
-nicht über file://):
+For a local test, serve the folder over HTTP (modules/Wasm do not work over
+file://):
 
 \`\`\`sh
 python3 -m http.server 8000
 # http://localhost:8000/
 \`\`\`
 
-## Prüfsumme
+## Checksum
 
 \`\`\`sh
 shasum -a 256 -c SHA256SUMS      # macOS
 sha256sum -c SHA256SUMS          # Linux
 \`\`\`
 
-Die vollständige Doku: docs/README.md im Repository.
+Full documentation: docs/README.md in the repository.
 EOF
 
 RUNNER_SHA="$(sha256_file "$OUT/wasmrust.js")"
@@ -241,4 +241,4 @@ EOF
           done > SHA256SUMS
 )
 
-echo "dist: $OUT (version=$VERSION, wasm=$WITH_WASM, ${WASM_BYTES} Bytes)"
+echo "dist: $OUT (version=$VERSION, wasm=$WITH_WASM, ${WASM_BYTES} bytes)"

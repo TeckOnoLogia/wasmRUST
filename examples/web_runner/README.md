@@ -1,9 +1,9 @@
-# Web-Runner (Browser-Demo)
+# Web runner (browser demo)
 
-Zeigt, wie `compiler.wasm` im Browser Rust-Code der Teilmenge kompiliert und direkt
-ausführt (`scripts/rust_runner.mjs`).
+Shows how `compiler.wasm` compiles subset Rust code in the browser and runs it
+directly (`scripts/rust_runner.mjs`).
 
-## Starten
+## Starting
 
 ```sh
 cp target/wasmrustwasm/compiler.wasm examples/web_runner/
@@ -11,10 +11,10 @@ python3 -m http.server 8000
 # http://localhost:8000/examples/web_runner/
 ```
 
-Hinweise:
+Notes:
 
-- Der Browser muss dynamisches WebAssembly-Instantiieren erlauben
+- The browser must allow dynamic WebAssembly instantiation
   (CSP: `script-src 'self' 'wasm-unsafe-eval'`).
-- Für Produktion: `scripts/rust_runner.worker.mjs` in einem Web-Worker nutzen,
-  Speicher-/Zeitlimits setzen, Ausgaben erfassen.
-- `compiler.wasm` nicht einchecken (Build-Artefakt).
+- For production: use `scripts/rust_runner.worker.mjs` in a web worker,
+  set memory/time limits, capture output.
+- Do not check in `compiler.wasm` (build artifact).

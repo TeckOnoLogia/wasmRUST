@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "i3-fuzz",
-  "generated": "2026-12-04T18:15:57.490Z",
+  "generated": "2026-12-04T21:15:02.542Z",
   "seed": "0xc0ffee",
   "corpus": 454,
   "cases": 180,
@@ -21,7 +21,7 @@
     "timeouts": 0,
     "crashes": 0
   },
-  "total_ms": 1278,
+  "total_ms": 1893,
   "failures": [],
   "ok": true
 }

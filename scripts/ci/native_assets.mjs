@@ -56,9 +56,9 @@ function skipAll(reason) {
     process.exit(0);
 }
 
-if (!exists(cli)) skipAll('cli fehlt: ' + cli + ' (cargo build --workspace)');
-if (!hasTool('clang')) skipAll('clang fehlt');
-if (!hasTool('ar') && !hasTool('llvm-ar')) skipAll('ar/llvm-ar fehlt');
+if (!exists(cli)) skipAll('cli missing: ' + cli + ' (cargo build --workspace)');
+if (!hasTool('clang')) skipAll('clang missing');
+if (!hasTool('ar') && !hasTool('llvm-ar')) skipAll('ar/llvm-ar missing');
 
 const work = mkdtempSync(join(tmpdir(), 'wasmrust-native-assets-'));
 const zip = join(work, 'demo.zip');
@@ -102,7 +102,7 @@ try {
                 env: { ...process.env, SOURCE_DATE_EPOCH: String(epoch) },
             });
             const mf = join(dir, 'demo.native.json');
-            if (!exists(mf)) throw new Error('manifest fehlt: ' + mf);
+            if (!exists(mf)) throw new Error('manifest missing: ' + mf);
             const manifest = JSON.parse(readFileSync(mf, 'utf8'));
             entry.manifest = relPosix(outRoot, mf);
             entry.artifacts = (manifest.artifacts ?? []).map((a) => ({
@@ -115,7 +115,7 @@ try {
             if (t.label === 'host') {
                 const m = stdout.match(/wert=(-?\d+)/);
                 entry.runValue = m ? Number(m[1]) : null;
-                if (entry.runValue !== 6) throw new Error('host run(5)=' + entry.runValue + ' statt 6');
+                if (entry.runValue !== 6) throw new Error('host run(5)=' + entry.runValue + ' instead of 6');
                 hostOk = true;
             }
         } catch (e) {
@@ -137,6 +137,6 @@ const skip = index.entries.filter((e) => e.status === 'skip').length;
 console.log(
     'REL-5 native-assets: ' + ok + '/' + index.entries.length + ' ok, ' + skip +
     ' skip, ' + index.entries.reduce((n, e) => n + e.artifacts.length, 0) +
-    ' artefakte -> ' + join(outRoot, 'index.json'),
+    ' artifacts -> ' + join(outRoot, 'index.json'),
 );
 if (!index.ok) process.exit(1);

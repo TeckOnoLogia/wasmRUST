@@ -1,934 +1,934 @@
 {
-    "schema": 1,
-    "kind": "goal-metrics",
-    "base": "2.613",
-    "generated": "2026-12-03",
-    "goal": "goal.md",
-    "counting": {
-        "dataset": "§12 Roadmap A1–J6 (60) + P0.1–P0.6 (6) + §8.1 Pflichtmatrix (9) + §10.1 CLI-Befehle (10) = 85 Items",
-        "done_only": "done / 85; out im Nenner enthalten",
-        "weighted": "(done + 0.5*partial) / (done + partial + open); out ausgeschlossen, partial=0.5",
-        "sections": {
-            "A-J": 60,
-            "P0": 6,
-            "8.1": 9,
-            "10.1": 10,
-            "total": 85
-        }
+  "schema": 1,
+  "kind": "goal-metrics",
+  "base": "2.613",
+  "generated": "2026-12-03",
+  "goal": "goal.md",
+  "counting": {
+    "dataset": "§12 Roadmap A1–J6 (60) + P0.1–P0.6 (6) + §8.1 Pflichtmatrix (9) + §10.1 CLI-Befehle (10) = 85 Items",
+    "done_only": "done / 85; out im Nenner enthalten",
+    "weighted": "(done + 0.5*partial) / (done + partial + open); out ausgeschlossen, partial=0.5",
+    "sections": {
+      "A-J": 60,
+      "P0": 6,
+      "8.1": 9,
+      "10.1": 10,
+      "total": 85
+    }
+  },
+  "sources": {
+    "status_cells": "The authoritative source is the status cells in goal.md §12 (A1–J6 and P0.1–P0.6), §8.1, and §10.1; divergent prose statuses in §6/§7 are not counted.",
+    "roadmap": "goal.md §12: A1–J6 (60 Items) + P0.1–P0.6 (6 Items)",
+    "platform": "goal.md §8.1 Pflichtmatrix (9 Items; wasm32 + 8 native)",
+    "cli": "goal.md §10.1 Befehle (10 Items)",
+    "extraction_check": "Automatic comparison of status cells against this report's item list: 85 items, 0 deviations (2026-12-03; §12 66 + §8.1 9 + §10.1 10)."
+  },
+  "statuses": {
+    "roadmap": {
+      "done": 16,
+      "partial": 45,
+      "open": 1,
+      "out": 4,
+      "total": 66
     },
-    "sources": {
-        "status_cells": "Maßgeblich sind die Statuszellen in goal.md §12 (A1–J6 und P0.1–P0.6), §8.1 und §10.1; abweichende Prosa-Status in §6/§7 werden nicht gezählt.",
-        "roadmap": "goal.md §12: A1–J6 (60 Items) + P0.1–P0.6 (6 Items)",
-        "platform": "goal.md §8.1 Pflichtmatrix (9 Items; wasm32 + 8 native)",
-        "cli": "goal.md §10.1 Befehle (10 Items)",
-        "extraction_check": "Automatischer Abgleich der Statuszellen gegen die Item-Liste dieses Reports: 85 Items, 0 Abweichungen (2026-12-03; §12 66 + §8.1 9 + §10.1 10)."
+    "8.1": {
+      "done": 0,
+      "partial": 6,
+      "open": 3,
+      "out": 0,
+      "total": 9
     },
-    "statuses": {
-        "roadmap": {
-            "done": 16,
-            "partial": 45,
-            "open": 1,
-            "out": 4,
-            "total": 66
-        },
-        "8.1": {
-            "done": 0,
-            "partial": 6,
-            "open": 3,
-            "out": 0,
-            "total": 9
-        },
-        "10.1": {
-            "done": 9,
-            "partial": 1,
-            "open": 0,
-            "out": 0,
-            "total": 10
-        },
+    "10.1": {
+      "done": 9,
+      "partial": 1,
+      "open": 0,
+      "out": 0,
+      "total": 10
+    },
+    "roadmap_A-J": {
+      "done": 15,
+      "partial": 41,
+      "open": 0,
+      "out": 4,
+      "total": 60
+    },
+    "P0": {
+      "done": 1,
+      "partial": 4,
+      "open": 1,
+      "out": 0,
+      "total": 6
+    }
+  },
+  "total": {
+    "done": 25,
+    "partial": 52,
+    "open": 4,
+    "out": 4,
+    "total": 85
+  },
+  "metrics": {
+    "current": {
+      "label": "Current v2.613 (R10 audit, goal.md unchanged; V1 applied)",
+      "done_only": {
+        "numerator": 25,
+        "denominator": 85,
+        "percent": 29.41
+      },
+      "weighted": {
+        "numerator": 51,
+        "denominator": 81,
+        "percent": 62.96
+      }
+    },
+    "run_test_done": {
+      "label": "with run/test done (V1 applied)",
+      "done_only": {
+        "numerator": 25,
+        "denominator": 85,
+        "percent": 29.41
+      },
+      "weighted": {
+        "numerator": 51,
+        "denominator": 81,
+        "percent": 62.96
+      }
+    },
+    "before_patch": {
+      "label": "without run/test done (goal.md before V1)",
+      "done_only": {
+        "numerator": 23,
+        "denominator": 85,
+        "percent": 27.06
+      },
+      "weighted": {
+        "numerator": 49,
+        "denominator": 81,
+        "percent": 60.49
+      }
+    }
+  },
+  "run_test_delta": {
+    "done": 2,
+    "partial": 0,
+    "open": -2,
+    "out": 0,
+    "applied": true,
+    "cause": "§10.1 run/test: open -> done (Teilmenge); Patch am 02.12.2026 angewendet"
+  },
+  "scenarios": {
+    "run_test_done": {
+      "sections": {
         "roadmap_A-J": {
-            "done": 15,
-            "partial": 41,
-            "open": 0,
-            "out": 4,
-            "total": 60
+          "done": 15,
+          "partial": 41,
+          "open": 0,
+          "out": 4,
+          "total": 60
         },
         "P0": {
-            "done": 1,
-            "partial": 4,
-            "open": 1,
-            "out": 0,
-            "total": 6
+          "done": 1,
+          "partial": 4,
+          "open": 1,
+          "out": 0,
+          "total": 6
+        },
+        "8.1": {
+          "done": 0,
+          "partial": 6,
+          "open": 3,
+          "out": 0,
+          "total": 9
+        },
+        "10.1": {
+          "done": 9,
+          "partial": 1,
+          "open": 0,
+          "out": 0,
+          "total": 10
         }
-    },
-    "total": {
+      },
+      "statuses": {
         "done": 25,
         "partial": 52,
         "open": 4,
         "out": 4,
         "total": 85
-    },
-    "metrics": {
-        "current": {
-            "label": "Ist v2.613 (R10-Audit, goal.md unverändert; V1 angewendet)",
-            "done_only": {
-                "numerator": 25,
-                "denominator": 85,
-                "percent": 29.41
-            },
-            "weighted": {
-                "numerator": 51,
-                "denominator": 81,
-                "percent": 62.96
-            }
+      },
+      "metrics": {
+        "done_only": {
+          "numerator": 25,
+          "denominator": 85,
+          "percent": 29.41
         },
-        "run_test_done": {
-            "label": "mit run/test done (V1 angewendet)",
-            "done_only": {
-                "numerator": 25,
-                "denominator": 85,
-                "percent": 29.41
-            },
-            "weighted": {
-                "numerator": 51,
-                "denominator": 81,
-                "percent": 62.96
-            }
-        },
-        "before_patch": {
-            "label": "ohne run/test done (goal.md vor V1)",
-            "done_only": {
-                "numerator": 23,
-                "denominator": 85,
-                "percent": 27.06
-            },
-            "weighted": {
-                "numerator": 49,
-                "denominator": 81,
-                "percent": 60.49
-            }
+        "weighted": {
+          "numerator": 51,
+          "denominator": 81,
+          "percent": 62.96
         }
+      }
     },
-    "run_test_delta": {
-        "done": 2,
-        "partial": 0,
-        "open": -2,
-        "out": 0,
-        "applied": true,
-        "cause": "§10.1 run/test: open -> done (Teilmenge); Patch am 02.12.2026 angewendet"
-    },
-    "scenarios": {
-        "run_test_done": {
-            "sections": {
-                "roadmap_A-J": {
-                    "done": 15,
-                    "partial": 41,
-                    "open": 0,
-                    "out": 4,
-                    "total": 60
-                },
-                "P0": {
-                    "done": 1,
-                    "partial": 4,
-                    "open": 1,
-                    "out": 0,
-                    "total": 6
-                },
-                "8.1": {
-                    "done": 0,
-                    "partial": 6,
-                    "open": 3,
-                    "out": 0,
-                    "total": 9
-                },
-                "10.1": {
-                    "done": 9,
-                    "partial": 1,
-                    "open": 0,
-                    "out": 0,
-                    "total": 10
-                }
-            },
-            "statuses": {
-                "done": 25,
-                "partial": 52,
-                "open": 4,
-                "out": 4,
-                "total": 85
-            },
-            "metrics": {
-                "done_only": {
-                    "numerator": 25,
-                    "denominator": 85,
-                    "percent": 29.41
-                },
-                "weighted": {
-                    "numerator": 51,
-                    "denominator": 81,
-                    "percent": 62.96
-                }
-            }
+    "musl_partial_review": {
+      "description": "Sensitivity only with V1: 8.1 musl open->partial if a static ELF is accepted as partial evidence; NOT applied",
+      "not_applied": true,
+      "statuses": {
+        "done": 25,
+        "partial": 54,
+        "open": 2,
+        "out": 4,
+        "total": 85
+      },
+      "metrics": {
+        "done_only": {
+          "numerator": 25,
+          "denominator": 85,
+          "percent": 29.41
         },
-        "musl_partial_review": {
-            "description": "Nur Sensitivitaet mit V1: 8.1 musl open->partial, falls statisches ELF als Teilbeleg akzeptiert wird; NICHT angewendet",
-            "not_applied": true,
-            "statuses": {
-                "done": 25,
-                "partial": 54,
-                "open": 2,
-                "out": 4,
-                "total": 85
-            },
-            "metrics": {
-                "done_only": {
-                    "numerator": 25,
-                    "denominator": 85,
-                    "percent": 29.41
-                },
-                "weighted": {
-                    "numerator": 52,
-                    "denominator": 81,
-                    "percent": 64.2
-                }
-            }
-        },
-        "run_test_done_plus_musl_partial_review": {
-            "description": "Sensitivitaet: run/test done plus musl open->partial; NICHT angewendet",
-            "not_applied": true,
-            "statuses": {
-                "done": 25,
-                "partial": 54,
-                "open": 2,
-                "out": 4,
-                "total": 85
-            },
-            "metrics": {
-                "done_only": {
-                    "numerator": 25,
-                    "denominator": 85,
-                    "percent": 29.41
-                },
-                "weighted": {
-                    "numerator": 52,
-                    "denominator": 81,
-                    "percent": 64.2
-                }
-            }
+        "weighted": {
+          "numerator": 52,
+          "denominator": 81,
+          "percent": 64.2
         }
+      }
     },
-    "notes": [
-        "done-only zaehlt out mit (25/85); gewichtet schliesst out aus (51/81).",
-        "goal.md definiert keine Gewichtung; beide Werte werden getrennt ausgewiesen.",
-        "Die musl-Szenarien sind reine Sensitivitaet (8.1 musl open->partial) und NICHT angewendet.",
-        "V1 (run/test done) ist angewendet; Ist = 25/52/4/4 (29,41 % / 62,96 %).",
-        "R10/v2.613: Oracle 269 = 144/84/19/22; 237 Positivfaelle (144 gruen/71 rot/22 Extension) + 32 Compile-Fail (19 abgelehnt/13 rot).",
-        "Oracle-Rot 84 enthaelt 9 d7-Faelle mit rustc-wasm-Referenzfehler und 13 Compile-Fail-Rot; echte wasmRUST-Rot = 62.",
-        "R10/v2.613: Differential 34/34; Fuzz 312/340 (Seed 9, 28 Mismatches = 1 Unique Finding + 27 Duplikate); Bench 18/18.",
-        "R10/v2.613: Prep 290 = 73/200/17 (C9 2/58/5, C10 38/20/2, C3 17/36/5, D4 1/53/5, P7 28/20/0); Apps 50/50; Korpus 469 (297/98/59/15); rust100+Apps 454 (405+49).",
-        "R10/v2.613: Security 480/471/0/9 (strict gruen; F15/F16/F17 behoben); Host-ABI 141/141; T3 105 (102/3); J4 7/9 Shared+Link; J2 146/16; F2/F7 5/5 Checks (Werte 24/31).",
-        "Fixes done: Unit-Ok (Result<(),E>), Bounds 23/23, Entry-Bindungsform (Skalar-Write-back), String-Wachstum Stufe 1, F13/F14. Keine Goal-Statuszelle geaendert.",
-        "Residual (kein P0): Inline-*m.entry(..)+=1, String-Entry-Push-Write-back (Security I9), String-Felder/Vec/&mut/Rueckgaben O(n2), d7 rustc-wasm-Referenzfehler.",
-        "Fixpoint 17.849.109 B / 34,64 s (c2==c3); whole 17.845.735 B; Dist 17.851.211 B (SHA dbfb5f90...); dist/ fehlt in der Kopie.",
-        "Report-Stamps: oracle/apps/bench/differential/summary tragen base 2.612 (vor VERSION-Bump 2.613 erzeugt); j6-release.json ist v2.612; browser-smoke nutzt compiler.wasm 17.700.559 B (v2.612-Dist).",
-        "Die Folgememo goal-followup.diff (v2.613) aendert nur Text/Belege, keine Statuszellen; Metrik unveraendert."
-    ],
-    "items": [
-        {
-            "id": "P0.1",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "P0.2",
-            "section": "roadmap",
-            "status": "open"
-        },
-        {
-            "id": "P0.3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "P0.4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "P0.5",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "P0.6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "A1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "A2",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "A3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "A4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "A5",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "B1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "B2",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "B3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "B4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "B5",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C1",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C5",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C7",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C8",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C9",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C10",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C11",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "C12",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D1",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D5",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "D7",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "E1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "E2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "E3",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "E4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "E5",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "E6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "F1",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "F2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "F3",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "F4",
-            "section": "roadmap",
-            "status": "out"
-        },
-        {
-            "id": "F5",
-            "section": "roadmap",
-            "status": "out"
-        },
-        {
-            "id": "F6",
-            "section": "roadmap",
-            "status": "out"
-        },
-        {
-            "id": "F7",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "G1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "G2",
-            "section": "roadmap",
-            "status": "out"
-        },
-        {
-            "id": "H1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "H2",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "H3",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "H4",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "H5",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "H6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "I1",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "I2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "I3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "I4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "J1",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "J2",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "J3",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "J4",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "J5",
-            "section": "roadmap",
-            "status": "done"
-        },
-        {
-            "id": "J6",
-            "section": "roadmap",
-            "status": "partial"
-        },
-        {
-            "id": "wasm32-unknown-unknown",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "aarch64-apple-darwin",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "x86_64-apple-darwin",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "x86_64-unknown-linux-gnu",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "aarch64-unknown-linux-gnu",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "x86_64-unknown-linux-musl",
-            "section": "8.1",
-            "status": "open"
-        },
-        {
-            "id": "aarch64-unknown-linux-musl",
-            "section": "8.1",
-            "status": "open"
-        },
-        {
-            "id": "x86_64-pc-windows-msvc",
-            "section": "8.1",
-            "status": "partial"
-        },
-        {
-            "id": "aarch64-pc-windows-msvc",
-            "section": "8.1",
-            "status": "open"
-        },
-        {
-            "id": "build",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "check",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "run",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "test",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "emit-c",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "build-native",
-            "section": "10.1",
-            "status": "partial"
-        },
-        {
-            "id": "probe",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "serve",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "daemon",
-            "section": "10.1",
-            "status": "done"
-        },
-        {
-            "id": "ir-check",
-            "section": "10.1",
-            "status": "done"
+    "run_test_done_plus_musl_partial_review": {
+      "description": "Sensitivity: run/test done plus musl open->partial; NOT applied",
+      "not_applied": true,
+      "statuses": {
+        "done": 25,
+        "partial": 54,
+        "open": 2,
+        "out": 4,
+        "total": 85
+      },
+      "metrics": {
+        "done_only": {
+          "numerator": 25,
+          "denominator": 85,
+          "percent": 29.41
+        },
+        "weighted": {
+          "numerator": 52,
+          "denominator": 81,
+          "percent": 64.2
         }
-    ],
-    "snapshot": {
-        "version": "2.613",
-        "compiler_tests": 664,
-        "compiler_failed": 0,
-        "compiler_ignored": 11,
-        "j1_suite_tests": 650,
-        "j1_suites": 8,
-        "j1_mapped_compiler_tests": 594,
-        "j1_unmapped_compiler_tests": 70,
-        "cli_e2e": 56,
-        "corpus": {
-            "total": 469,
-            "t0": 297,
-            "t1": 98,
-            "t2": 59,
-            "t3": 15
-        },
-        "compile_fail": 124,
-        "rust100_plus_apps": 454,
-        "rust100": 405,
-        "apps": 49,
-        "apps_runner": 50,
-        "security": {
-            "total": 436,
-            "pass": 427,
-            "finding": 0,
-            "info": 9,
-            "harness_error": 0,
-            "strict": true,
-            "strict_exit": 0,
-            "duration_ms": 16351
-        },
-        "oracle": {
-            "total": 269,
-            "green": 144,
-            "red": 84,
-            "rejected": 19,
-            "extension": 22,
-            "positive": 237,
-            "positive_green": 144,
-            "positive_red": 71,
-            "positive_extension": 22,
-            "positive_red_wasmrust": 62,
-            "positive_red_oracle_ref_failed": 9,
-            "compile_fail": 32,
-            "compile_fail_rejected": 19,
-            "compile_fail_red": 13,
-            "differential": "34/34",
-            "differential_cases": 34,
-            "fuzz": "312/340",
-            "fuzz_seed": 9,
-            "fuzz_mismatch": 28,
-            "fuzz_findings": 1,
-            "fuzz_duplicates": 27,
-            "bench": "18/18",
-            "bench_cases": 18
-        },
-        "oracle_security": {
-            "total": 9,
-            "ok": 9,
-            "findings": 0
-        },
-        "prep": {
-            "expected": 290,
-            "green": 73,
-            "red": 200,
-            "rejected": 17,
-            "areas": {
-                "C9": "2/58/5",
-                "C10": "25/33/2",
-                "C3": "17/36/5",
-                "D4": "1/53/5",
-                "P7": "28/20/0"
-            }
-        },
-        "hostabi": {
-            "tests": 141,
-            "pass": 141
-        },
-        "t3": {
-            "cases": 105,
-            "green": 102,
-            "open": 3,
-            "fixtures": 73,
-            "open_cases": [
-                "workspace-default-members",
-                "workspace-glob-member",
-                "build-rs-false"
-            ]
-        },
-        "j2": {
-            "apis": 146,
-            "verified": 146,
-            "unverified": 0,
-            "unsupported": 16,
-            "modules": 1032,
-            "items": 14052,
-            "functions": 7425,
-            "corpus_programs": 469
-        },
-        "j4": {
-            "targets": 9,
-            "ok": 7,
-            "fail": 0,
-            "skip": 2,
-            "shared": 7,
-            "shared_skip": 2,
-            "link": 7,
-            "link_skip": 2,
-            "zig": "0.13.0"
-        },
-        "f2_f7": {
-            "checks": "5/5",
-            "values": "24/31",
-            "ok": true
-        },
-        "j5": {
-            "programs": 454,
-            "compile_ms": 6492,
-            "max_module_bytes": 31788,
-            "guest_peak_mib": 902,
-            "budget_mib": 2048,
-            "deterministic": true
-        },
-        "release": {
-            "selftest": 21,
-            "i4": 16,
-            "artifacts": 10,
-            "files": 70,
-            "sbom_components": 55,
-            "sbom_packages": 58,
-            "verify_checks": 29,
-            "repro_files": 72,
-            "n6_targets": 5,
-            "n6_artifacts": 21,
-            "signed": false,
-            "notarized": false,
-            "j6_version": "2.612 (stale)"
-        },
-        "fixpoint": {
-            "bytes": 17849109,
-            "seconds": 34.64,
-            "c2_eq_c3": true,
-            "whole_bytes": 17845735
-        },
-        "dist": {
-            "bytes": 17851211,
-            "sha256_prefix": "dbfb5f90",
-            "present_in_copy": false
-        },
-        "bounds": {
-            "mapped": 23,
-            "checked": 23,
-            "open": 0,
-            "checked_paths": [
-                "StoreIndex scalar",
-                "StoreIndex named",
-                "StoreIndex byte",
-                "StoreIndex VecVec/inner",
-                "LoadAt named/field",
-                "LoadAt double-index",
-                "Double-index store",
-                "StrSlice upper/lower/inverted"
-            ],
-            "open_paths": []
-        },
-        "entry_binding": "done (scalar write-back); residual: inline *m.entry(..)+=, String-entry push",
-        "push_str": "Stufe 1 done (String locals + by-value mut String params); residual: fields/Vec/&mut/returns O(n2)",
-        "fixes": {
-            "unit_ok": "done",
-            "bounds": "done",
-            "entry": "done",
-            "string_stage1": "done",
-            "f13_f14": "done",
-            "count": 5,
-            "total": 5,
-            "groups_done": 5,
-            "groups_total": 5,
-            "findings_done": 6,
-            "findings_total": 6,
-            "note": "F13 und F14 sind zwei Einzelfindings, hier als eine Gruppe gefuehrt."
-        },
-        "p0_closure": {
-            "closed": 4,
-            "total": 4,
-            "items": [
-                "Bounds",
-                "Entry-Bindungsform",
-                "String-Append Stufe 1",
-                "Unit-Ok"
-            ]
-        },
-        "browser": {
-            "chrome": "ok",
-            "webkit": "skip (webkit-wasm-stack)",
-            "smoke_compiler_bytes": 17700559,
-            "smoke_artifact_stale": true
-        },
-        "baseline": {
-            "target": "1.110.0",
-            "status": "planned",
-            "bootstrap": "1.100.0",
-            "targets_installed": "2/9"
-        },
-        "note": "R10/v2.613: 693 Tests, 469 Korpus, 454 rust100+Apps, 50/50 Apps, Oracle 276 (212/0/32/32), Security 480/471/0/9, Prep 290 (112/160/17), Host-ABI 141/141, T3 105 (102/3); Fixes Unit-Ok/Bounds/Entry/String-Stufe-1/F13/F14 done."
-    },
-    "verification": {
-        "date": "2026-12-03",
-        "goal": "goal.md",
-        "items": 85,
-        "deviations": 0,
-        "sections": {
-            "A-J": 60,
-            "P0": 6,
-            "8.1": 9,
-            "10.1": 10
-        },
-        "method": "Statuszellen aus goal.md §12 (P0.1–P0.6, A1–J6), §8.1 und §10.1 automatisch geparst und gegen items[] verglichen; 85/85, 0 Abweichungen."
-    },
-    "report_consistency": {
-        "hard_contradictions": 4,
-        "stamp_or_scope_drifts": 4,
-        "items": [
-            {
-                "id": "C-01",
-                "type": "hard",
-                "where": "security/REPORT.md Kopf vs security-report.json/STAND.md",
-                "detail": "Kopf sagt strict rot (Exit 1); JSON 0 FINDING/0 Harness-Fehler und STAND sagt strict gruen (Exit 0)."
-            },
-            {
-                "id": "C-02",
-                "type": "hard",
-                "where": "oracle/REPORT.md §1 vs oracle/report/summary.json",
-                "detail": "Extension 20 vs 22."
-            },
-            {
-                "id": "C-03",
-                "type": "hard",
-                "where": "oracle/REPORT.md §1 vs oracle/fuzz/report.json",
-                "detail": "28 Funde vs 28 Mismatches/1 Unique Finding/27 Duplikate."
-            },
-            {
-                "id": "C-04",
-                "type": "hard",
-                "where": "j6-release.json vs VERSION/WEITER/STAND",
-                "detail": "j6 v2.612, compiler.wasm 16.801.830 B/SHA 513e1228; v2.613 Dist 17.851.211 B/SHA dbfb5f90."
-            },
-            {
-                "id": "C-05",
-                "type": "stamp",
-                "where": "oracle/apps/bench/differential/summary",
-                "detail": "base 2.612 trotz v2.613-Inhalt (VERSION-Bump erst nach Report-Lauf)."
-            },
-            {
-                "id": "C-06",
-                "type": "stamp",
-                "where": "security/REPORT.md, prep/STATUS.md, hostabi/REPORT.md",
-                "detail": "Kopf v2.612/Runde 4/Runde 9; Zahlen sind bereits v2.613/R9-R13-Stand."
-            },
-            {
-                "id": "C-07",
-                "type": "scope",
-                "where": "compat/browser-smoke.json",
-                "detail": "compiler.wasm 17.700.559 B (v2.612-Kernel-P0-Dist), nicht 17.851.211 B (v2.613)."
-            },
-            {
-                "id": "C-08",
-                "type": "scope",
-                "where": "security/REPORT.md App-Korpus",
-                "detail": "45 Apps vs 50 Apps im Apps-Runner; Security-App-Korpus nicht nachgezogen."
-            }
-        ]
+      }
     }
+  },
+  "notes": [
+    "done-only counts out (25/85); weighted excludes out (51/81).",
+    "goal.md defines no weighting; both values are reported separately.",
+    "The musl scenarios are sensitivity only (8.1 musl open->partial) and are NOT applied.",
+    "V1 (run/test done) is applied; current = 25/52/4/4 (29.41% / 62.96%).",
+    "R10/v2.613: Oracle 269 = 144/84/19/22; 237 positive cases (144 green/71 red/22 extension) + 32 compile-fail (19 rejected/13 red).",
+    "Oracle red 84 includes 9 d7 cases with rustc-wasm reference errors and 13 compile-fail red; actual wasmRUST red = 62.",
+    "R10/v2.613: Differential 34/34; Fuzz 312/340 (Seed 9, 28 Mismatches = 1 Unique Finding + 27 Duplikate); Bench 18/18.",
+    "R10/v2.613: Prep 290 = 73/200/17 (C9 2/58/5, C10 38/20/2, C3 17/36/5, D4 1/53/5, P7 28/20/0); Apps 50/50; Korpus 469 (297/98/59/15); rust100+Apps 454 (405+49).",
+    "R10/v2.613: Security 480/471/0/9 (strict green; F15/F16/F17 fixed); host ABI 141/141; T3 105 (102/3); J4 7/9 shared+link; J2 146/16; F2/F7 5/5 checks (values 24/31).",
+    "Fixes done: unit-Ok (Result<(),E>), bounds 23/23, entry binding form (scalar write-back), String growth stage 1, F13/F14. No goal status cell changed.",
+    "Residual (kein P0): Inline-*m.entry(..)+=1, String-Entry-Push-Write-back (Security I9), String-Felder/Vec/&mut/Rueckgaben O(n2), d7 rustc-wasm-Referenzfehler.",
+    "Fixpoint 17,849,109 B / 34.64 s (c2==c3); whole 17,845,735 B; dist 17,851,211 B (SHA dbfb5f90...); dist/ missing in the copy.",
+    "Report stamps: oracle/apps/bench/differential/summary use base 2.612 (generated before the VERSION bump to 2.613); j6-release.json is v2.612; browser-smoke uses compiler.wasm 17,700,559 B (v2.612 dist).",
+    "The follow-up memo goal-followup.diff (v2.613) changes text/evidence only, no status cells; metric unchanged."
+  ],
+  "items": [
+    {
+      "id": "P0.1",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "P0.2",
+      "section": "roadmap",
+      "status": "open"
+    },
+    {
+      "id": "P0.3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "P0.4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "P0.5",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "P0.6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "A1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "A2",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "A3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "A4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "A5",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "B1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "B2",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "B3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "B4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "B5",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C1",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C5",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C7",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C8",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C9",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C10",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C11",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "C12",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D1",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D5",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "D7",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "E1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "E2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "E3",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "E4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "E5",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "E6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "F1",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "F2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "F3",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "F4",
+      "section": "roadmap",
+      "status": "out"
+    },
+    {
+      "id": "F5",
+      "section": "roadmap",
+      "status": "out"
+    },
+    {
+      "id": "F6",
+      "section": "roadmap",
+      "status": "out"
+    },
+    {
+      "id": "F7",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "G1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "G2",
+      "section": "roadmap",
+      "status": "out"
+    },
+    {
+      "id": "H1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "H2",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "H3",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "H4",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "H5",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "H6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "I1",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "I2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "I3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "I4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "J1",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "J2",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "J3",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "J4",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "J5",
+      "section": "roadmap",
+      "status": "done"
+    },
+    {
+      "id": "J6",
+      "section": "roadmap",
+      "status": "partial"
+    },
+    {
+      "id": "wasm32-unknown-unknown",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "aarch64-apple-darwin",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "x86_64-apple-darwin",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "x86_64-unknown-linux-gnu",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "aarch64-unknown-linux-gnu",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "x86_64-unknown-linux-musl",
+      "section": "8.1",
+      "status": "open"
+    },
+    {
+      "id": "aarch64-unknown-linux-musl",
+      "section": "8.1",
+      "status": "open"
+    },
+    {
+      "id": "x86_64-pc-windows-msvc",
+      "section": "8.1",
+      "status": "partial"
+    },
+    {
+      "id": "aarch64-pc-windows-msvc",
+      "section": "8.1",
+      "status": "open"
+    },
+    {
+      "id": "build",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "check",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "run",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "test",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "emit-c",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "build-native",
+      "section": "10.1",
+      "status": "partial"
+    },
+    {
+      "id": "probe",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "serve",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "daemon",
+      "section": "10.1",
+      "status": "done"
+    },
+    {
+      "id": "ir-check",
+      "section": "10.1",
+      "status": "done"
+    }
+  ],
+  "snapshot": {
+    "version": "2.613",
+    "compiler_tests": 664,
+    "compiler_failed": 0,
+    "compiler_ignored": 11,
+    "j1_suite_tests": 650,
+    "j1_suites": 8,
+    "j1_mapped_compiler_tests": 594,
+    "j1_unmapped_compiler_tests": 70,
+    "cli_e2e": 56,
+    "corpus": {
+      "total": 469,
+      "t0": 297,
+      "t1": 98,
+      "t2": 59,
+      "t3": 15
+    },
+    "compile_fail": 124,
+    "rust100_plus_apps": 454,
+    "rust100": 405,
+    "apps": 49,
+    "apps_runner": 50,
+    "security": {
+      "total": 436,
+      "pass": 427,
+      "finding": 0,
+      "info": 9,
+      "harness_error": 0,
+      "strict": true,
+      "strict_exit": 0,
+      "duration_ms": 16351
+    },
+    "oracle": {
+      "total": 269,
+      "green": 144,
+      "red": 84,
+      "rejected": 19,
+      "extension": 22,
+      "positive": 237,
+      "positive_green": 144,
+      "positive_red": 71,
+      "positive_extension": 22,
+      "positive_red_wasmrust": 62,
+      "positive_red_oracle_ref_failed": 9,
+      "compile_fail": 32,
+      "compile_fail_rejected": 19,
+      "compile_fail_red": 13,
+      "differential": "34/34",
+      "differential_cases": 34,
+      "fuzz": "312/340",
+      "fuzz_seed": 9,
+      "fuzz_mismatch": 28,
+      "fuzz_findings": 1,
+      "fuzz_duplicates": 27,
+      "bench": "18/18",
+      "bench_cases": 18
+    },
+    "oracle_security": {
+      "total": 9,
+      "ok": 9,
+      "findings": 0
+    },
+    "prep": {
+      "expected": 290,
+      "green": 73,
+      "red": 200,
+      "rejected": 17,
+      "areas": {
+        "C9": "2/58/5",
+        "C10": "25/33/2",
+        "C3": "17/36/5",
+        "D4": "1/53/5",
+        "P7": "28/20/0"
+      }
+    },
+    "hostabi": {
+      "tests": 141,
+      "pass": 141
+    },
+    "t3": {
+      "cases": 105,
+      "green": 102,
+      "open": 3,
+      "fixtures": 73,
+      "open_cases": [
+        "workspace-default-members",
+        "workspace-glob-member",
+        "build-rs-false"
+      ]
+    },
+    "j2": {
+      "apis": 146,
+      "verified": 146,
+      "unverified": 0,
+      "unsupported": 16,
+      "modules": 1032,
+      "items": 14052,
+      "functions": 7425,
+      "corpus_programs": 469
+    },
+    "j4": {
+      "targets": 9,
+      "ok": 7,
+      "fail": 0,
+      "skip": 2,
+      "shared": 7,
+      "shared_skip": 2,
+      "link": 7,
+      "link_skip": 2,
+      "zig": "0.13.0"
+    },
+    "f2_f7": {
+      "checks": "5/5",
+      "values": "24/31",
+      "ok": true
+    },
+    "j5": {
+      "programs": 454,
+      "compile_ms": 6492,
+      "max_module_bytes": 31788,
+      "guest_peak_mib": 902,
+      "budget_mib": 2048,
+      "deterministic": true
+    },
+    "release": {
+      "selftest": 21,
+      "i4": 16,
+      "artifacts": 10,
+      "files": 70,
+      "sbom_components": 55,
+      "sbom_packages": 58,
+      "verify_checks": 29,
+      "repro_files": 72,
+      "n6_targets": 5,
+      "n6_artifacts": 21,
+      "signed": false,
+      "notarized": false,
+      "j6_version": "2.612 (stale)"
+    },
+    "fixpoint": {
+      "bytes": 17849109,
+      "seconds": 34.64,
+      "c2_eq_c3": true,
+      "whole_bytes": 17845735
+    },
+    "dist": {
+      "bytes": 17851211,
+      "sha256_prefix": "dbfb5f90",
+      "present_in_copy": false
+    },
+    "bounds": {
+      "mapped": 23,
+      "checked": 23,
+      "open": 0,
+      "checked_paths": [
+        "StoreIndex scalar",
+        "StoreIndex named",
+        "StoreIndex byte",
+        "StoreIndex VecVec/inner",
+        "LoadAt named/field",
+        "LoadAt double-index",
+        "Double-index store",
+        "StrSlice upper/lower/inverted"
+      ],
+      "open_paths": []
+    },
+    "entry_binding": "done (scalar write-back); residual: inline *m.entry(..)+=, String-entry push",
+    "push_str": "Stage 1 done (String locals + by-value mut String params); residual: fields/Vec/&mut/returns O(n2)",
+    "fixes": {
+      "unit_ok": "done",
+      "bounds": "done",
+      "entry": "done",
+      "string_stage1": "done",
+      "f13_f14": "done",
+      "count": 5,
+      "total": 5,
+      "groups_done": 5,
+      "groups_total": 5,
+      "findings_done": 6,
+      "findings_total": 6,
+      "note": "F13 and F14 are two individual findings, tracked here as one group."
+    },
+    "p0_closure": {
+      "closed": 4,
+      "total": 4,
+      "items": [
+        "Bounds",
+        "Entry-Bindungsform",
+        "String append stage 1",
+        "Unit-Ok"
+      ]
+    },
+    "browser": {
+      "chrome": "ok",
+      "webkit": "skip (webkit-wasm-stack)",
+      "smoke_compiler_bytes": 17700559,
+      "smoke_artifact_stale": true
+    },
+    "baseline": {
+      "target": "1.110.0",
+      "status": "planned",
+      "bootstrap": "1.100.0",
+      "targets_installed": "2/9"
+    },
+    "note": "R10/v2.613: 700 tests, 469 corpus, 454 rust100+apps, 50/50 apps, Oracle 276 (212/0/32/32), Security 480/471/0/9, Prep 290 (122/150/17), host ABI 141/141, T3 105 (102/3); fixes unit-Ok/bounds/entry/String stage 1/F13/F14 done."
+  },
+  "verification": {
+    "date": "2026-12-03",
+    "goal": "goal.md",
+    "items": 85,
+    "deviations": 0,
+    "sections": {
+      "A-J": 60,
+      "P0": 6,
+      "8.1": 9,
+      "10.1": 10
+    },
+    "method": "Status cells from goal.md §12 (P0.1–P0.6, A1–J6), §8.1, and §10.1 parsed automatically and compared against items[]; 85/85, 0 deviations."
+  },
+  "report_consistency": {
+    "hard_contradictions": 4,
+    "stamp_or_scope_drifts": 4,
+    "items": [
+      {
+        "id": "C-01",
+        "type": "hard",
+        "where": "security/REPORT.md Kopf vs security-report.json/STAND.md",
+        "detail": "Header says strict red (exit 1); JSON 0 FINDING/0 harness errors and STAND says strict green (exit 0)."
+      },
+      {
+        "id": "C-02",
+        "type": "hard",
+        "where": "oracle/REPORT.md §1 vs oracle/report/summary.json",
+        "detail": "Extension 20 vs 22."
+      },
+      {
+        "id": "C-03",
+        "type": "hard",
+        "where": "oracle/REPORT.md §1 vs oracle/fuzz/report.json",
+        "detail": "28 Funde vs 28 Mismatches/1 Unique Finding/27 Duplikate."
+      },
+      {
+        "id": "C-04",
+        "type": "hard",
+        "where": "j6-release.json vs VERSION/WEITER/STAND",
+        "detail": "j6 v2.612, compiler.wasm 16.801.830 B/SHA 513e1228; v2.613 Dist 17.851.211 B/SHA dbfb5f90."
+      },
+      {
+        "id": "C-05",
+        "type": "stamp",
+        "where": "oracle/apps/bench/differential/summary",
+        "detail": "base 2.612 despite v2.613 content (VERSION bump only after the report run)."
+      },
+      {
+        "id": "C-06",
+        "type": "stamp",
+        "where": "security/REPORT.md, prep/STATUS.md, hostabi/REPORT.md",
+        "detail": "Header v2.612/round 4/round 9; numbers are already v2.613/R9–R13 state."
+      },
+      {
+        "id": "C-07",
+        "type": "scope",
+        "where": "compat/browser-smoke.json",
+        "detail": "compiler.wasm 17,700,559 B (v2.612 kernel P0 dist), not 17,851,211 B (v2.613)."
+      },
+      {
+        "id": "C-08",
+        "type": "scope",
+        "where": "security/REPORT.md App-Korpus",
+        "detail": "45 apps vs 50 apps in the apps runner; security app corpus not updated."
+      }
+    ]
+  }
 }

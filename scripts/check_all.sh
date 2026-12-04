@@ -21,14 +21,14 @@ echo "== c-backend (clang) =="
 $CARGO test -p backend-c --test native_c -- --ignored
 $CARGO test -p backend-c --test native_differential
 
-echo "== selfhost (ohne fixpoint) =="
+echo "== selfhost (without fixpoint) =="
 $CARGO test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
 cp target/wasmrustwasm/compiler_project.wasm target/wasmrustwasm/compiler.wasm
 
-echo "== arena stage probe (A1-Speicher) =="
+echo "== arena stage probe (A1 memory) =="
 node --stack-size=4000 scripts/arena_stage_probe.mjs
 
-echo "== browser smoke (Web-Pfad) =="
+echo "== browser smoke (web path) =="
 node scripts/browser_smoke.mjs
 
 echo "== conformance (rust100) =="
@@ -38,7 +38,7 @@ echo "== compat (Phase 0) =="
 node scripts/compat_baseline_test.mjs
 node scripts/std_api_matrix_test.mjs
 
-echo "== agents/skripte =="
+echo "== agents/scripts =="
 node scripts/build_server_test.mjs target/wasmrustwasm/compiler.wasm 18801
 node scripts/build_server_disk_cache_test.mjs target/wasmrustwasm/compiler.wasm 18803 18804
 node scripts/build_server_quota_test.mjs target/wasmrustwasm/compiler.wasm 18830
@@ -61,4 +61,4 @@ if command -v node >/dev/null 2>&1; then
         node scripts/release_verify.mjs >/tmp/i4.log 2>&1 && tail -1 /tmp/i4.log
     fi
 fi
-echo "== ALLES GRÜN =="
+echo "== ALL GREEN =="

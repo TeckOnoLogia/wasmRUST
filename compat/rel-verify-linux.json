@@ -360,7 +360,7 @@
   ],
   "problems": [],
   "skips": [
-    "dist/ nicht vorhanden (zentraler Build)"
+    "dist/ not present (central build)"
   ],
   "ok": true
 }

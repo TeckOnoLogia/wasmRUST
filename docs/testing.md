@@ -1,152 +1,155 @@
-# Tests und Verifikation
+# Tests and verification
 
-## Testpyramide
+## Test pyramid
 
-| Stufe | Ort | Zweck |
+| Level | Location | Purpose |
 |---|---|---|
-| Unit-Tests | `crates/*/src` + `tests/*.rs` | Lexer/Parser/Typecheck/IR/Encoder, kleine Semantikfälle |
-| Compiler-E2E | `crates/compiler/tests/codegen_run.rs`, `regressions.rs`, `patterns.rs`, `collections.rs`, `format.rs`, `iterators.rs`, `traits.rs`, `generics.rs`, `cow.rs`, `rc_cell.rs` | Quelltext → Wasm → Node-Ausführung mit exakten Werten |
-| Compile-Fail | `tests/compile_fail.rs` | nicht unterstützte Fälle müssen klare Fehler liefern |
-| CLI-E2E | `crates/cli/tests/e2e.rs` | ZIP → ZIP, Manifest, Fehlercodes, Daemon, C-Emitter |
-| Native C | `crates/backend-c/tests/native_c.rs`, `native_differential.rs` | C99-Emitter vs. Wasm (Differential, ignored) |
-| Rust-1.100-Orakel | `tests/rust100_compare.rs` | rustc-Referenz vs. Wasm, exakte stdout-Werte |
-| Korpus | `scripts/corpus.sh` | T0/T1/T2/T3 + Compile-Fail |
-| Selfhost | `tests/selfhost.rs` | Compiler kompiliert sich selbst; Fixpoint |
-| Browser | `scripts/browser_smoke.mjs`, `p0_check.sh` | Chrome/Firefox, Builder, OPFS, Offline, Stress |
-| Host-ABI (D4) | `hostabi/run_hostabi.mjs` | VFS/OPFS/Node, Path/Time/Env/IO, Capabilities, ABI v1 |
-| Größe/Speicher | `tests/size_report.rs`, `budget_check.mjs`, `arena_stage_probe.mjs` | Slot-Größen, Guest-Peak, Budgets |
+| Unit tests | `crates/*/src` + `tests/*.rs` | lexer/parser/typecheck/IR/encoder, small semantic cases |
+| Compiler E2E | `crates/compiler/tests/codegen_run.rs`, `regressions.rs`, `patterns.rs`, `collections.rs`, `format.rs`, `iterators.rs`, `traits.rs`, `generics.rs`, `cow.rs`, `rc_cell.rs` | source → Wasm → Node execution with exact values |
+| Compile-fail | `tests/compile_fail.rs` | unsupported cases must produce clear errors |
+| CLI E2E | `crates/cli/tests/e2e.rs` | ZIP → ZIP, manifest, error codes, daemon, C emitter |
+| Native C | `crates/backend-c/tests/native_c.rs`, `native_differential.rs` | C99 emitter vs. Wasm (differential, ignored) |
+| Rust 1.100 oracle | `tests/rust100_compare.rs` | rustc reference vs. Wasm, exact stdout values |
+| Corpus | `scripts/corpus.sh` | T0/T1/T2/T3 + compile-fail |
+| Selfhost | `tests/selfhost.rs` | compiler compiles itself; fixpoint |
+| Browser | `scripts/browser_smoke.mjs`, `p0_check.sh` | Chrome/Firefox, builder, OPFS, offline, stress |
+| Host ABI (D4) | `hostabi/run_hostabi.mjs` (internal) | VFS/OPFS/Node, path/time/env/IO, capabilities, ABI v1 |
+| Size/memory | `tests/size_report.rs`, `budget_check.mjs`, `arena_stage_probe.mjs` | slot sizes, guest peak, budgets |
 
-Stand v2.613: **693 Tests** (0 failed, 11 ignored); die größte Suite ist
-`regressions` mit **342** Fällen, dazu **124** Compile-Fail und **56**
-CLI-E2E.
+As of v2.613: **701 tests** (0 failed, 11 ignored); the largest suite is
+`regressions` with **342** cases, plus **124** compile-fail and **56**
+CLI E2E.
 
-## Schnelle Befehle
+## Quick commands
 
 ```sh
-# Compiler komplett
+# full compiler
 cargo +1.100.0 test -p compiler
 
-# einzelne Suite
+# single suite
 cargo +1.100.0 test -p compiler --test codegen_run
 
-# einzelner Test (exakter Name)
+# single test (exact name)
 cargo +1.100.0 test -p compiler --test regressions string_replace_all -- --nocapture
 
 # CLI
 cargo +1.100.0 test -p wasmrustwasm
 
-# C-Backend (clang)
+# C backend (clang)
 cargo +1.100.0 test -p backend-c --test native_c -- --ignored
 cargo +1.100.0 test -p backend-c --test native_differential
 
-# Gates
+# gates
 ./scripts/gate.sh --quick
 ./scripts/gate.sh --full
 ```
 
-## rust100-Orakel
+## rust100 oracle
 
-`tests/rust100_compare.rs` kompiliert die Programme in `examples/rust100/` mit
-**rustc 1.100.0 → wasm32** und mit wasmRUST, führt beide in Node aus und
-vergleicht stdout exakt. Das ist der stärkste Konformitätsnachweis für T0/T1.
+`tests/rust100_compare.rs` compiles the programs in `examples/rust100/` with
+**rustc 1.100.0 → wasm32** and with wasmRUST, runs both in Node, and
+compares stdout exactly. This is the strongest conformance proof for T0/T1.
 
 ```sh
 cargo +1.100.0 test -p compiler --test rust100_compare -- --ignored --nocapture
 ```
 
-Stand v2.613: **454/454 PASS** (405 rust100-Programme + 49 Apps). Der
-Apps-Runner zählt separat **50/50** (49 Korpus-Apps + die Regression
-`app_matrix_nested` aus `apps/red/`). Die Zahlen stehen auch in
-`compat/corpus-report.json`, `compat/apps-report.json` bzw. im Testlog.
+As of v2.613: **454/454 PASS** (405 rust100 programs + 49 apps). The
+apps runner counts separately at **50/50** (49 corpus apps + the regression
+`app_matrix_nested` from `apps/red/`). The numbers are also in
+`compat/corpus-report.json`, `compat/apps-report.json`, and the test log.
 
-> Hinweis: Das Orakel braucht `rustc +1.100.0` und `wasm32-unknown-unknown`;
-> ohne Toolchain wird der Test übersprungen/fehlschlagen.
+> Note: the oracle needs `rustc +1.100.0` and `wasm32-unknown-unknown`;
+> without the toolchain, the test is skipped/fails.
 
-## Korpus
+## Corpus
 
 ```sh
 ./scripts/corpus.sh --list
 ./scripts/corpus.sh --report
 ```
 
-Kategorien:
+Categories:
 
-- `t0_sprache` — Sprachfeatures (Patterns, Traits, Generics, Format, Kontrolle),
-- `t1_std` — Standardbibliothek (Collections, String, Vec, Options, Queues),
-- `t2_apps` — kombinierte Programme (`examples/apps/`),
-- `t3_plattform` — Plattform-/Native-Fälle (`examples/t3/`, VFS),
-- `cf` — Compile-Fail-Korpus (`tests/compile_fail.rs`), muss 100 % grün sein.
+- `t0_sprache` — language features (patterns, traits, generics, format, control),
+- `t1_std` — standard library (collections, string, Vec, options, queues),
+- `t2_apps` — combined programs (`examples/apps/`),
+- `t3_plattform` — platform/native cases (`examples/t3/`, VFS),
+- `cf` — compile-fail corpus (`tests/compile_fail.rs`), must be 100% green.
 
-Der Report landet in `compat/corpus-report.json`. Stand v2.613: **469/469**
-(t0 297, t1 98, t2 59, t3 15), cf 124. Zusätzlich: Oracle **276**
-(212 grün / 0 rot / 32 abgelehnt / 32 Extension), Apps **50/50**, Security
-**480 Fälle / 471 PASS / 0 FINDING / 9 INFO** (strict grün), Prep
-**290 Expected** (112/160/17), T3-Vendor **105 Fälle** (102 grün, 3 offen),
-J2 Std **146/146** (16 offen), Release-Selftest **21/21**.
+The report lands in `compat/corpus-report.json`. As of v2.613: **469/469**
+(t0 297, t1 98, t2 59, t3 15), cf 124. In addition: oracle **276**
+(212 green / 0 red / 32 rejected / 32 extension), apps **50/50**, security
+**480 cases / 471 PASS / 0 FINDING / 9 INFO** (strict green), Prep
+**290 expected** (122/150/17), T3 vendor **105 cases** (102 green, 3 open),
+J2 std **146/146** (16 open), release self-test **21/21**.
 
-Oracle-Messung R13: Differential **36/36**, Fuzz **335/360** (Seed 10;
-`matches!`-Literaloperand), Bench **20/20** (2 neue Programme).
+Oracle measurement R13: differential **36/36**, fuzz **335/360** (seed 10;
+`matches!` literal operand), bench **20/20** (2 new programs).
 
-## Bounds und Host-ABI
+## Bounds and host ABI
 
-- **Vec-Index-Bounds:** Der R8-Befund las vor dem Fix bei `v[i]` außerhalb
-  der Grenzen OOB und lieferte 0; `d1-core/vec_index_oob` ist nach dem
-  Kern-Fix grün. `TExpr::Load` prüft für Skalar, String-Paare und Bytes
-  `0 <= i < len` und trappt bei OOB (rustc-Parität; `vec_string_read_oob`
-  und `vec_byte_read_oob` ebenfalls grün, der Fix umfasst `LoadByte`).
-  Seit dem String-Store-Fix prüft auch `v[i] = s` auf `Vec<String>`.
-  Mit dem Kernel-P0-Fix sind **23/23 Bounds-Orakelfälle grün**
-  (Store/Named/Byte/VecVec/LoadAt/StrSlice). Die `entry()`-Bindungsform
-  schreibt jetzt zurück; offen bleiben Inline-`*m.entry(..) += 1` und
-  String-Entry-Bindungen.
-  Reproduktion: `node oracle/run_oracle.mjs --summary` bzw.
+- **Vec index bounds:** Before the fix, the R8 finding read OOB at `v[i]`
+  outside the bounds and returned 0; `d1-core/vec_index_oob` is green after
+  the core fix. `TExpr::Load` checks `0 <= i < len` for scalars, String pairs,
+  and bytes, and traps on OOB (rustc parity; `vec_string_read_oob`
+  and `vec_byte_read_oob` are also green, the fix includes `LoadByte`).
+  Since the String-store fix, `v[i] = s` on `Vec<String>` is checked as well.
+  With the kernel P0 fix, **23/23 bounds oracle cases are green**
+  (store/named/byte/VecVec/LoadAt/StrSlice). The `entry()` binding form
+  now writes back; open items remain inline `*m.entry(..) += 1` and
+  String entry bindings.
+  Reproduction (internal, not part of this public snapshot):
+  `node oracle/run_oracle.mjs --summary` or
   `oracle/cases/d1-core/vec_index_oob.rs`.
-- **Host-ABI (D4):** `hostabi/` ist ein Host-Prototyp (VFS/OPFS/Node,
-  Path/Time/Env/IO, Capabilities, ABI v1), noch nicht im Compilerpfad.
+- **Host ABI (D4):** `hostabi/` is a host prototype (VFS/OPFS/Node,
+  path/time/env/IO, capabilities, ABI v1), not yet in the compiler path.
   `node hostabi/run_hostabi.mjs` → **141/141 OK**;
-  `node hostabi/demo_hostabi.mjs` ist das End-to-End-Beispiel.
-  `fs_roundtrip` läuft als E2E-Test über Memory-, Node-, Fake-OPFS- und
-  Import-ABI-Pfad. Die File-/Handle-ABI v1 (`file_*`, `FileTable`,
-  max. 64 Handles/128 MiB) ist hostseitig fertig; im Kern fehlen
-  Handle-Typ und `std::fs::File`/`OpenOptions`. Memory-Modus-Handles sind
-  ABI-2. Checkliste: `hostabi/INTEGRATION.md`.
-- **`push_str`/`push(char)`-Speicher:** Oracle-Bench `char_iter_loop`
-  (10k×4 Zeichen) erreicht **2.000.814.080 B ≈ 2,0 GiB Guest**; 40k → 763 MiB/13 s; 5k×2
-  ≈ 250 MiB, 10k×1 (`push(char)`) ≈ 500 MiB, 100k → 441 s/4-GiB-OOM. Ursache ist die
-  O(n²)-Allokation ohne amortisiertes Wachstum (P0, Empfehlung:
-  Puffer/`format!` einmalig aufbauen).
+  `node hostabi/demo_hostabi.mjs` is the end-to-end example.
+  `fs_roundtrip` runs as an E2E test via the memory, Node, fake-OPFS, and
+  import-ABI paths. The file/handle ABI v1 (`file_*`, `FileTable`,
+  max. 64 handles/128 MiB) is complete on the host side; the core still lacks
+  the handle type and `std::fs::File`/`OpenOptions`. Memory-mode handles are
+  ABI-2. Checklist: `hostabi/INTEGRATION.md`. The `hostabi/` prototype is
+  **not part of this public snapshot**.
+- **`push_str`/`push(char)` memory:** The oracle bench `char_iter_loop`
+  (10k×4 characters) reaches **2,000,814,080 B ≈ 2.0 GiB guest**; 40k → 763 MiB/13 s; 5k×2
+  ≈ 250 MiB, 10k×1 (`push(char)`) ≈ 500 MiB, 100k → 441 s/4 GiB OOM. The cause is
+  O(n²) allocation without amortized growth (P0, recommendation:
+  build the buffer/`format!` once).
 
-## Security-Suite
+## Security suite
 
-`security/run_security.mjs` prüft ZIP/Pfad, Limits, Manifeste/Vendor, Parser,
-Build-Server, CLI (`run`/`test`/`init`/`daemon`/`build-native`), 200
-deterministische Fuzz-Fälle und den App-Korpus:
+`security/run_security.mjs` (internal, not part of this public snapshot)
+checks ZIP/path, limits, manifests/vendor, parser, build server, CLI
+(`run`/`test`/`init`/`daemon`/`build-native`), 200 deterministic fuzz cases,
+and the app corpus:
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/target"
 cargo +1.100.0 build -p wasmrustwasm
-node security/run_security.mjs              # Report: compat/security-report.json
-node security/run_security.mjs --strict     # Exit 1 bei Findings/Harness-Fehlern
+node security/run_security.mjs              # report: compat/security-report.json
+node security/run_security.mjs --strict     # exit 1 on findings/harness errors
 node security/run_security.mjs --area cli --filter <id> --keep
 ```
 
-Stand v2.613: **480 Fälle · 471 PASS · 0 FINDING · 9 INFO**, `--strict` grün.
-Die 9 INFO sind Härtungsbeobachtungen, keine Findings. F12 (`[glue] name`) ist behoben: zentrale
-Validierung in `crates/backend/src/config.rs` und im Selfhost-Treiber
-(`scripts/selfhost_build.mjs`) prüfen `[A-Za-z0-9_-]{1,128}` ohne Pfadanteile.
+As of v2.613: **480 cases · 471 PASS · 0 FINDING · 9 INFO**, `--strict` green.
+The 9 INFO entries are hardening observations, not findings. F12 (`[glue] name`) is fixed: central
+validation in `crates/backend/src/config.rs` and in the selfhost driver
+(`scripts/selfhost_build.mjs`) check `[A-Za-z0-9_-]{1,128}` without path parts.
 
 ## Differential (native C)
 
-`tests/differential.rs` (ignored) und `backend-c/native_differential.rs`
-vergleichen die Wasm-Ausführung mit dem C-Backend/native rustc. Sie sind ein
-zusätzlicher Oracle, kein Ersatz für rust100.
+`tests/differential.rs` (ignored) and `backend-c/native_differential.rs`
+compare the Wasm execution with the C backend/native rustc. They are an
+additional oracle, not a replacement for rust100.
 
 ```sh
 cargo +1.100.0 test -p compiler --test differential -- --ignored --nocapture
 cargo +1.100.0 test -p backend-c --test native_differential
 ```
 
-## Native/Plattform
+## Native/platform
 
 ```sh
 cargo +1.100.0 test -p backend-c --test native_c -- --ignored
@@ -158,37 +161,37 @@ node scripts/native_c_agent.mjs
 node scripts/native_sign.mjs --path <app> --dry-run
 ```
 
-Stand v2.613: backend-c **6/6**, CLI-E2E **56/56**, T3-native **1/1**,
-Plattformmatrix **9/9** Objekte/Archive/Manifeste (ELF/COFF/Mach-O +
-statische Archive), Reproduzierbarkeit **5/5 Ziele / 21 Artefakte**.
-Oracle-Differential **36/36**, Fuzz **335/360** (Seed 10), Bench **20/20**,
-C-vs-WASM-Differential **61 Beispiele**. Cross-Shared/-Link läuft
-mit verwaltetem Zig 0.13.0 **7/9** (2 MSVC-Skip ohne Windows-SDK); ohne Zig
-bleiben die Schritte `skip (zig fehlt)`.
+As of v2.613: backend-c **6/6**, CLI E2E **56/56**, T3 native **1/1**,
+platform matrix **9/9** objects/archives/manifests (ELF/COFF/Mach-O +
+static archives), reproducibility **5/5 targets / 21 artifacts**.
+Oracle differential **36/36**, fuzz **335/360** (seed 10), bench **20/20**,
+C-vs-WASM differential **61 examples**. Cross shared/link runs
+with managed Zig 0.13.0 **7/9** (2 MSVC skips without Windows SDK); without Zig,
+the steps remain `skip (zig missing)`.
 
-## Selfhost und Fixpoint
+## Selfhost and fixpoint
 
-Der Selfhost-Test baut den Compiler aus seinen 9 Quelldateien + Bootstrap-Entry:
+The selfhost test builds the compiler from its 9 source files + bootstrap entry:
 
 ```sh
 cargo +1.100.0 test -p compiler --test selfhost -- --ignored --skip selfhost_fixpoint
 cp target/wasmrustwasm/compiler_project.wasm target/wasmrustwasm/compiler.wasm
 ```
 
-Der Fixpoint-Test kompiliert den Quelltext mit dem erzeugten Wasm erneut und
-prüft `c2 == c3`:
+The fixpoint test compiles the source with the generated Wasm again and
+checks `c2 == c3`:
 
 ```sh
 cargo +1.100.0 test -p compiler --test selfhost selfhost_fixpoint -- --ignored --nocapture
 ```
 
-Stand v2.613: Fixpoint **19.125.539 B / 42,14 s** (c2==c3, letzter
-Messstand); Selfhost `whole` **19.122.094 B**; Guest
-**711/974 MiB** (Reserve ~1074 MiB). Das Dist-Artefakt ist
-**19.127.633 B** (SHA `4aa5c480…`). Der Fixpoint ist der stärkste
-Nachweis, dass der Compiler seine eigene Teilmenge beherrscht.
+As of v2.613: fixpoint **19,568,935 B / 53.16 s** (c2==c3, last
+measurement); selfhost `whole` **19,565,493 B**; guest
+**716/985 MiB** (reserve ~1063 MiB). The dist artifact is
+**19,571,032 B** (SHA `5c866f60…`). The fixpoint is the strongest
+proof that the compiler masters its own subset.
 
-## Browser-Smoke
+## Browser smoke
 
 ```sh
 node scripts/browser_smoke.mjs --require
@@ -197,62 +200,62 @@ node scripts/browser_smoke.mjs --require --stress
 ./scripts/p0_check.sh
 ```
 
-Der Smoke startet einen lokalen HTTP-Server, öffnet Headless-Chrome per CDP und
-prüft:
+The smoke test starts a local HTTP server, opens headless Chrome via CDP, and
+checks:
 
-- Modul-Gzip ≤ 16 MiB, Compile-Zeit < 5 s, Guest-Peak ≤ 1 GiB,
-- `run(0)`/`run(5)` exakt,
-- Worker-Abbruch, VFS/OPFS, Upload, Preview, Builder, Sandbox, Projekt-ZIP,
-- Builder-Web (`zipOk`, `loaderOk`, `persistOk`, `resetOk`, `errorOk`,
+- module gzip ≤ 16 MiB, compile time < 5 s, guest peak ≤ 1 GiB,
+- `run(0)`/`run(5)` exact,
+- worker cancel, VFS/OPFS, upload, preview, builder, sandbox, project ZIP,
+- builder web (`zipOk`, `loaderOk`, `persistOk`, `resetOk`, `errorOk`,
   `recoverOk`, `telemetryOk`, `versionsOk`, `swOk`),
-- Mobile-Budget (`guest.mobileOk`, ≤ 512 MiB),
-- optional Offline-Reload und 20k-Funktionen-Stress.
+- mobile budget (`guest.mobileOk`, ≤ 512 MiB),
+- optional offline reload and 20k-function stress.
 
-`p0_check.sh` fasst Standard/Offline/Stress zusammen und schreibt
-`compat/p0-report.json`; Firefox ist Pflicht-Cross, WebKit läuft mit
-dokumentiertem Stack-Skip (`--allow-known-stack-limit`). Der strikte
-WebKit-Lauf bleibt rot, bis die Kern-Frame-Reduktion greift.
+`p0_check.sh` combines standard/offline/stress and writes
+`compat/p0-report.json`; Firefox is mandatory cross, WebKit runs with a
+documented stack skip (`--allow-known-stack-limit`). The strict
+WebKit run remains red until the core frame reduction takes effect.
 
 ## Gates
 
-| Befehl | Umfang |
+| Command | Scope |
 |---|---|
-| `./scripts/gate.sh --quick` | Build, Compiler-Suite, rust100, Selfhost-Smoke/Whole |
-| `./scripts/gate.sh --full` | zusätzlich `check_all.sh` (C, CLI, Browser, Korpus, Agenten) |
-| `./scripts/check_all.sh` | komplette Matrix inkl. `compiler_project.wasm` |
+| `./scripts/gate.sh --quick` | build, compiler suite, rust100, selfhost smoke/whole |
+| `./scripts/gate.sh --full` | additionally `check_all.sh` (C, CLI, browser, corpus, agents) |
+| `./scripts/check_all.sh` | full matrix incl. `compiler_project.wasm` |
 
-`check_all.sh` kopiert am Ende `compiler_project.wasm` nach `compiler.wasm`.
-Danach `./scripts/dist.sh` für das öffentliche Paket.
+`check_all.sh` copies `compiler_project.wasm` to `compiler.wasm` at the end.
+Afterwards `./scripts/dist.sh` for the public package.
 
 ## Budgets
 
-| Budget | Wert |
+| Budget | Value |
 |---|---|
-| Compiler-Modul gzip | ≤ 16 MiB |
-| Browser-Compile | < 5 s (Standardprobe) |
-| Browser-Guest-Peak | ≤ 1 GiB |
-| Stress 20k Funktionen | ~230 MiB Peak, ~1,4 s |
-| Guest-Gesamtbudget | 2 GiB; Reserve = 2048 MiB − Guest-Peak |
-| Native Allokationen | werden mit `scripts/memory_report.sh`/Profilen beobachtet |
+| Compiler module gzip | ≤ 16 MiB |
+| Browser compile | < 5 s (standard probe) |
+| Browser guest peak | ≤ 1 GiB |
+| Stress 20k functions | ~230 MiB peak, ~1.4 s |
+| Guest total budget | 2 GiB; reserve = 2048 MiB − guest peak |
+| Native allocations | monitored with `scripts/memory_report.sh`/profiles |
 
-## Tests hinzufügen
+## Adding tests
 
-- Compiler-E2E: Quelle und Aufrufe in `tests/common/mod.rs` ergänzen, Exporte
-  und Asserts in `tests/codegen_run.rs` (oder der passenden Suite).
-- Neue Sprachfeatures: mindestens ein Positivfall + ein Compile-Fail-Fall.
-- rust100: neue Datei in `examples/rust100/` + Orakel laufen lassen.
-- Selfhost: nach Kernänderungen `selfhost_whole_wall` und Fixpoint.
-- Browser: Standard-Smoke reicht für die meisten Änderungen; bei SW/OPFS
-  zusätzlich `--offline`.
+- Compiler E2E: add source and calls in `tests/common/mod.rs`, exports
+  and asserts in `tests/codegen_run.rs` (or the matching suite).
+- New language features: at least one positive case + one compile-fail case.
+- rust100: new file in `examples/rust100/` + run the oracle.
+- Selfhost: after core changes, `selfhost_whole_wall` and fixpoint.
+- Browser: the standard smoke is enough for most changes; for SW/OPFS
+  additionally `--offline`.
 
-## Fehlerbehebung
+## Troubleshooting
 
-| Symptom | Lösung |
+| Symptom | Solution |
 |---|---|
-| Test findet Node nicht | Node 20+ installieren, `PATH` prüfen |
-| rustc 1.100 fehlt | `rustup toolchain install 1.100.0` |
-| Wasm invalid | `node -e "WebAssembly.validate(...)"`; Emitter/Stack-Checker prüfen |
-| Browser-Smoke SKIP | Chrome installieren oder `CHROME_BIN` setzen |
-| Cross-Browser SKIP | `npm i playwright && npx playwright install firefox` |
-| Fixpoint scheitert | Selfhost-Wall lesen; Änderung außerhalb der Teilmenge |
-| Speicher zu groß | `arena_stage_probe.mjs`, `memory_report.sh`, Budgets prüfen |
+| Test cannot find Node | Install Node 20+, check `PATH` |
+| rustc 1.100 missing | `rustup toolchain install 1.100.0` |
+| Wasm invalid | `node -e "WebAssembly.validate(...)"`; check emitter/stack checker |
+| Browser smoke SKIP | Install Chrome or set `CHROME_BIN` |
+| Cross-browser SKIP | `npm i playwright && npx playwright install firefox` |
+| Fixpoint fails | Read the selfhost wall; change is outside the subset |
+| Memory too large | `arena_stage_probe.mjs`, `memory_report.sh`, check budgets |

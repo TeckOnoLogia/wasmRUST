@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 
 function usage() {
     console.error(
-        'gebrauch: node scripts/fetch_toolchain.mjs [--manifest toolchains/zig.json]\n' +
+        'usage: node scripts/fetch_toolchain.mjs [--manifest toolchains/zig.json]\n' +
             '  [--cache-dir ~/.cache/wasmrustwasm/toolchains] [--host darwin-aarch64]\n' +
             '  [--offline] [--from-file archive] [--force] [--json] [--verify-only]'
     );
@@ -66,11 +66,11 @@ function sha256File(path) {
 
 function validateName(name) {
     if (!name || name.includes('\0') || name.includes('\\') || name.startsWith('/')) {
-        throw new Error('archiv-name ungueltig: ' + name);
+        throw new Error('archive name invalid: ' + name);
     }
     const parts = name.split('/').filter((p) => p !== '' && p !== '.');
     if (parts.some((p) => p === '..' || p.includes(':'))) {
-        throw new Error('archiv-name unsicher: ' + name);
+        throw new Error('archive name unsafe: ' + name);
     }
     return parts;
 }
@@ -87,7 +87,7 @@ function walk(root, rel = '') {
         const p = join(root, rel, name);
         const r = rel ? rel + '/' + name : name;
         const st = lstatSync(p);
-        if (st.isSymbolicLink()) throw new Error('symlink im archiv abgelehnt: ' + r);
+        if (st.isSymbolicLink()) throw new Error('symlink in archive rejected: ' + r);
         if (st.isDirectory()) out.push(...walk(root, r));
         else out.push({ path: r, bytes: st.size });
     }
@@ -100,7 +100,7 @@ function validateListing(names, strip) {
         const clean = stripName(n, strip);
         if (clean === null) continue;
         total += 1;
-        if (total > 100000) throw new Error('archiv zu viele eintraege');
+        if (total > 100000) throw new Error('archive has too many entries');
     }
 }
 
@@ -159,7 +159,7 @@ async function download(url, dest) {
         copyFileSync(url.slice('file://'.length), dest);
         return;
     }
-    if (!url.startsWith('https://')) throw new Error('download-url nicht unterstuetzt: ' + url);
+    if (!url.startsWith('https://')) throw new Error('download url not supported: ' + url);
     const res = await fetch(url, { signal: AbortSignal.timeout(900000), redirect: 'follow' });
     if (!res.ok) throw new Error('download ' + url + ': HTTP ' + res.status);
     const data = Buffer.from(await res.arrayBuffer());
@@ -182,21 +182,21 @@ function main() {
     const verifyOnly = args.includes('--verify-only');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     if (manifest.schema !== 1) throw new Error('manifest schema != 1');
-    if (!manifest.license) throw new Error('manifest license fehlt');
+    if (!manifest.license) throw new Error('manifest license missing');
     for (const key of ['kind', 'version']) {
         const v = String(manifest[key] || '');
         if (!/^[A-Za-z0-9._-]+$/.test(v) || v === '.' || v === '..') {
-            throw new Error('manifest ' + key + ' unsicher: ' + v);
+            throw new Error('manifest ' + key + ' unsafe: ' + v);
         }
     }
-    if (!/^[a-z0-9-]+$/.test(String(host || ''))) throw new Error('host-key unsicher: ' + host);
+    if (!/^[a-z0-9-]+$/.test(String(host || ''))) throw new Error('host key unsafe: ' + host);
     const entry = manifest.urls[host];
-    if (!entry) throw new Error('host ' + host + ' nicht im manifest');
-    if (!/^[0-9a-f]{64}$/i.test(entry.sha256 || '')) throw new Error('sha256 ungueltig');
+    if (!entry) throw new Error('host ' + host + ' not in the manifest');
+    if (!/^[0-9a-f]{64}$/i.test(entry.sha256 || '')) throw new Error('sha256 invalid');
     if (!Number.isFinite(entry.bytes) || entry.bytes <= 0 || entry.bytes > 512 * 1024 * 1024) {
-        throw new Error('bytes ungueltig');
+        throw new Error('bytes invalid');
     }
-    if (entry.archive !== 'zip' && entry.archive !== 'tar.xz') throw new Error('archivtyp ungueltig');
+    if (entry.archive !== 'zip' && entry.archive !== 'tar.xz') throw new Error('archive type invalid');
     const binParts = String(entry.binary || '').split('/');
     if (
         !entry.binary ||
@@ -204,18 +204,18 @@ function main() {
         entry.binary.includes('\\') ||
         binParts.some((p) => p === '..' || p === '')
     ) {
-        throw new Error('binary-pfad unsicher');
+        throw new Error('binary path unsafe');
     }
     const strip = Number(entry.strip_components ?? 1);
-    if (!Number.isInteger(strip) || strip < 0 || strip > 4) throw new Error('strip_components ungueltig');
+    if (!Number.isInteger(strip) || strip < 0 || strip > 4) throw new Error('strip_components invalid');
     if (verifyOnly) {
         const src = fromFile ?? opt(args, '--file', null);
-        if (!src) throw new Error('--verify-only braucht --from-file');
+        if (!src) throw new Error('--verify-only requires --from-file');
         return sha256File(src).then((r) => {
             const ok = r.sha256 === entry.sha256.toLowerCase() && r.bytes === entry.bytes;
             const out = { ok, path: src, bytes: r.bytes, sha256: r.sha256, expected: entry };
             if (json) console.log(JSON.stringify(out, null, 2));
-            else console.log(ok ? 'OK ' + r.sha256 + ' ' + r.bytes : 'FEHLER ' + JSON.stringify(out));
+            else console.log(ok ? 'OK ' + r.sha256 + ' ' + r.bytes : 'ERROR ' + JSON.stringify(out));
             return ok ? 0 : 1;
         });
     }
@@ -242,13 +242,13 @@ function main() {
     return (async () => {
         if (!fromFile) mkdirSync(dirname(archivePath), { recursive: true });
         if (!existsSync(archivePath)) {
-            if (offline) throw new Error('offline: archiv fehlt im cache: ' + archivePath);
+            if (offline) throw new Error('offline: archive missing in cache: ' + archivePath);
             await download(entry.url, archivePath + '.part');
             renameSync(archivePath + '.part', archivePath);
         }
         const got = await sha256File(archivePath);
         if (got.bytes !== entry.bytes || got.sha256 !== entry.sha256.toLowerCase()) {
-            throw new Error('sha256/bytes falsch: ' + JSON.stringify(got));
+            throw new Error('sha256/bytes wrong: ' + JSON.stringify(got));
         }
         const tmp = join(cacheRoot, '.tmp-' + manifest.kind + '-' + manifest.version + '-' + process.pid);
         rmSync(tmp, { recursive: true, force: true });
@@ -256,8 +256,8 @@ function main() {
         if (entry.archive === 'zip') extractZip(archivePath, tmp, strip, entry.root ?? '');
         else extractTarXz(archivePath, tmp, strip);
         const entries = walk(tmp);
-        if (entries.length > 100000) throw new Error('archiv zu gross');
-        if (!existsSync(join(tmp, entry.binary))) throw new Error('binary fehlt im archiv: ' + entry.binary);
+        if (entries.length > 100000) throw new Error('archive too large');
+        if (!existsSync(join(tmp, entry.binary))) throw new Error('binary missing in archive: ' + entry.binary);
         rmSync(installDir, { recursive: true, force: true });
         mkdirSync(dirname(installDir), { recursive: true });
         renameSync(tmp, installDir);

@@ -46,7 +46,7 @@ function json(res, status, value) {
 
 async function buildWithCargo(zipBytes) {
     const project = readZip(zipBytes);
-    if (!project.has('Cargo.toml')) throw new Error('Cargo.toml fehlt');
+    if (!project.has('Cargo.toml')) throw new Error('Cargo.toml missing');
     const dir = mkdtempSync(join(tmpdir(), 'wasmrustwasm-agent-'));
     try {
         for (const [name, data] of project) {
@@ -117,7 +117,7 @@ async function handleBuild(req, res) {
         size += c.length;
         if (size > MAX_BODY) {
             tooLarge = true;
-            json(res, 413, { error: 'projekt zu groß (max 32 MiB)' });
+            json(res, 413, { error: 'project too large (max 32 MiB)' });
             return;
         }
         chunks.push(c);
@@ -162,7 +162,7 @@ if (cliIn !== '' && cliOut !== '') {
         if (token !== '') {
             const auth = req.headers['authorization'] ?? '';
             if (auth !== 'Bearer ' + token) {
-                json(res, 401, { error: 'nicht autorisiert' });
+                json(res, 401, { error: 'unauthorized' });
                 return;
             }
         }
@@ -171,7 +171,7 @@ if (cliIn !== '' && cliOut !== '') {
             handleBuild(req, res).finally(() => { active -= 1; });
             return;
         }
-        json(res, 404, { error: 'nicht gefunden' });
+        json(res, 404, { error: 'not found' });
     });
     server.listen(port, '127.0.0.1', () => {
         console.log('rust-build-agent: http://127.0.0.1:' + port + ' (timeout=' + timeoutMs + 'ms)');

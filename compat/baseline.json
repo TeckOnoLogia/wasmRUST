@@ -4,7 +4,7 @@
     "rust": "1.110.0",
     "cargo": "1.110.0",
     "status": "planned",
-    "note": "Am 19.11.2026 nicht auf static.rust-lang.org verfügbar (HTTP 404). Bootstrap 1.100.0 bis zur Veröffentlichung."
+    "note": "Not available on static.rust-lang.org on 2026-11-19 (HTTP 404). Bootstrap 1.100.0 until publication."
   },
   "bootstrap": {
     "rust": "1.100.0",
@@ -15,80 +15,130 @@
     "rustcSha256": "574f8ce13814c332aa5e63445f68ce7fee7c506f802d6135194731d2ae8370ad",
     "cargoSha256": "ad0566b5b484db86c6787b2c77d96c753c31193b23f36d121a334ecadaf6c788"
   },
-  "editions": ["2015", "2018", "2021", "2024"],
-  "profiles": ["dev", "release"],
+  "editions": [
+    "2015",
+    "2018",
+    "2021",
+    "2024"
+  ],
+  "profiles": [
+    "dev",
+    "release"
+  ],
   "targets": [
     {
       "triple": "wasm32-unknown-unknown",
       "role": "wasm",
       "required": true,
-      "artifacts": ["wasm", "js", "d.ts", "html"]
+      "artifacts": [
+        "wasm",
+        "js",
+        "d.ts",
+        "html"
+      ]
     },
     {
       "triple": "aarch64-apple-darwin",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "dylib", "a", "app"]
+      "artifacts": [
+        "exe",
+        "dylib",
+        "a",
+        "app"
+      ]
     },
     {
       "triple": "x86_64-apple-darwin",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "dylib", "a", "app"]
+      "artifacts": [
+        "exe",
+        "dylib",
+        "a",
+        "app"
+      ]
     },
     {
       "triple": "x86_64-unknown-linux-gnu",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "so", "a"]
+      "artifacts": [
+        "exe",
+        "so",
+        "a"
+      ]
     },
     {
       "triple": "aarch64-unknown-linux-gnu",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "so", "a"]
+      "artifacts": [
+        "exe",
+        "so",
+        "a"
+      ]
     },
     {
       "triple": "x86_64-unknown-linux-musl",
       "role": "desktop-static",
       "required": true,
-      "artifacts": ["exe-static"]
+      "artifacts": [
+        "exe-static"
+      ]
     },
     {
       "triple": "aarch64-unknown-linux-musl",
       "role": "desktop-static",
       "required": true,
-      "artifacts": ["exe-static"]
+      "artifacts": [
+        "exe-static"
+      ]
     },
     {
       "triple": "x86_64-pc-windows-msvc",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "dll", "lib"]
+      "artifacts": [
+        "exe",
+        "dll",
+        "lib"
+      ]
     },
     {
       "triple": "aarch64-pc-windows-msvc",
       "role": "desktop",
       "required": true,
-      "artifacts": ["exe", "dll", "lib"]
+      "artifacts": [
+        "exe",
+        "dll",
+        "lib"
+      ]
     },
     {
       "triple": "wasm32-wasip1",
       "role": "wasm-wasi",
       "required": false,
-      "artifacts": ["wasm"]
+      "artifacts": [
+        "wasm"
+      ]
     },
     {
       "triple": "aarch64-linux-android",
       "role": "mobile",
       "required": false,
-      "artifacts": ["so"]
+      "artifacts": [
+        "so"
+      ]
     },
     {
       "triple": "aarch64-apple-ios",
       "role": "mobile",
       "required": false,
-      "artifacts": ["a", "dylib"]
+      "artifacts": [
+        "a",
+        "dylib"
+      ]
     }
   ],
   "sources": {

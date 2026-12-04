@@ -1,34 +1,34 @@
-# Benutzung
+# Usage
 
 ## CLI
 
 ```
-wasmrustwasm — rust projekt (zip) -> wasm + js glue (zip)
+wasmrustwasm — rust project (zip) -> wasm + js glue (zip)
 
 wasmrustwasm build <in.zip> [-o out.zip] [--json]
                [--glue minimal|bindgen]
                [--target <triple>] [--dev] [--features a,b]
                [--name <crate>] [--allow-unsupported]
-wasmrustwasm run <zip|ordner|datei.rs> [--main <export>] [--arg <wert>]...
+wasmrustwasm run <zip|folder|file.rs> [--main <export>] [--arg <value>]...
                [--json] [--timeout-ms <n>] [--features a,b] [--dev]
                [--name <crate>] [--allow-unsupported]
-wasmrustwasm test [ordner|zip|datei.rs] [--test <datei>] [--filter <substr>]
+wasmrustwasm test [folder|zip|file.rs] [--test <file>] [--filter <substr>]
                [--json] [--timeout-ms <n>]
 wasmrustwasm doctor [--json] [--require]
-wasmrustwasm init <ordner> [--force] [--with-tests] [--json]
+wasmrustwasm init <folder> [--force] [--with-tests] [--json]
 wasmrustwasm probe <in.zip|Cargo.toml>
-wasmrustwasm check <in.zip|datei.rs> [--json] [--allow-unsupported]
-wasmrustwasm ir-check <in.zip|datei.rs>
+wasmrustwasm check <in.zip|file.rs> [--json] [--allow-unsupported]
+wasmrustwasm ir-check <in.zip|file.rs>
 wasmrustwasm emit-c <in.zip> [-o out.c]
-wasmrustwasm ir-emit <in.zip|datei.rs> [-o out.wasm]
+wasmrustwasm ir-emit <in.zip|file.rs> [-o out.wasm]
 wasmrustwasm build-native <in.zip> [-o out-dir] [--binary <export>]
                [--run <n>] [--app] [--cc clang] [--target <triple>] [--link] [--shared]
 wasmrustwasm serve [--host <addr>] [--port <n>]
 wasmrustwasm daemon
 ```
 
-Status v2.613: `run` und `test` sind als Teilmenge **done** (Tooling
-**11/11**, CLI-E2E **56/56**); `build-native` bleibt `partial`.
+Status v2.613: `run` and `test` are **done** as a subset (tooling
+**11/11**, CLI E2E **56/56**); `build-native` remains `partial`.
 
 ### build
 
@@ -37,15 +37,15 @@ wasmrustwasm build app.zip -o out.zip
 wasmrustwasm build app.zip -o out.zip --dev --json
 ```
 
-Das Ausgabe-ZIP ist immer **Store-only** und enthält standardmäßig:
+The output ZIP is always **store-only** and contains by default:
 
-- `<name>.wasm` — das Modul,
-- `<name>.js` — Minimal-Glue (Load/Instantiate, `EXPORTS`),
-- `<name>.d.ts` — TypeScript-Deklarationen,
-- `index.html` — kleine Demo.
+- `<name>.wasm` — the module,
+- `<name>.js` — minimal glue (load/instantiate, `EXPORTS`),
+- `<name>.d.ts` — TypeScript declarations,
+- `index.html` — small demo.
 
-`--glue bindgen` nur verwenden, wenn wasm-bindgen im Spiel ist; der
-wasmrustwasm-Standardpfad nutzt `minimal`.
+Only use `--glue bindgen` when wasm-bindgen is involved; the
+wasmrustwasm default path uses `minimal`.
 
 ### run
 
@@ -55,21 +55,21 @@ wasmrustwasm run demo.zip --main run --arg 5 --json
 wasmrustwasm run src/lib.rs --arg 5
 ```
 
-Baut das Projekt über denselben Backend-Pfad wie `build` (ZIP, Ordner oder
-einzelne `.rs`-Datei), instanziiert das Wasm in Node und ruft den Export auf
-(Standard `run`). Ausgaben:
+Builds the project through the same backend path as `build` (ZIP, folder, or
+individual `.rs` file), instantiates the Wasm in Node, and calls the export
+(default `run`). Outputs:
 
-- menschlich: `run(5) = 6`
+- human: `run(5) = 6`
 - `--json`: `ok`, `code`, `message`, `data.export`, `data.args`,
   `data.result`, `data.wasm_bytes`, `data.warnings`
 
-`--arg` ist wiederholbar. Integer sind standardmäßig `i32`; Suffixe `i32`,
-`i64`, `f32`, `f64` wählen den Typ (`5i64`, `2.5f32`), Floats ohne Suffix
-sind `f64`. Die Argumentanzahl wird gegen die Wasm-Exportsignatur geprüft;
-`i32` wird bei einem `i64`-Parameter zu `i64` erweitert. `i64`-Ergebnisse
-werden im JSON als String ausgegeben. `--timeout-ms` beendet Node nach der
-Frist (Default 10000). T4/Registry-Ablehnung und `--allow-unsupported`
-verhalten sich wie bei `build`.
+`--arg` is repeatable. Integers default to `i32`; the suffixes `i32`,
+`i64`, `f32`, `f64` select the type (`5i64`, `2.5f32`); floats without a
+suffix are `f64`. The argument count is checked against the Wasm export
+signature; `i32` is widened to `i64` for an `i64` parameter. `i64` results
+are emitted in JSON as a string. `--timeout-ms` terminates Node after the
+deadline (default 10000). T4/registry rejection and `--allow-unsupported`
+behave as with `build`.
 
 ### test
 
@@ -79,15 +79,15 @@ wasmrustwasm test demo --filter smoke --json
 wasmrustwasm test demo.zip --test tests/smoke.rs
 ```
 
-Sucht `tests/*.rs` (Ordner/ZIP) oder nutzt `--test`. Jede Datei wird
-kompiliert; exportierte Funktionen
-`#[no_mangle] pub extern "C" fn test_*() -> i32` werden ohne Argumente
-aufgerufen. `0` ist PASS, jeder andere Wert FAIL.
-`--filter <substr>` filtert Testnamen, `--json` liefert `passed`, `failed`
-und `tests` (Datei, Name, Status, Wert, Meldung). Exitcode 1 bei Fehlern.
-`#[test]` ist **nicht** Teil der Teilmenge; die Meldung verweist auf das
-`test_*`-Harness. Testdateien werden als eigenständige Quellen kompiliert
-(kein Cargo-Testcrate/Import der Bibliothek).
+Searches `tests/*.rs` (folder/ZIP) or uses `--test`. Each file is
+compiled; exported functions
+`#[no_mangle] pub extern "C" fn test_*() -> i32` are called without arguments.
+`0` is PASS, any other value is FAIL.
+`--filter <substr>` filters test names, `--json` returns `passed`, `failed`,
+and `tests` (file, name, status, value, message). Exit code 1 on errors.
+`#[test]` is **not** part of the subset; the message points to the
+`test_*` harness. Test files are compiled as standalone sources
+(no Cargo test crate/import of the library).
 
 ### doctor
 
@@ -96,11 +96,11 @@ wasmrustwasm doctor
 wasmrustwasm doctor --json --require
 ```
 
-Prüft `rustc`/`cargo` (Toolchain 1.100.0), das Target
+Checks `rustc`/`cargo` (toolchain 1.100.0), the target
 `wasm32-unknown-unknown`, `node`, `clang`, `ar`, `llvm-ar`, `zig`,
-Schreibrechte und `dist/`. Tabelle oder JSON (`data.checks` mit
-`name`/`required`/`ok`/`detail`). Ohne `--require` ist der Exitcode 0;
-mit `--require` und fehlenden Pflichtteilen 1. Keine Netzwerkzugriffe.
+write permissions, and `dist/`. Table or JSON (`data.checks` with
+`name`/`required`/`ok`/`detail`). Without `--require` the exit code is 0;
+with `--require` and missing required parts, 1. No network access.
 
 ### init
 
@@ -110,12 +110,12 @@ wasmrustwasm init demo --with-tests
 wasmrustwasm init demo --force --json
 ```
 
-`--with-tests` legt zusätzlich `tests/smoke.rs` an; ohne diese Datei meldet
-`test demo` bewusst `keine tests/*.rs gefunden`.
+`--with-tests` additionally creates `tests/smoke.rs`; without this file,
+`test demo` deliberately reports `keine tests/*.rs gefunden`.
 
-Erzeugt `Cargo.toml`, `wasmrustwasm.toml`, `src/lib.rs` (`run(n) = n + 1`),
-`README.md` und optional `tests/smoke.rs`. Nicht-leere Verzeichnisse werden
-nur mit `--force` überschrieben. Danach:
+Creates `Cargo.toml`, `wasmrustwasm.toml`, `src/lib.rs` (`run(n) = n + 1`),
+`README.md`, and optionally `tests/smoke.rs`. Non-empty directories are
+only overwritten with `--force`. Afterwards:
 
 ```sh
 wasmrustwasm run demo --arg 5   # 6
@@ -129,8 +129,8 @@ wasmrustwasm check app.zip --json
 wasmrustwasm check src/lib.rs
 ```
 
-`check` liefert strukturierte Diagnosen (Phase, Meldung, Zeile/Spalte) und einen
-Exitcode ungleich 0 bei Fehlern. `--json` ist für Tools/CI gedacht.
+`check` returns structured diagnostics (phase, message, line/column) and a
+non-zero exit code on errors. `--json` is intended for tools/CI.
 
 ### probe
 
@@ -139,8 +139,8 @@ wasmrustwasm probe app.zip
 wasmrustwasm probe Cargo.toml
 ```
 
-Klassifiziert das Projekt in T0–T4, erkennt `build.rs`, Proc-Macros,
-dev-/build-dependencies, Workspace-Member und Pfad-Dependency-Rekursion.
+Classifies the project into T0–T4, detects `build.rs`, proc macros,
+dev/build dependencies, workspace members, and path-dependency recursion.
 
 ### ir-check / ir-emit / emit-c
 
@@ -151,9 +151,9 @@ wasmrustwasm emit-c app.zip -o out.c
 clang out.c -o app
 ```
 
-`ir-check` lowerd alle Funktionen in die IR-Arenen und prüft die IDs.
-`ir-emit` schreibt direkt ein Wasm-Modul. `emit-c` erzeugt C99 für die native
-Teilmenge.
+`ir-check` lowers all functions into the IR arenas and verifies the IDs.
+`ir-emit` writes a Wasm module directly. `emit-c` produces C99 for the native
+subset.
 
 ### build-native
 
@@ -162,13 +162,14 @@ wasmrustwasm build-native app.zip -o out --binary run --run 5
 wasmrustwasm build-native app.zip -o out --app
 ```
 
-Erzeugt über den C-Emitter und clang `.c`, Objekt, Shared Library, statische
-Bibliothek, optional Binary/`.app` und ein Paketmanifest
-(`out/<name>.native.json`). `--link`/`--shared`/`--target` nutzen `zig cc`,
-wenn vorhanden (Cross-Ziele); ohne `zig` bleiben Objekt/Archiv/Manifest und der
-Schritt wird als Skip gemeldet. Reproduzierbarkeit: `node scripts/native_repro.mjs`.
+Produces, via the C emitter and clang, `.c`, object, shared library, static
+library, optionally a binary/`.app`, and a package manifest
+(`out/<name>.native.json`). `--link`/`--shared`/`--target` use `zig cc`
+when available (cross targets); without `zig`, the object/archive/manifest
+remain and the step is reported as a skip. Reproducibility:
+`node scripts/native_repro.mjs`.
 
-Verwaltete Toolchains:
+Managed toolchains:
 
 ```sh
 wasmrustwasm toolchain list --json
@@ -179,11 +180,11 @@ wasmrustwasm build-native app.zip -o out --target x86_64-unknown-linux-musl \
   --shared --link --toolchain zig
 ```
 
-Cache, Offline, Pruefsummen und Plugin-Provider:
+Cache, offline mode, checksums, and plugin providers:
 [`native.md`](native.md#toolchains-addon).
-Status v2.613: Managed Zig 0.13.0, Matrix **7/9** Shared+Link
-(MSVC ohne Windows-SDK Skip); `mingw`/`musl-gcc` sind PATH-only
-System-Provider (`toolchains/system-providers.json`).
+Status v2.613: managed Zig 0.13.0, matrix **7/9** shared+link
+(MSVC without Windows SDK skip); `mingw`/`musl-gcc` are PATH-only
+system providers (`toolchains/system-providers.json`).
 
 ### serve / daemon
 
@@ -192,47 +193,47 @@ wasmrustwasm serve --host 127.0.0.1 --port 8080
 wasmrustwasm daemon
 ```
 
-`serve` ist ein eingebetteter HTTP-Build-Server (`/health`, `POST /build`,
-optional `/build-native`, `/build-source`). `daemon` spricht zeilenbasiertes
+`serve` is an embedded HTTP build server (`/health`, `POST /build`,
+optional `/build-native`, `/build-source`). `daemon` speaks line-based
 JSON-RPC (`ping`, `check`, `build`, `native`).
 
-### JSON-Schema (run/test/doctor/init)
+### JSON schema (run/test/doctor/init)
 
-Neue Befehle verwenden ein stabiles Umschlagformat:
+The new commands use a stable envelope format:
 
 ```json
 { "ok": true, "code": "OK", "message": "", "data": { } }
 ```
 
-Fehler: `ok=false`, `code` z. B. `E_RUN_ARGS`, `E_RUN_EXPORT`,
+Errors: `ok=false`, `code` e.g. `E_RUN_ARGS`, `E_RUN_EXPORT`,
 `E_RUN_TRAP`, `E_RUN_TIMEOUT`, `E_TEST_FAILED`, `E_TEST_EMPTY`,
-`E_DOCTOR_REQUIRED`, `E_INIT_EXISTS`; `message` ist deutsch. `data` enthält
-die befehlsspezifischen Felder (`export`/`args`/`result`, `passed`/`failed`/
-`tests`, `checks`, `path`/`files`). Diagnosen aus dem Compiler bleiben
+`E_DOCTOR_REQUIRED`, `E_INIT_EXISTS`; `message` is in German. `data` contains
+the command-specific fields (`export`/`args`/`result`, `passed`/`failed`/
+`tests`, `checks`, `path`/`files`). Diagnostics from the compiler remain
 `P001`/`T001`/`G001`/`E001`.
 
-## ZIP-Regeln
+## ZIP rules
 
-| Regel | Wert |
+| Rule | Value |
 |---|---|
-| Eingabe | Store **und** Deflate tolerant |
-| Ausgabe | immer Store-only (Methode 0) |
-| max. Dateien | 4096 |
-| max. Dateigröße | 128 MiB |
-| max. Gesamtgröße | 512 MiB |
-| Pfade | kein `..`, keine absoluten Pfade |
-| Cargo-Root | Root oder genau ein Top-Level-Ordner; tiefere Manifeste als Fallback |
+| Input | tolerant of Store **and** Deflate |
+| Output | always store-only (method 0) |
+| max. files | 4096 |
+| max. file size | 128 MiB |
+| max. total size | 512 MiB |
+| paths | no `..`, no absolute paths |
+| Cargo root | root or exactly one top-level folder; deeper manifests as fallback |
 
-Mehrere Top-Level-Kandidaten sind ein Fehler. Ein Projekt-ZIP enthält
-`Cargo.toml` und `src/*.rs`; bei bin-only-Projekten (`src/main.rs`) wird
-`main()` kompiliert und `__main_entry` exportiert.
+Multiple top-level candidates are an error. A project ZIP contains
+`Cargo.toml` and `src/*.rs`; for bin-only projects (`src/main.rs`),
+`main()` is compiled and `__main_entry` is exported.
 
 ## Manifest `wasmrustwasm.toml`
 
 ```toml
 [glue]
 mode = "minimal"      # minimal | bindgen
-name = "demo"         # optional; sonst Cargo-/Target-Name
+name = "demo"         # optional; otherwise Cargo/target name
 
 [build]
 target = "wasm32-unknown-unknown"
@@ -246,51 +247,50 @@ debug-assertions = true
 debug-assertions = false
 ```
 
-Weitere Einstellungen kommen aus `Cargo.toml` (Features, `[lib] name`,
-`[[bin]] name`, Workspace-Member, Pfad-Dependencies).
+Further settings come from `Cargo.toml` (features, `[lib] name`,
+`[[bin]] name`, workspace members, path dependencies).
 
-`[glue] name` ist auf `[A-Za-z0-9_-]{1,128}` beschränkt; Pfadanteile,
-Leerzeichen, Quoting/Newlines und Injection-Zeichen werden mit einem
-deutschen Manifest-Fehler abgelehnt (F12). `--name` überschreibt den
-Crate-Namen; der daraus abgeleitete Default-Glue-Name wird auf dieselbe
-Zeichenklasse normalisiert. `build-native` verwendet denselben validierten
-Namen für `.c`/`.o`/Bibliotheken/Manifest und schreibt ausschließlich unter
-`out`.
+`[glue] name` is restricted to `[A-Za-z0-9_-]{1,128}`; path components,
+whitespace, quoting/newlines, and injection characters are rejected with a
+German manifest error (F12). `--name` overrides the crate name; the derived
+default glue name is normalized to the same character class. `build-native`
+uses the same validated name for `.c`/`.o`/libraries/manifest and writes
+exclusively under `out`.
 
 ## Tiers
 
-| Tier | Bedeutung | Verhalten |
+| Tier | Meaning | Behavior |
 |---|---|---|
-| T0 | keine externen Abhängigkeiten, keine Build-Skripte | voll unterstützt |
-| T1 | nur Pfad-Abhängigkeiten/Workspace-Member | voll unterstützt |
-| T2 | Standardbibliothek/System-APIs | Teilmenge (Std-Matrix) |
-| T3 | Registry-/Vendor-Abhängigkeiten | nur mit `vendor/<name>`-Quellen |
-| T4 | `build.rs`, Proc-Macros, native Deps | **klare Ablehnung**; `--allow-unsupported` erzwingt |
+| T0 | no external dependencies, no build scripts | fully supported |
+| T1 | path dependencies/workspace members only | fully supported |
+| T2 | standard library/system APIs | subset (std matrix) |
+| T3 | registry/vendor dependencies | only with `vendor/<name>` sources |
+| T4 | `build.rs`, proc macros, native deps | **clear rejection**; `--allow-unsupported` forces |
 
-`probe` liefert die Einordnung; `build`/`check` lehnen T4 und Registry-Deps ohne
-Vendor-Quellen ab.
+`probe` returns the classification; `build`/`check` reject T4 and registry deps
+without vendor sources.
 
-### Cargo-Parität (T1/T3)
+### Cargo parity (T1/T3)
 
-- Pfad-Dependencies dürfen `..` enthalten; `probe` und `build` normalisieren sie.
-- Vendor-Quellen: `vendor/<name>` bzw. `<crate>/vendor/<name>`; zusätzlich wird
-  `[source.vendored-sources] directory = "…"` aus `.cargo/config.toml` gelesen.
-- `package = "real_pkg"`-Aliase und Bindestrich-Keys (`foo-bar` → `foo_bar::…`)
-  werden aufgelöst; Key/Package-Mismatch wird abgelehnt.
-- `[lib] path`, `[[bin]] path`, `[lib] name`, `[[bin]] name` und
-  `[profile.*] debug-assertions` werden berücksichtigt.
-- Target-spezifische Dependencies werden nach Zielplattform gefiltert; inaktive
-  Deps zählen nicht als T4.
-- Cross-Crate-Funktionen müssen **qualifiziert** aufgerufen werden
-  (`dep::value()`); unqualifizierte Aufrufe sind ein Fehler
-  (Cargo-Modul-Semantik).
-- Features sind pro Crate isoliert; `pkg?/feat` auf einer nicht-optionalen
-  Dependency wird wie bei Cargo abgelehnt.
-- T4 umfasst zusätzlich `links` und `crate-type = ["staticlib"]`.
+- Path dependencies may contain `..`; `probe` and `build` normalize them.
+- Vendor sources: `vendor/<name>` or `<crate>/vendor/<name>`; additionally,
+  `[source.vendored-sources] directory = "…"` is read from `.cargo/config.toml`.
+- `package = "real_pkg"` aliases and hyphen keys (`foo-bar` → `foo_bar::…`)
+  are resolved; key/package mismatch is rejected.
+- `[lib] path`, `[[bin]] path`, `[lib] name`, `[[bin]] name`, and
+  `[profile.*] debug-assertions` are honored.
+- Target-specific dependencies are filtered by target platform; inactive
+  deps do not count as T4.
+- Cross-crate functions must be called **qualified**
+  (`dep::value()`); unqualified calls are an error
+  (Cargo module semantics).
+- Features are isolated per crate; `pkg?/feat` on a non-optional
+  dependency is rejected as with Cargo.
+- T4 additionally includes `links` and `crate-type = ["staticlib"]`.
 
-## JS-API (`dist/wasmrust.js`)
+## JS API (`dist/wasmrust.js`)
 
-Der Treiber ist ein ES-Modul (durch `dist/package.json` auch in Node ESM).
+The driver is an ES module (also Node ESM via `dist/package.json`).
 
 ```js
 import { createRunner, loadRunner, RunnerError } from './wasmrust.js';
@@ -298,31 +298,31 @@ import { createRunner, loadRunner, RunnerError } from './wasmrust.js';
 
 ### `createRunner(source, options?)`
 
-`source` ist `Uint8Array`, `ArrayBuffer` oder `WebAssembly.Module`.
-Optionen:
+`source` is a `Uint8Array`, `ArrayBuffer`, or `WebAssembly.Module`.
+Options:
 
-| Option | Bedeutung |
+| Option | Meaning |
 |---|---|
-| `imports` | Wasm-Imports (Standard: `{}`) |
-| `maxSourceBytes` | Limit für Quelltext |
-| `maxWasmBytes` | Limit für erzeugtes Wasm |
-| `maxMemoryBytes` | Limit für den Guest-Speicher |
+| `imports` | Wasm imports (default: `{}`) |
+| `maxSourceBytes` | limit for source text |
+| `maxWasmBytes` | limit for generated Wasm |
+| `maxMemoryBytes` | limit for guest memory |
 
-Rückgabe (Promise):
+Return (Promise):
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `compile(src)` | Quelltext → `Uint8Array` (Wasm) |
-| `instantiate(bytes, imports?)` | Wasm instanziieren |
-| `run(src, exportName?, args?, imports?)` | kompilieren, instanziieren, Funktion aufrufen |
-| `evalNumber(body, n?)` | `run(n)`-Hilfe für `i32` |
-| `instance` | letzte Instanz |
-| `exports` | Exporte des Compilers |
+| `compile(src)` | source text → `Uint8Array` (Wasm) |
+| `instantiate(bytes, imports?)` | instantiate Wasm |
+| `run(src, exportName?, args?, imports?)` | compile, instantiate, call function |
+| `evalNumber(body, n?)` | `run(n)` helper for `i32` |
+| `instance` | last instance |
+| `exports` | compiler exports |
 
 ### `loadRunner(url?, options?)`
 
-Lädt `compiler.wasm` per `fetch` (Browser) und ruft `createRunner` auf.
-Standard-URL ist `./compiler.wasm` relativ zum Modul.
+Loads `compiler.wasm` via `fetch` (browser) and calls `createRunner`.
+The default URL is `./compiler.wasm` relative to the module.
 
 ### Node
 
@@ -343,52 +343,52 @@ console.log(await runner.run(src, 'run', [5])); // 6
 import { loadRunner } from './dist/wasmrust.js';
 
 const runner = await loadRunner();          // ./compiler.wasm
-const wasm = runner.compile(quelle);
-const wert = await runner.run(quelle, 'run', [5]);
+const wasm = runner.compile(source);
+const value = await runner.run(source, 'run', [5]);
 ```
 
-Der Browser-Builder nutzt denselben Treiber im Web-Worker; siehe
+The browser builder uses the same driver in a web worker; see
 [`browser.md`](browser.md).
 
-## Host-ABI (D4, Prototyp)
+## Host ABI (D4, prototype)
 
-`hostabi/` enthält den hostseitigen Prototyp für `fs`, `path`, `time`, `env`
-und `io`, VFS/OPFS/Node-Adapter, Capabilities und ABI v1. Er ist noch nicht
-in `build`/`run` verdrahtet; die D6-APIs `std::path`/`std::time`/`std::env`
-bleiben im Kern offen.
+`hostabi/` (internal, not part of this public snapshot) contains the host-side
+prototype for `fs`, `path`, `time`, `env`, and `io`, VFS/OPFS/Node adapters,
+capabilities, and ABI v1. It is not yet wired into `build`/`run`; the D6 APIs
+`std::path`/`std::time`/`std::env` remain open in the core.
 
 ```sh
 node hostabi/run_hostabi.mjs    # 141/141 OK
-node hostabi/demo_hostabi.mjs   # FS/Clock/Env/IO/ABI/File-Handle
+node hostabi/demo_hostabi.mjs   # FS/Clock/Env/IO/ABI/File handle
 ```
 
-ABI v1 nutzt `wasmrust.*`-Importe oder den HostEnv-Block im Speicher
-(Zeiger 1016); Capabilities sind Default Deny. `fs_roundtrip` läuft als
-E2E-Test über Memory-, Node-, Fake-OPFS- und Import-ABI-Pfad. Die
-File-/Handle-ABI **v1** ist hostseitig fertig
+ABI v1 uses `wasmrust.*` imports or the HostEnv block in memory
+(pointer 1016); capabilities are default deny. `fs_roundtrip` runs as an
+E2E test across the memory, Node, fake OPFS, and import-ABI paths. The
+file/handle ABI **v1** is finished on the host side
 (`file_open/read/write/seek/tell/flush/close`, `FileTable`, max. 64
-Handles/128 MiB, Modus-Deny); im Kern fehlen Handle-Typ und
-`std::fs::File`/`OpenOptions`. Memory-Modus-Handles sind ABI-2. Die
-Integrationscheckliste (std-Pfade, Path/Duration/`io::Error`,
-Result-Signaturen, Result-Match, `HostRuntime`/Capabilities,
-Kern-Handle-Typ, Native-libc) steht in `hostabi/INTEGRATION.md`; Details:
+handles/128 MiB, mode deny); the core still lacks the handle type and
+`std::fs::File`/`OpenOptions`. Memory-mode handles are ABI-2. The
+integration checklist (std paths, Path/Duration/`io::Error`,
+Result signatures, Result match, `HostRuntime`/capabilities,
+core handle type, native libc) is in `hostabi/INTEGRATION.md`; details:
 `hostabi/REPORT.md`, `hostabi/ABI.md`.
 
-## Fehlercodes
+## Error codes
 
 | Code | Phase |
 |---|---|
-| `P001` | Parser |
-| `C001` | Compile/Projekt |
-| `T001` | Typecheck |
-| `G001` | Codegen/Emit |
-| `E001` | Projekt/IO |
-| `B001` | Build/Backend |
+| `P001` | parser |
+| `C001` | compile/project |
+| `T001` | typecheck |
+| `G001` | codegen/emit |
+| `E001` | project/IO |
+| `B001` | build/backend |
 
-Die Meldungen sind deutsch; `--json` liefert `phase`, `message`, `line`, `col`
-und `code`.
+The messages are in German; `--json` returns `phase`, `message`, `line`, `col`,
+and `code`.
 
-## Sicherheits-Suite
+## Security suite
 
 ```sh
 cargo +1.100.0 build -p wasmrustwasm
@@ -396,38 +396,39 @@ node security/run_security.mjs
 node security/run_security.mjs --strict
 ```
 
-Stand v2.613: **480 Fälle / 471 PASS / 0 FINDING / 9 INFO**, `--strict` grün.
-Die Suite deckt ZIP/Pfad, Limits, Manifeste/Vendor, Parser, Build-Server, CLI
-(`run`/`test`/`init`/`daemon`/`build-native`), Fuzz und den App-Korpus
-(50 Apps) ab.
-F12 (`[glue] name`) ist behoben. Details: [`testing.md`](testing.md#security-suite).
+As of v2.613: **480 cases / 471 PASS / 0 FINDING / 9 INFO**, `--strict` green.
+The internal `security/` suite (not part of this public snapshot) covers
+ZIP/path, limits, manifests/vendor, parser, build server, CLI
+(`run`/`test`/`init`/`daemon`/`build-native`), fuzzing, and the app corpus
+(50 apps).
+F12 (`[glue] name`) is fixed. Details: [`testing.md`](testing.md#security-suite).
 
-## Grenzen
+## Limits
 
-Die unterstützte Sprache und Std-API sind in [`subset.md`](subset.md) und
-[`std-api.md`](std-api.md) dokumentiert. Kurz: keine beliebigen Crates, kein
-`build.rs`/Proc-Macros, kein vollständiges Rust/LLVM, keine Threads/Netz/Zeit,
-keine echten Trait-Objekt-Vtables, kein Refcount-Drop. Panics erzeugen einen
-Wasm-Trap ohne Meldung. Offen sind außerdem `std::path`/`std::time`/
-`std::env` (D6; 34 Oracle-Fälle), Async-Randfälle (D7), verkettete
-Option-/Result-Adapter, String-Feld-Methoden, Tupel-Rückgaben mit `String`,
-`Vec<char>` per `collect`; `push_str`/`push(char)`
-sind für String-Lokale und by-value `mut String`-Parameter amortisiert
-(40k/100k → 42–46 ms, 64 MiB), der Fallback für Felder/Vec/`&mut`/Rückgaben
-bleibt O(n²).
-Beim Vec-Index sind **23/23 Orakelfälle grün** (Skalar-/Named-/Byte-/
-VecVec-Store, `LoadAt`, Doppelindex, `StrSlice`); zusätzlich sind
-`v[i].len()`/`is_empty()` und `Vec::with_capacity`-Überläufe abgesichert.
-Die `entry()`-Bindungsform (`let mut c = entry(); *c += 1`) schreibt zurück;
-offen bleiben Inline-`*m.entry(..) += 1` und String-Entry-Bindungen.
-Die Host-ABI (`hostabi/`) ist Prototyp (141/141 Tests), nicht im
-Compilerpfad; die File-/Handle-ABI v1 (`file_*`) ist hostseitig fertig,
-der Kern-Handle-Typ fehlt.
+The supported language and std API are documented in [`subset.md`](subset.md)
+and [`std-api.md`](std-api.md). In short: no arbitrary crates, no
+`build.rs`/proc macros, no full Rust/LLVM, no threads/net/time,
+no real trait-object vtables, no refcount drop. Panics produce a
+Wasm trap without a message. Also open are `std::path`/`std::time`/
+`std::env` (D6; 34 oracle cases), async edge cases (D7), chained
+Option/Result adapters, String field methods, tuple returns with `String`,
+`Vec<char>` via `collect`; `push_str`/`push(char)`
+are amortized for String locals and by-value `mut String` parameters
+(40k/100k → 42–46 ms, 64 MiB), the fallback for fields/Vec/`&mut`/returns
+remains O(n²).
+For the Vec index, **23/23 oracle cases are green** (scalar/named/byte/
+VecVec store, `LoadAt`, double index, `StrSlice`); additionally,
+`v[i].len()`/`is_empty()` and `Vec::with_capacity` overflows are guarded.
+The `entry()` binding form (`let mut c = entry(); *c += 1`) writes back;
+open remain inline `*m.entry(..) += 1` and String entry bindings.
+The host ABI (`hostabi/`, internal) is a prototype (141/141 tests), not in the
+compiler path; the file/handle ABI v1 (`file_*`) is finished on the host side,
+the core handle type is missing.
 
-## Weiterlesen
+## Further reading
 
-- [`tutorial-t0.md`](tutorial-t0.md) — Einstieg mit einem T0-Projekt
-- [`std-api.md`](std-api.md) — unterstützte Std-APIs
-- [`deployment.md`](deployment.md) — Browser/Node/native ausliefern
-- [`native.md`](native.md) — C-Backend, Cross-Targets, Packaging
-- [`releases.md`](releases.md) — Änderungen und Migration
+- [`tutorial-t0.md`](tutorial-t0.md) — getting started with a T0 project
+- [`std-api.md`](std-api.md) — supported std APIs
+- [`deployment.md`](deployment.md) — shipping browser/Node/native
+- [`native.md`](native.md) — C backend, cross targets, packaging
+- [`releases.md`](releases.md) — changes and migration

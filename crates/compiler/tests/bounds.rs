@@ -223,7 +223,7 @@ fn run(case: &str) -> String {
     std::fs::create_dir_all(&dir).expect("tmp");
     let wp = dir.join(format!("{case}.wasm"));
     std::fs::write(&wp, &wasm).expect("write wasm");
-    let js = dir.join("run.cjs");
+    let js = dir.join(format!("run_{case}.cjs"));
     let script = "const fs=require('fs');\n\
                   const b=fs.readFileSync(process.argv[2]);\n\
                   const name=process.argv[3];\n\

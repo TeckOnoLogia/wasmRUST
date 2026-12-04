@@ -1,28 +1,28 @@
 {
   "schema": 1,
   "kind": "arena-stage",
-  "generated": "2026-12-04T18:12:27.140Z",
+  "generated": "2026-12-04T21:13:09.692Z",
   "node_stack_kb": 4000,
   "stages": {
     "stage_parse": {
       "ok": true,
-      "value": 1394,
-      "memMiB": 234,
-      "delta": 170
+      "value": 1402,
+      "memMiB": 236,
+      "delta": 172
     },
     "stage_check": {
       "ok": true,
-      "value": 1403,
-      "memMiB": 711,
-      "delta": 647
+      "value": 1411,
+      "memMiB": 716,
+      "delta": 652
     },
     "stage_emit": {
       "ok": true,
-      "value": 19120610,
-      "memMiB": 974,
-      "delta": 910
+      "value": 19564006,
+      "memMiB": 985,
+      "delta": 921
     }
   },
-  "peak_mib": 974,
+  "peak_mib": 985,
   "all_ok": true
 }
