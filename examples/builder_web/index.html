@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wasmRUST — Browser-Builder</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .banner { padding: .5rem 1rem; background: #ffd; color: #220; display: flex; gap: .75rem; align-items: center; }
+    .banner[hidden] { display: none; }
+    #progress { width: 100%; height: .7rem; }
+    #error { color: #b00020; background: #f002; padding: .5rem; white-space: pre-wrap; border-radius: 6px; }
+    #error[hidden] { display: none; }
+    header { padding: 1rem 1.25rem; border-bottom: 1px solid #8884; }
+    header h1 { margin: 0 0 .25rem; font-size: 1.25rem; }
+    header p { margin: 0; opacity: .75; }
+    main { display: grid; grid-template-columns: 320px 1fr; gap: 1rem; padding: 1rem 1.25rem; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    aside, section { min-width: 0; }
+    fieldset { border: 1px solid #8884; border-radius: 6px; margin: .75rem 0; padding: .5rem .75rem; }
+    legend { padding: 0 .25rem; opacity: .8; }
+    .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .35rem 0; }
+    button { font: inherit; padding: .3rem .6rem; }
+    input[type=text], input:not([type]), #compiler, #newfile { font: inherit; padding: .25rem .4rem; flex: 1 1 8rem; min-width: 6rem; }
+    #name { width: 8rem; flex: 0 0 auto; }
+    #editor { width: 100%; height: 22rem; box-sizing: border-box; font: inherit; padding: .6rem; tab-size: 4; }
+    #log { min-height: 3rem; max-height: 10rem; overflow: auto; background: #8881; padding: .5rem; border-radius: 6px; white-space: pre-wrap; }
+    #files { list-style: none; margin: 0; padding: 0; }
+    #files li { display: flex; gap: .25rem; margin: .15rem 0; }
+    #files li button:first-child { flex: 1; text-align: left; }
+    #status { min-height: 1.2em; }
+    .hint { margin: .25rem 0; opacity: .7; font-size: .9em; }
+    #runout { min-height: 1.2em; background: #8881; padding: .5rem; border-radius: 6px; white-space: pre-wrap; }
+    #stats { margin: .25rem 0; opacity: .85; }
+    a[hidden] { display: none; }
+    a { margin-right: .75rem; }
+    details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="update" class="banner" hidden>
+    Neue Version verfügbar.
+    <button id="reload">Neu laden</button>
+</div>
+<header>
+    <h1>wasmRUST — Browser-Builder</h1>
+    <p>Rust-Teilmenge (T0/T1) im Browser zu WASM kompilieren — ohne Build-Server.</p>
+</header>
+<main>
+    <aside>
+        <div class="row">
+            <label>Projekt <input id="name" value="demo"></label>
+        </div>
+        <div class="row">
+            <button id="build" disabled>Bauen</button>
+            <button id="cancel" disabled>Abbrechen</button>
+        </div>
+        <p id="status">bereit.</p>
+        <p id="storage">Speicher: –</p>
+        <progress id="progress" max="100" value="0"></progress>
+        <fieldset>
+            <legend>compiler.wasm</legend>
+            <div class="row">
+                <input id="compiler" placeholder="URL oder Pfad zu compiler.wasm">
+            </div>
+            <div class="row">
+                <label>Datei wählen <input id="compilerFile" type="file" accept=".wasm,application/wasm"></label>
+            </div>
+        </fieldset>
+        <details open>
+            <summary>Dateien</summary>
+            <ul id="files"></ul>
+            <div class="row">
+                <input id="newfile" placeholder="src/name.rs">
+                <button id="addfile">+</button>
+            </div>
+        </details>
+        <div class="row">
+            <label>Projekt importieren <input id="import" type="file" accept=".zip,application/zip"></label>
+        </div>
+        <div class="row">
+            <button id="export">Projekt als ZIP</button>
+            <button id="reset">Projekt zurücksetzen</button>
+        </div>
+        <details>
+            <summary>Versionen (lokal)</summary>
+            <div class="row">
+                <button id="savever">Version speichern</button>
+                <select id="versions" aria-label="Projektversionen"></select>
+            </div>
+            <div class="row">
+                <button id="restorever">Wiederherstellen</button>
+                <button id="delver">Löschen</button>
+                <button id="exportver">Exportieren</button>
+            </div>
+            <p id="verstatus" class="hint">keine Versionen</p>
+        </details>
+        <details>
+            <summary>Diagnose (opt-in, lokal)</summary>
+            <div class="row">
+                <label><input id="telemetry" type="checkbox"> Telemetrie lokal sammeln</label>
+            </div>
+            <div class="row">
+                <button id="telemetryExport">Exportieren</button>
+                <button id="telemetryClear">Löschen</button>
+            </div>
+            <p id="telemetryStatus" class="hint">aus (opt-in, keine PII)</p>
+        </details>
+    </aside>
+    <section>
+        <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Rust-Quelltext …"></textarea>
+        <pre id="log">bereit.</pre>
+        <pre id="error" hidden></pre>
+        <fieldset>
+            <legend>Ergebnis</legend>
+            <p id="stats">noch kein Build.</p>
+            <div class="row">
+                <label>n = <input id="n" type="number" value="5" style="width:5em"></label>
+                <button id="run" disabled>Ausführen</button>
+            </div>
+            <pre id="runout"></pre>
+            <div class="row">
+                <a id="dlwasm" hidden>WASM herunterladen</a>
+                <a id="dlloader" hidden>loader.js herunterladen</a>
+                <a id="dlzip" hidden>Alles als ZIP</a>
+            </div>
+        </fieldset>
+    </section>
+</main>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

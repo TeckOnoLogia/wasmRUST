@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://127.0.0.1:8787 http://localhost:8787; style-src 'unsafe-inline'">
+<title>wasmrustwasm Builder</title>
+<style>
+body { font-family: ui-monospace, monospace; margin: 2rem; max-width: 70rem; }
+textarea { width: 100%; height: 18rem; }
+input { width: 16rem; }
+pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>wasmrustwasm Builder</h1>
+<p>Kompiliert ein Rust-Snippet im Browser über den lokalen Build-Server
+(<code>scripts/build_server.mjs</code>) und lädt das ZIP mit
+<code>wasm</code>, <code>js</code>, <code>d.ts</code> und <code>index.html</code>.</p>
+
+<p>
+  <label>Server: <input id="server" value="http://127.0.0.1:8787"></label>
+  <label>Name: <input id="name" value="demo"></label>
+</p>
+<p><label>Quelle (<code>src/lib.rs</code>):<br>
+<textarea id="source">#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: i32 = 0;
+    let mut i: i32 = 0;
+    while i <= n {
+        s += i;
+        i += 1;
+    }
+    s
+}
+</textarea></label></p>
+<p><button id="build">Bauen</button> <a id="download" hidden>ZIP herunterladen</a></p>
+<p><button id="export">Projekt exportieren (ZIP)</button>
+   <label>Projekt importieren: <input id="import" type="file" accept=".zip"></label></p>
+<pre id="out">bereit.</pre>
+
+<script type="module">
+const out = document.getElementById('out');
+const link = document.getElementById('download');
+let lastUrl = '';
+
+const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c >>> 0;
+    }
+    return t;
+})();
+function crc32(bytes) {
+    let c = 0xffffffff;
+    for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+}
+function zipStore(files) {
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const [name, text] of files) {
+        const data = new TextEncoder().encode(text);
+        const nb = new TextEncoder().encode(name);
+        const crc = crc32(data);
+        const local = new Uint8Array(30);
+        const dv = new DataView(local.buffer);
+        dv.setUint32(0, 0x04034b50, true);
+        dv.setUint16(4, 20, true);
+        dv.setUint16(6, 0x0800, true);
+        dv.setUint32(14, crc, true);
+        dv.setUint32(18, data.length, true);
+        dv.setUint32(22, data.length, true);
+        dv.setUint16(26, nb.length, true);
+        parts.push(local, nb, data);
+        central.push({ name, nb, crc, len: data.length, off: offset });
+        offset += local.length + nb.length + data.length;
+    }
+    const cd = [];
+    for (const c of central) {
+        const h = new Uint8Array(46);
+        const dv = new DataView(h.buffer);
+        dv.setUint32(0, 0x02014b50, true);
+        dv.setUint16(4, 20, true);
+        dv.setUint16(6, 20, true);
+        dv.setUint16(8, 0x0800, true);
+        dv.setUint32(16, c.crc, true);
+        dv.setUint32(20, c.len, true);
+        dv.setUint32(24, c.len, true);
+        dv.setUint16(28, c.nb.length, true);
+        cd.push(h, c.nb);
+    }
+    let cdLen = 0;
+    for (const c of cd) cdLen += c.length;
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, central.length, true);
+    ev.setUint16(10, central.length, true);
+    ev.setUint32(12, cdLen, true);
+    ev.setUint32(16, offset, true);
+    return new Blob([...parts, ...cd, eocd], { type: 'application/zip' });
+}
+function unzipStore(buf) {
+    const u8 = new Uint8Array(buf);
+    const dv = new DataView(u8.buffer);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= 0; i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0) throw new Error('zip: EOCD fehlt');
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const out = new Map();
+    for (let i = 0; i < count; i++) {
+        if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('zip: central-header ungueltig');
+        const method = dv.getUint16(p + 10, true);
+        const crc = dv.getUint32(p + 16, true);
+        const size = dv.getUint32(p + 24, true);
+        const nameLen = dv.getUint16(p + 28, true);
+        const extraLen = dv.getUint16(p + 30, true);
+        const commentLen = dv.getUint16(p + 32, true);
+        const localOff = dv.getUint32(p + 42, true);
+        const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen));
+        if (method !== 0) throw new Error('zip: nur store (methode 0) unterstuetzt: ' + name);
+        const lName = dv.getUint16(localOff + 26, true);
+        const lExtra = dv.getUint16(localOff + 28, true);
+        const start = localOff + 30 + lName + lExtra;
+        const data = u8.subarray(start, start + size);
+        if (crc32(data) !== crc) throw new Error('zip: CRC falsch fuer ' + name);
+        out.set(name, new TextDecoder().decode(data));
+        p += 46 + nameLen + extraLen + commentLen;
+    }
+    return out;
+}
+function exportProject() {
+    const meta = JSON.stringify({
+        schema: 1,
+        kind: 'wasmrustwasm-builder',
+        server: document.getElementById('server').value,
+        name: document.getElementById('name').value || 'demo',
+    }, null, 2);
+    const blob = zipStore([
+        ['builder.json', meta],
+        ['src/lib.rs', document.getElementById('source').value],
+        ['README.txt', 'wasmrustwasm builder import: src/lib.rs + builder.json\n'],
+    ]);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (document.getElementById('name').value || 'demo') + '-projekt.zip';
+    a.click();
+    URL.revokeObjectURL(url);
+    out.textContent = 'export: ' + blob.size + ' bytes';
+}
+async function importProject(file) {
+    try {
+        const files = unzipStore(await file.arrayBuffer());
+        const src = files.get('src/lib.rs');
+        if (!src) throw new Error('src/lib.rs fehlt');
+        const meta = files.get('builder.json');
+        if (meta) {
+            const v = JSON.parse(meta);
+            if (v.kind !== 'wasmrustwasm-builder') throw new Error('unbekanntes format');
+            if (v.server) document.getElementById('server').value = v.server;
+            if (v.name) document.getElementById('name').value = v.name;
+        }
+        document.getElementById('source').value = src;
+        save();
+        out.textContent = 'import ok: ' + files.size + ' dateien';
+    } catch (e) {
+        out.textContent = 'import fehler: ' + (e && e.message ? e.message : e);
+    }
+}
+
+const KEY = 'wasmrustwasm.builder.v1';
+function save() {
+    try {
+        localStorage.setItem(KEY, JSON.stringify({
+            server: document.getElementById('server').value,
+            name: document.getElementById('name').value,
+            source: document.getElementById('source').value,
+        }));
+    } catch {
+        // speicher gesperrt
+    }
+}
+function restore() {
+    try {
+        const raw = localStorage.getItem(KEY);
+        if (!raw) return;
+        const v = JSON.parse(raw);
+        if (v.server) document.getElementById('server').value = v.server;
+        if (v.name) document.getElementById('name').value = v.name;
+        if (v.source) document.getElementById('source').value = v.source;
+    } catch {
+        // ungültig
+    }
+}
+restore();
+for (const id of ['server', 'name', 'source']) {
+    document.getElementById(id).addEventListener('input', save);
+}
+
+document.getElementById('export').addEventListener('click', exportProject);
+document.getElementById('import').addEventListener('change', async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (file) await importProject(file);
+});
+
+document.getElementById('build').addEventListener('click', async () => {
+    save();
+    const server = document.getElementById('server').value.replace(/\/+$/, '');
+    const name = document.getElementById('name').value || 'demo';
+    const source = document.getElementById('source').value;
+    out.textContent = 'baue …';
+    link.hidden = true;
+    if (lastUrl) {
+        URL.revokeObjectURL(lastUrl);
+        lastUrl = '';
+    }
+    try {
+        const resp = await fetch(server + '/build-source?name=' + encodeURIComponent(name), {
+            method: 'POST',
+            headers: { 'content-type': 'text/plain' },
+            body: source,
+        });
+        if (!resp.ok) {
+            const text = await resp.text();
+            throw new Error(resp.status + ': ' + text);
+        }
+        const zip = await resp.arrayBuffer();
+        const cached = resp.headers.get('x-cache') ?? '?';
+        out.textContent =
+            'ok: ' + zip.byteLength + ' bytes (cache=' + cached + ')\n' +
+            'artefakt: ' + (resp.headers.get('x-artifact-name') ?? name);
+        lastUrl = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+        link.href = lastUrl;
+        link.download = name + '-wasm.zip';
+        link.hidden = false;
+    } catch (e) {
+        out.textContent = 'fehler: ' + (e && e.message ? e.message : e);
+    }
+});
+</script>
+</body>
+</html>

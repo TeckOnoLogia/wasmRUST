@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>wasmrustwasm Browser-Smoke</title>
+<style>
+body { font-family: ui-monospace, monospace; margin: 2rem; }
+pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>wasmrustwasm Browser-Smoke</h1>
+<h2>Builder: Editor → Build → Download/Preview (H1)</h2>
+<p>
+  <label>n = <input id="un" type="number" value="5"></label>
+  <input id="newfile" placeholder="src/name.rs">
+  <button id="addfile">Datei anlegen</button>
+  <button id="build">Build</button>
+  <a id="download">Download wasm</a>
+</p>
+<ul id="filelist"></ul>
+<textarea id="editor" rows="10" cols="80"></textarea>
+<pre id="logs">bereit.</pre>
+<h2>Smoke-Ergebnis</h2>
+<p>compiler.wasm im Browser: T0-Beispiel kompilieren, instanziieren, ausführen.</p>
+<pre id="out">lade compiler.wasm …</pre>
+<script type="module" src="/ui.mjs"></script>
+</body>
+</html>

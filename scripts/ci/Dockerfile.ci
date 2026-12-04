@@ -1,0 +1,46 @@
+# REL-9: lokaler Linux-CI-Runner (kein GitHub-Runner noetig).
+# Basis: rustc/cargo 1.100.0 + Node 22 (aus dem offiziellen Node-Image) +
+# clang/binutils/python3 fuer C-Backend und release.sh.
+FROM rust:1.100.0-bookworm
+
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+RUN dpkg --add-architecture amd64 \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        clang \
+        lld \
+        binutils \
+        python3 \
+        ruby \
+        make \
+        musl-dev \
+        musl-dev:amd64 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN rustup target add wasm32-unknown-unknown
+
+# Debian-clang findet die multiarch-musl-Header nicht automatisch; fuer
+# --target=*musl den passenden -isystem-Pfad ergaenzen (restliche Ziele
+# bleiben unveraendert).
+RUN printf '%s\n' \
+    '#!/bin/sh' \
+    'for arg in "$@"; do' \
+    '  case "$arg" in' \
+    '    *musl*)' \
+    '      arch=x86_64' \
+    '      case "$arg" in *aarch64*) arch=aarch64 ;; esac' \
+    '      exec /usr/bin/clang -isystem "/usr/include/${arch}-linux-musl" "$@"' \
+    '      ;;' \
+    '  esac' \
+    'done' \
+    'exec /usr/bin/clang "$@"' > /usr/local/bin/clang \
+    && chmod +x /usr/local/bin/clang
+
+ENV CARGO_TERM_COLOR=always
+ENV SOURCE_DATE_EPOCH=1796083200
+WORKDIR /work

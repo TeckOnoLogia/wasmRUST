@@ -1,0 +1,295 @@
+{
+  "schema": 1,
+  "kind": "rel-platform-snapshot",
+  "label": "linux",
+  "generated": "2026-12-01T00:00:00.000Z",
+  "sourceDateEpoch": 1796083200,
+  "version": "2.611",
+  "platform": {
+    "label": "linux",
+    "os": "linux",
+    "arch": "arm64",
+    "ci": true,
+    "node": "v22.23.5"
+  },
+  "toolchain": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "node": "v22.23.5",
+    "clang": "Debian clang version 14.0.6",
+    "python3": "Python 3.11.2",
+    "zig": "",
+    "os": "linux",
+    "arch": "arm64",
+    "ci": true
+  },
+  "toolchainAddon": {
+    "version": "0.13.0",
+    "license": "MIT",
+    "manifestSha256": "b068f187188f3117d888d55782b3cd3ae7a17f3a24cb2b32e0993d1b0d4e156a",
+    "host": "linux-aarch64",
+    "hostArchive": {
+      "sha256": "041ac42323837eb5624068acd8b00cd5777dac4cf91179e8dad7a7e90dd0c556",
+      "bytes": 43090688,
+      "archive": "tar.xz"
+    },
+    "installed": false,
+    "targets": 9
+  },
+  "sourceDigest": "6306a3ef7f45ee80f75e5da00367117cf77c09b3e50c68003574393e6440a16c",
+  "compilerWasm": {
+    "path": "compiler.wasm",
+    "bytes": 16731240,
+    "sha256": "e3f225bb260276991f1a88ee8c18a9ea8b4e3137ff367a12de6dc74d8a57c997"
+  },
+  "release": {
+    "files": 68,
+    "bytes": 17213321,
+    "primaryArtifacts": 9,
+    "nativeTargets": 10
+  },
+  "portable": {
+    "files": [
+      {
+        "path": "LICENSE",
+        "bytes": 1082,
+        "sha256": "e28156e23833500a9fd4b54d92fc5963bc78bd43ae4160fa3fea8fa306387efa"
+      },
+      {
+        "path": "LICENSES.md",
+        "bytes": 5860,
+        "sha256": "576966d60063727140901a19a23b4ffa4e99b2c71cce9335a640969b5a673dc4"
+      },
+      {
+        "path": "TOOLCHAIN-ADDON.json",
+        "bytes": 2675,
+        "sha256": "c677adf9b711bb438a7c8b8a8e61bd075f105eb82f1f59a998245ce358aaf181"
+      },
+      {
+        "path": "compiler.wasm",
+        "bytes": 16731240,
+        "sha256": "e3f225bb260276991f1a88ee8c18a9ea8b4e3137ff367a12de6dc74d8a57c997"
+      },
+      {
+        "path": "corpus-report.json",
+        "bytes": 380,
+        "sha256": "71fae332777765311d0417e0bba6b5768827dfb4c8559fd296818d19bab34451"
+      },
+      {
+        "path": "h5-builder-zip.json",
+        "bytes": 427,
+        "sha256": "8e90850dd36b863f5740b12c7243881ce62d438ee5bbd24b49f19d1f280ca735"
+      },
+      {
+        "path": "i3-fuzz.json",
+        "bytes": 490,
+        "sha256": "132c1f95f6c1f72432846754eeefa8d20fe67319396b6200308c486b92cbd980"
+      },
+      {
+        "path": "j1-checklist.json",
+        "bytes": 5386,
+        "sha256": "eb3dc30079e64be22015443c8b7f7039205a58a568743ab4b4136bce02abff33"
+      },
+      {
+        "path": "j2-std-report.json",
+        "bytes": 99051,
+        "sha256": "304921a0296f3919e4a43ae7da062ad2c0c972cf6402e78a7033dfdde8116de4"
+      },
+      {
+        "path": "j5-budgets.json",
+        "bytes": 980,
+        "sha256": "71cf7f086f07a0810b0aed2b6929c99bc4ee6f96d8aba988c8dc9a07d10f1e42"
+      },
+      {
+        "path": "native/aarch64-apple-darwin/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/aarch64-apple-darwin/demo.native.json",
+        "bytes": 1003,
+        "sha256": "046d67f0ab94ad6d62fb58300c44ed60b65b5f4a6e16ba443ef84423c478c04c"
+      },
+      {
+        "path": "native/aarch64-apple-darwin/demo_aarch64-apple-darwin.a",
+        "bytes": 518,
+        "sha256": "c0aade90ed9b74c935be8fdd3d4dc69c2e22a73b2321b97ced9d286645db2086"
+      },
+      {
+        "path": "native/aarch64-apple-darwin/demo_aarch64-apple-darwin.o",
+        "bytes": 360,
+        "sha256": "a70817112c917fe866e4dca200bfefa7cf292621f5891c4c09a290b960910e3e"
+      },
+      {
+        "path": "native/aarch64-pc-windows-msvc/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/aarch64-pc-windows-msvc/demo.native.json",
+        "bytes": 1014,
+        "sha256": "fb006bb3c0125718855f413eaca1e6a683d081a48cd71125f7e956d9ae1c4da1"
+      },
+      {
+        "path": "native/aarch64-pc-windows-msvc/demo_aarch64-pc-windows-msvc.lib",
+        "bytes": 654,
+        "sha256": "9f7d846a9aca8a3a294730ee8aabf1817040ab05b52e90ee15a30eac66149645"
+      },
+      {
+        "path": "native/aarch64-pc-windows-msvc/demo_aarch64-pc-windows-msvc.o",
+        "bytes": 422,
+        "sha256": "dc7a7284744888fa6c46ebd95d57c0a08dc843a95812af28b76200bdd1757280"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-gnu/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-gnu/demo.native.json",
+        "bytes": 1018,
+        "sha256": "71ec4d95f7fe0edefa2ec696bcd3680a44081baf94aaa4b80b2443235853b390"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-gnu/demo_aarch64-unknown-linux-gnu.a",
+        "bytes": 994,
+        "sha256": "3738cb7cd319d41f955129a7b9b95fc75167e8e7e33fd323a199f856524bd75a"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-gnu/demo_aarch64-unknown-linux-gnu.o",
+        "bytes": 760,
+        "sha256": "41d82e7dff35604ab2dcdc1ad718b3fe4962d33c2a6fc830c5cc2558d7c13245"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-musl/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-musl/demo.native.json",
+        "bytes": 1021,
+        "sha256": "6dfae8ebe4b3214e0698c22aed1c0f52586fff7d36f939297b9e2869db613c48"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-musl/demo_aarch64-unknown-linux-musl.a",
+        "bytes": 996,
+        "sha256": "c8d94a56dd63fb1ac91ef6d6227904e0e78329ddf5503033b39cd29563dd3d01"
+      },
+      {
+        "path": "native/aarch64-unknown-linux-musl/demo_aarch64-unknown-linux-musl.o",
+        "bytes": 760,
+        "sha256": "41d82e7dff35604ab2dcdc1ad718b3fe4962d33c2a6fc830c5cc2558d7c13245"
+      },
+      {
+        "path": "native/x86_64-apple-darwin/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/x86_64-apple-darwin/demo.native.json",
+        "bytes": 1000,
+        "sha256": "23622b1389a44d3d921991bb2e599b0fd038b4bf1b2a94f2a0e987a69f0f7381"
+      },
+      {
+        "path": "native/x86_64-apple-darwin/demo_x86_64-apple-darwin.a",
+        "bytes": 500,
+        "sha256": "4f21bb34f7c36245a65b6d71f45bbb9b3c6c4f40a6595ae385b6e627db59bbb2"
+      },
+      {
+        "path": "native/x86_64-apple-darwin/demo_x86_64-apple-darwin.o",
+        "bytes": 344,
+        "sha256": "9e6a136e34f92bdbcafcfce4066f3164a0a09d91bf1d45a89ae27bf2c0ddff72"
+      },
+      {
+        "path": "native/x86_64-pc-windows-gnu/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/x86_64-pc-windows-gnu/demo.native.json",
+        "bytes": 1008,
+        "sha256": "c8ac4dc87bd9b6c41038348e2cd4e9abe5bb4473dcd1bbfd0a5e2215133fba1c"
+      },
+      {
+        "path": "native/x86_64-pc-windows-gnu/demo_x86_64-pc-windows-gnu.lib",
+        "bytes": 576,
+        "sha256": "06c7ad636c8a2dcd27d5e862a410d1270d6e6e997a121e78ea19f54d6e2bc181"
+      },
+      {
+        "path": "native/x86_64-pc-windows-gnu/demo_x86_64-pc-windows-gnu.o",
+        "bytes": 418,
+        "sha256": "722952ba58b73fd1f68128ea89c68def879820f1efa15e368c5ca603e4e21803"
+      },
+      {
+        "path": "native/x86_64-pc-windows-msvc/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/x86_64-pc-windows-msvc/demo.native.json",
+        "bytes": 1011,
+        "sha256": "ed16bf910561947c0c3ad6642b1080aabec1703785539449094dbafbb3a84903"
+      },
+      {
+        "path": "native/x86_64-pc-windows-msvc/demo_x86_64-pc-windows-msvc.lib",
+        "bytes": 578,
+        "sha256": "9763dba1b22a31a297a521e73c0d54e6d56788f34d98983c39e946bbb2c15805"
+      },
+      {
+        "path": "native/x86_64-pc-windows-msvc/demo_x86_64-pc-windows-msvc.o",
+        "bytes": 418,
+        "sha256": "722952ba58b73fd1f68128ea89c68def879820f1efa15e368c5ca603e4e21803"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-gnu/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-gnu/demo.native.json",
+        "bytes": 1015,
+        "sha256": "709754561e41811c31359f664dd85e0f169f7af69d1b4f561b7dafb5a4420039"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-gnu/demo_x86_64-unknown-linux-gnu.a",
+        "bytes": 938,
+        "sha256": "84429440e8c195e87eaaeb151502b7d5727541f8aeb7987918e6332e956fc6f9"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-gnu/demo_x86_64-unknown-linux-gnu.o",
+        "bytes": 704,
+        "sha256": "876370f93dba597334c05e07c6c0d8e2d2afa62f7750f8ac52220a47ba94b9e8"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-musl/demo.c",
+        "bytes": 6957,
+        "sha256": "d75f1cd759fcc601d5b6bdd5904cdab70b70f90aaed2224b97fb571f445c33e2"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-musl/demo.native.json",
+        "bytes": 1018,
+        "sha256": "1cb4db06f6af1cba68d01e09b746c13e7d3284b644cd7ad5e5362e2746ac1877"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-musl/demo_x86_64-unknown-linux-musl.a",
+        "bytes": 938,
+        "sha256": "9f8ad2f8a57828b1e2ef8f563c4313d6f0fef22e323e745c4b174188af5e4594"
+      },
+      {
+        "path": "native/x86_64-unknown-linux-musl/demo_x86_64-unknown-linux-musl.o",
+        "bytes": 704,
+        "sha256": "876370f93dba597334c05e07c6c0d8e2d2afa62f7750f8ac52220a47ba94b9e8"
+      }
+    ],
+    "hash": "7ff37b1064887d3a30759dbce95a6d53cab47e9098e22fdbca764cfcf1bcdbbc",
+    "bytes": 16930874,
+    "coreHash": "671398b43a6cd6ac46702ab6b9ea486cda37150c91af144b16efa636d467e568",
+    "coreFiles": 10,
+    "crossHash": "9e799d2d4905bc345e1f4339a4952fd5273e6b0a5581dd5f2df099d7989cb95d",
+    "crossFiles": 36
+  },
+  "notes": [
+    "portable = compiler.wasm + Cross-native + Lizenzen + Reports (ohne native/host/**, manifest/attestation/checksums)",
+    "Host-/Tagesdatum-Dateien bleiben aussen vor"
+  ]
+}

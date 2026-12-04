@@ -1,0 +1,394 @@
+{
+  "schema": 1,
+  "kind": "rel-ci",
+  "generated": "2026-12-01T00:00:00.000Z",
+  "sourceDateEpoch": 1796083200,
+  "host": {
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "node": "v22.23.1",
+    "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "python3": "Python 3.9.6",
+    "zig": "",
+    "os": "darwin",
+    "arch": "arm64",
+    "ci": false
+  },
+  "profile": "release",
+  "workflowParity": {
+    "expected": 15,
+    "missing": [],
+    "workflowCheck": true,
+    "ok": true
+  },
+  "runs": [
+    {
+      "label": "host-darwin-arm64",
+      "platform": "darwin-arm64",
+      "executed": true,
+      "steps": [
+        {
+          "id": "toolchain",
+          "status": "ok",
+          "durationMs": 425,
+          "exitCode": 0,
+          "signal": null,
+          "command": "bash -lc set -e; rustc +1.100.0 --version; cargo +1.100.0 --version; node --version; python3 --version; clang --version | head -1; (ar --version || llvm-ar --version) 2>/dev/null | head -1",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "build",
+          "status": "ok",
+          "durationMs": 123,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 build --workspace --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "test-compiler",
+          "status": "ok",
+          "durationMs": 8458,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p compiler --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "test-backend",
+          "status": "ok",
+          "durationMs": 144,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p backend --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "test-backend-wasmrustwasm",
+          "status": "ok",
+          "durationMs": 122,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p backend-wasmrustwasm --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "test-cli",
+          "status": "ok",
+          "durationMs": 3203,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p wasmrustwasm --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "test-backend-c",
+          "status": "ok",
+          "durationMs": 28265,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p backend-c --locked",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "native-c-ignored",
+          "status": "ok",
+          "durationMs": 599,
+          "exitCode": 0,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p backend-c --test native_c -- --ignored",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "selfhost-smoke",
+          "status": "skip",
+          "durationMs": 0,
+          "exitCode": null,
+          "signal": null,
+          "command": "cargo +1.100.0 test -p compiler --test selfhost selfhost_run_smoke -- --ignored --nocapture",
+          "skipReason": "Workflow: selfhost smoke nur auf Linux (host erneut im Linux-Job)",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "native-repro",
+          "status": "ok",
+          "durationMs": 1043,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/native_repro.mjs",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "native-matrix",
+          "status": "ok",
+          "durationMs": 3858,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/platform_matrix.mjs",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "workflow-check",
+          "status": "ok",
+          "durationMs": 208,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/ci/workflow_check.mjs",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "release-selftest",
+          "status": "skip",
+          "durationMs": 0,
+          "exitCode": null,
+          "signal": null,
+          "command": "node -e 0",
+          "skipReason": "--skip-selftest (separat ausgefuehrt)",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "release-build",
+          "status": "ok",
+          "durationMs": 1716,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/ci/release.mjs --out release --with-compiler --skip-native",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "release-reports",
+          "status": "ok",
+          "durationMs": 60,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/ci/release_reports.mjs --release release",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        },
+        {
+          "id": "release-snapshot",
+          "status": "ok",
+          "durationMs": 187,
+          "exitCode": 0,
+          "signal": null,
+          "command": "node scripts/ci/repro_platform.mjs --from release --label darwin-arm64 --out compat/rel-platform-host.json",
+          "skipReason": "",
+          "tail": "",
+          "error": ""
+        }
+      ],
+      "ok": true,
+      "executedSteps": 14,
+      "skippedSteps": 2,
+      "failedSteps": 0
+    },
+    {
+      "label": "linux-arm64",
+      "platform": "linux/arm64",
+      "executed": true,
+      "ok": true,
+      "skipped": false,
+      "durationMs": 75839,
+      "exitCode": 0,
+      "steps": [
+        {
+          "id": "toolchain",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "build",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "test-compiler",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "test-backend",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "test-backend-wasmrustwasm",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "test-cli",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "test-backend-c",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "selfhost-smoke",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "native-repro",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "native-matrix",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "workflow-check",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "release-build",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "release-reports",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        },
+        {
+          "id": "release-snapshot",
+          "status": "ok",
+          "durationMs": null,
+          "exitCode": null,
+          "tail": "",
+          "command": "",
+          "skipReason": ""
+        }
+      ],
+      "executedSteps": 14,
+      "failedSteps": 0
+    },
+    {
+      "label": "windows-x86_64",
+      "platform": "windows-x86_64",
+      "executed": false,
+      "ok": false,
+      "skipped": true,
+      "reason": "kein lokaler Windows-Runner; Workflow windows-2022 vorbereitet (COFF/Signatur)",
+      "steps": []
+    }
+  ],
+  "crossPlatform": {
+    "ok": true,
+    "skipped": false,
+    "report": "compat/rel-repro-platform.json",
+    "step": {
+      "id": "repro-platform-compare",
+      "status": "ok",
+      "durationMs": 38,
+      "exitCode": 0,
+      "signal": null,
+      "command": "node scripts/ci/repro_platform.mjs --compare compat/rel-platform-host.json,compat/rel-platform-linux.json --out compat/rel-repro-platform.json",
+      "skipReason": "",
+      "tail": "",
+      "error": ""
+    }
+  },
+  "checks": {
+    "workflowParity": true,
+    "workflowCheck": true,
+    "host": true,
+    "linux": true,
+    "windows": "skip (kein Runner)",
+    "crossPlatform": true
+  },
+  "problems": [],
+  "skips": [],
+  "ok": true,
+  "notes": [
+    "Host-Schritte spiegeln ci.yml/release.yml; Linux laeuft im Docker-Image scripts/ci/Dockerfile.ci",
+    "Windows ist lokal nicht ausfuehrbar; COFF/Signatur bleibt CI-/Owner-Aufgabe",
+    "Keine Secrets, keine Netzwerkpflicht in Standard-Tests (Docker-Image-Build ausgenommen)",
+    "Cross-Platform vergleicht portable Dateien ohne native/host/**"
+  ]
+}

@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "kind": "browser-smoke",
+  "generated": "2026-12-04T18:23:29.075Z",
+  "browser": {
+    "bin": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "cdp": "Chrome/158.0.8127.89",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+  },
+  "sample": {
+    "path": "examples/browser_smoke/sample.rs",
+    "bytes": 255,
+    "expected": {
+      "run0": 0,
+      "run5": 30
+    }
+  },
+  "compiler": {
+    "path": "./dist/compiler.wasm",
+    "bytes": 19127633,
+    "gzipBytes": 2441209,
+    "budgetGzipBytes": 16777216,
+    "ok": true
+  },
+  "build": {
+    "wasmBytes": 638,
+    "buildMs": 991.9000000059605,
+    "compileMs": 853.5,
+    "budgetMs": 5000,
+    "ok": true,
+    "progressPhases": [
+      "loading-compiler",
+      "compiling"
+    ],
+    "progressOk": true,
+    "initialMemoryBytes": 67108864,
+    "peakMemoryBytes": 67108864
+  },
+  "worker": {
+    "abortOk": true,
+    "aborted": true,
+    "rebuildOk": true,
+    "rebuildRun5": 30
+  },
+  "project": {
+    "ok": true,
+    "files": [
+      "src/extra.rs",
+      "src/lib.rs"
+    ],
+    "multiFile": true,
+    "multiRun": 16,
+    "reloadFiles": [
+      "src/extra.rs",
+      "src/lib.rs"
+    ],
+    "reloadOk": true,
+    "runAfterReload": 16
+  },
+  "sandbox": {
+    "ok": true,
+    "ready": true,
+    "capabilityDenied": true,
+    "isolated": true,
+    "capabilityBuildRun": 36,
+    "cspEvalBlocked": true,
+    "cspInlineBlocked": true,
+    "deniedError": "capability verweigert"
+  },
+  "builder": {
+    "ok": true,
+    "run": 36,
+    "n": 5,
+    "validated": true,
+    "downloadName": "editor-result.wasm",
+    "hasBlobUrl": true,
+    "editorBytes": 68,
+    "buildMs": 637.6000000089407
+  },
+  "upload": {
+    "ok": true,
+    "bytes": 255,
+    "chunks": 4,
+    "progressEvents": 4,
+    "sameBytes": true,
+    "run5": 30
+  },
+  "preview": {
+    "ok": true,
+    "bytes": 638,
+    "magic": true,
+    "validated": true,
+    "run5": 30,
+    "downloadName": "result.wasm",
+    "hasUrl": true
+  },
+  "vfs": {
+    "sample": "examples/browser_smoke/vfs_sample.rs",
+    "bytes": 333,
+    "ok": true,
+    "backend": "opfs",
+    "mounted": 1,
+    "run": 3,
+    "outText": "hallo-5",
+    "flushed": [
+      "out.txt",
+      "in.txt"
+    ],
+    "opfsRoundtrip": true
+  },
+  "big": {
+    "path": "examples/apps/app_inventory.rs",
+    "bytes": 2328,
+    "required": true,
+    "ok": true,
+    "skipped": false,
+    "inputBytes": 2328,
+    "wasmBytes": 2718,
+    "compileMs": 864.6000000089407,
+    "initialBytes": 67108864,
+    "peakBytes": 67108864,
+    "run5": 2161,
+    "error": null
+  },
+  "stress": {
+    "path": "generiert (20000 Funktionen)",
+    "required": false,
+    "ok": true,
+    "budgetMs": 30000,
+    "skipped": true,
+    "error": null
+  },
+  "builderWeb": {
+    "ok": true,
+    "status": "done",
+    "run5": 11,
+    "compileMs": 1.7000000029802322,
+    "initialBytes": 67108864,
+    "peakBytes": 67108864,
+    "wasmBytes": 462,
+    "exports": [
+      "alloc",
+      "run"
+    ],
+    "extras": {
+      "zipOk": true,
+      "zipAllOk": true,
+      "loaderOk": true,
+      "persistOk": true,
+      "resetOk": true,
+      "errorOk": true,
+      "errorTextOk": true,
+      "recoverOk": true,
+      "telemetryOk": true,
+      "versionsOk": true,
+      "opfs": true,
+      "swOk": true,
+      "storage": "OPFS"
+    },
+    "error": null
+  },
+  "builderDefaults": {
+    "ok": true,
+    "status": "done",
+    "run5": 11,
+    "compiler": "http://127.0.0.1:65126/dist/compiler.wasm (18.2 MB)",
+    "runner": "http://127.0.0.1:65126/dist/wasmrust.js",
+    "extrasOk": true,
+    "error": null
+  },
+  "builderSubpath": {
+    "ok": true,
+    "status": "done",
+    "run5": 11,
+    "compiler": "http://127.0.0.1:65127/repo/dist/compiler.wasm (18.2 MB)",
+    "runner": "http://127.0.0.1:65127/repo/dist/wasmrust.js",
+    "extrasOk": true,
+    "error": null
+  },
+  "offline": {
+    "required": false,
+    "ok": true
+  },
+  "guest": {
+    "memoryBytes": 67108864,
+    "initialBytes": 67108864,
+    "peakBytes": 67108864,
+    "bigPeakBytes": 67108864,
+    "budgetBytes": 1073741824,
+    "mobileBudgetBytes": 536870912,
+    "mobilePeakBytes": 67108864,
+    "mobileOk": true,
+    "ok": true
+  },
+  "run": {
+    "run0": 0,
+    "run5": 30,
+    "ok": true
+  },
+  "ok": true
+}

@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "kind": "j6-release",
+  "generated": "2026-12-01T00:00:00.000Z",
+  "version": "2.613",
+  "releaseDir": "release",
+  "artifacts": [
+    {
+      "name": "compiler.wasm",
+      "bytes": 19127633,
+      "sha256": "4aa5c4800e8e8b61acfc5aa9f94f8fe16cac3232ca2cb78a9b095fe4897513cd"
+    },
+    {
+      "name": "compiler2.wasm",
+      "bytes": 19125539,
+      "sha256": "c4069655d80986fa44c4f6e4de95ac27c8d2983e7688f6532a23e7df8b6413bc"
+    },
+    {
+      "name": "corpus-report.json",
+      "bytes": 380,
+      "sha256": "13c8d736e25c573345b282f1218ad17dcf7f4103fc1929cd0f064264aa467757"
+    },
+    {
+      "name": "h5-builder-zip.json",
+      "bytes": 427,
+      "sha256": "0f547030d0c7f3c4843311336cd4cf4d4ef8591fd6fa3fb99520a5708f054f89"
+    },
+    {
+      "name": "i3-fuzz.json",
+      "bytes": 490,
+      "sha256": "351747e218ac7625de92c0fb648ef4837424da541ccf9b9294853e19a4fd73ae"
+    },
+    {
+      "name": "j1-checklist.json",
+      "bytes": 5380,
+      "sha256": "5388417d2b222bc915f882f2cf04bb94eacf48fbdac625ec75b8db97ee4fcde9"
+    },
+    {
+      "name": "j2-std-report.json",
+      "bytes": 110364,
+      "sha256": "0def463f8466305848e14215b6d77993982f25a0038817a9df7eeb8d73ad2941"
+    },
+    {
+      "name": "j4-platform.json",
+      "bytes": 10528,
+      "sha256": "d260053d82d0bd1650db146ad35cfdee075dd03e8713168a989a1b691e8a1a1a"
+    },
+    {
+      "name": "j5-budgets.json",
+      "bytes": 980,
+      "sha256": "ef5de08884dc7b0d800660505a49b5d929f07fcfc0d86da32d7247a159c6aa17"
+    },
+    {
+      "name": "n6-native-repro.json",
+      "bytes": 6650,
+      "sha256": "06fe5c42248287855c59e8e15856cb24ebb22609e0aa39eb62601d9fa4966a57"
+    }
+  ],
+  "artifactCount": 10,
+  "releaseFileCount": 70,
+  "sbomPackages": 58,
+  "attestation": {
+    "signed": false,
+    "reason": "keine signaturzertifikate/Apple-ID vorhanden (Owner-Input); attestation = sha256-bind der artefakte",
+    "checksumsSha256": "7b02ef8978736d86488ae70d0c03c91b1fa4370c74575f4ed13c3f0c437e44b7"
+  },
+  "releaseVerify": {
+    "ok": true,
+    "checks": {
+      "datei_manifest.json": true,
+      "datei_SBOM.json": true,
+      "datei_SHA256SUMS": true,
+      "datei_CHECKSUMS.txt": true,
+      "datei_ATTESTATION.json": true,
+      "datei_LICENSE": true,
+      "sha256sums": true,
+      "version_stimmig": true,
+      "sbom_pakete": true,
+      "attestation_unsigniert": true,
+      "attestation_bindet_checksums": true,
+      "attestation_artefakte": true,
+      "license": true,
+      "manifest_groessen": true,
+      "n6_native_repro": true,
+      "n6_native_artefakte": true
+    },
+    "problems": []
+  },
+  "verification": {
+    "ok": true,
+    "platform": "darwin-arm64",
+    "checks": {
+      "release_verify": true,
+      "manifest_version": true,
+      "manifest_artifacts": true,
+      "ci_checksums": true,
+      "sbom_format": true,
+      "sbom_components": true,
+      "sbom_licenses": true,
+      "provenance_digest": true,
+      "provenance_version": true,
+      "provenance_bindet_sbom": true,
+      "provenance_repro": true,
+      "licenses_md": true,
+      "toolchain_addon": true,
+      "release_assets": true,
+      "signing_preflight": true,
+      "signing_status": true,
+      "signing_keine_secrets": true,
+      "release_version": true,
+      "release_files": true,
+      "release_source_digest": true,
+      "native_assets": true,
+      "release_toolchain_addon": true,
+      "release_signing_preflight": true,
+      "j4_matrix": true,
+      "j4_shared_link_dokumentiert": true,
+      "n6_repro": true,
+      "n6_host_run": true,
+      "dist_version": true,
+      "dist_checksums": true
+    },
+    "problems": [],
+    "skips": []
+  },
+  "assets": {
+    "ok": true,
+    "toolchainAddon": {
+      "version": "0.13.0",
+      "validated": true,
+      "hosts": 6,
+      "targets": 9
+    },
+    "native": {
+      "ok": true,
+      "skipped": false,
+      "reason": "",
+      "targets": 10,
+      "okTargets": 10,
+      "skippedTargets": 0,
+      "failedTargets": 0,
+      "artifacts": 36,
+      "bytes": 163001,
+      "hostRunValue": 6
+    },
+    "cross": null
+  },
+  "toolchainAddon": {
+    "version": "0.13.0",
+    "license": "MIT",
+    "manifestSha256": "b068f187188f3117d888d55782b3cd3ae7a17f3a24cb2b32e0993d1b0d4e156a",
+    "binaryIncluded": false
+  },
+  "signing": {
+    "signed": false,
+    "notarized": false,
+    "dryRun": true,
+    "artifacts": 2,
+    "ready": {
+      "macos": false,
+      "notary": false,
+      "windows": false
+    }
+  },
+  "compilerWasmPresent": true,
+  "compilerWasm": {
+    "path": "compiler.wasm",
+    "bytes": 19127633,
+    "sha256": "4aa5c4800e8e8b61acfc5aa9f94f8fe16cac3232ca2cb78a9b095fe4897513cd"
+  },
+  "distPresent": true,
+  "nativeRepro": {
+    "ok": true,
+    "runs": 2,
+    "targets": 5
+  },
+  "checks": {
+    "manifest": true,
+    "sbom": true,
+    "attestation": true,
+    "version": true,
+    "i4_release": true,
+    "rel_verify": true,
+    "release_manifest": true,
+    "artifacts": true,
+    "sbom_packages": true,
+    "attestation_checksums": true,
+    "signed_false": true,
+    "signing": true,
+    "signing_preflight": true,
+    "signing_preflight_ready": true,
+    "toolchain_addon": true,
+    "assets": true,
+    "ci_checksums": true
+  },
+  "problems": [],
+  "skips": [],
+  "ok": true,
+  "notes": [
+    "release.sh + release_verify ohne Aenderung",
+    "compiler.wasm aus selfhost_project_zip (falls --with-compiler)",
+    "Signierung/Notarisierung offen (Owner-Secrets, dry-run)",
+    "native Cross-Assets unter native/<triple>/ (Host separat)"
+  ]
+}

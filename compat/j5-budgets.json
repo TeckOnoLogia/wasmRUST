@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "kind": "j5-budgets",
+  "generated": "2026-12-04T18:15:48.943Z",
+  "corpus": 454,
+  "checks": {
+    "corpus_compile_ms": {
+      "value": 9062,
+      "budget": 60000,
+      "ok": true
+    },
+    "max_module_bytes": {
+      "value": 31841,
+      "budget": 20971520,
+      "ok": true,
+      "file": "examples/rust100/format_float_mid_range.rs"
+    },
+    "determinism": {
+      "sample": "examples/apps/app_inventory.rs",
+      "hash": "ef86d09149865c1324ca109d347e95cc14f6841f8e1254fede58102bdf1860b9",
+      "ok": true
+    },
+    "all_compiled": {
+      "programs": 454,
+      "failed": 0,
+      "ok": true
+    },
+    "guest_peak_mib": {
+      "value": 974,
+      "budget": 2048,
+      "ok": true,
+      "source": "compat/arena-stage.json"
+    },
+    "guest_stack_budget": {
+      "node_stack_kb": 4000,
+      "stages": {
+        "parse": true,
+        "check": true,
+        "emit": true,
+        "ok": true
+      },
+      "ok": true
+    }
+  },
+  "ok": true
+}

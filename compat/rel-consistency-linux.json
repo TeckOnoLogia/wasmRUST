@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "kind": "rel-consistency",
+  "generated": "2026-12-01T00:00:00.000Z",
+  "version": "2.611",
+  "ok": true,
+  "checks": {
+    "manifest": true,
+    "sbom": true,
+    "attestation": true,
+    "version": true,
+    "i4_release": true,
+    "rel_verify": true,
+    "release_manifest": true,
+    "artifacts": true,
+    "sbom_packages": true,
+    "attestation_checksums": true,
+    "signed_false": true,
+    "signing": true,
+    "signing_preflight": true,
+    "signing_preflight_ready": true,
+    "toolchain_addon": true,
+    "assets": true,
+    "ci_checksums": true
+  },
+  "problems": [],
+  "skips": [],
+  "reports": {
+    "i4": "compat/i4-release.json",
+    "j6": "compat/j6-release.json",
+    "verify": "compat/rel-verify.json",
+    "sbom": "compat/rel-sbom.json",
+    "signing": "compat/rel-signing-env.json"
+  }
+}

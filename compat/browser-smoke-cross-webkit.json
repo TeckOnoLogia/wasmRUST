@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "kind": "browser-smoke-cross",
+  "generated": "2026-12-01T14:07:46.559Z",
+  "browser": "webkit",
+  "browserVersion": "27.2",
+  "ok": true,
+  "skipped": true,
+  "knownLimitation": "webkit-wasm-stack",
+  "reason": "WebKit: aktueller Compiler trappt bei Funktionsaufrufen (Wasm-Stack/Frames, FnCx::infer_call); P0-Skip, nach Kern-Frame-Reduktion erneut testen",
+  "extrasOk": false,
+  "result": {
+    "status": "error",
+    "error": "FnCx::infer_call@\fwasmrustwasm:wasm-function[1047]\nFnCx::infer@\fwasmrustwasm:wasm-function[1064]\nFnCx::infer_id@\fwasmrustwasm:wasm-function[494]\nFnCx::infer_binary@\fwasmrustwasm:wasm-function[1052]\nFnCx::infer@\fwasmrustwasm:wasm-function[1064]\nFnCx::check_tail_fntail@\fwasmrustwasm:wasm-function[873]\nFnCx::check_block_inner@\fwasmrustwasm:wasm-function[870]\nFnCx::check_block_core@\fwasmrustwasm:wasm-function[869]\nFnCx::check_fn@\fwasmrustwasm:wasm-function[867]\ncheck_inner@\fwasmrustwasm:wasm-function[861]\ncheck@\fwasmrustwasm:wasm-function[854]\ncompile@\fwasmrustwasm:wasm-function[1279]\ncompile_source@\fwasmrustwasm:wasm-function[1289]\ncompile@http://127.0.0.1:56718/dist/wasmrust.js:65:35\n@http://127.0.0.1:56718/builder_web/build_worker.mjs:70:36"
+  }
+}

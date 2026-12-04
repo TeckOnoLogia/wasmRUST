@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "kind": "builder-storage",
+  "generated": "2026-12-01T14:07:23.956Z",
+  "checks": [
+    {
+      "name": "versionen: leer",
+      "ok": true
+    },
+    {
+      "name": "versionen: pfad-filter",
+      "ok": true,
+      "detail": "{\"src/lib.rs\":\"fn a() {}\"}"
+    },
+    {
+      "name": "versionen: name/aktiv",
+      "ok": true
+    },
+    {
+      "name": "versionen: max 8",
+      "ok": true,
+      "detail": "8"
+    },
+    {
+      "name": "versionen: neueste zuerst",
+      "ok": true
+    },
+    {
+      "name": "versionen: get",
+      "ok": true
+    },
+    {
+      "name": "versionen: unbekannte id",
+      "ok": true
+    },
+    {
+      "name": "versionen: export",
+      "ok": true
+    },
+    {
+      "name": "versionen: delete",
+      "ok": true
+    },
+    {
+      "name": "versionen: clear",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: standard aus",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: off schreibt nichts",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: kein storage",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: aktivieren",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: nur whitelist",
+      "ok": true,
+      "detail": "t,kind,ms,inputBytes,wasmBytes,initialBytes,peakBytes,errorLen,phase"
+    },
+    {
+      "name": "telemetrie: keine PII",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: phase whitelist",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: unbekannter typ",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: ringpuffer 50",
+      "ok": true,
+      "detail": "50"
+    },
+    {
+      "name": "telemetrie: zeitstempel",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: export",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: clear",
+      "ok": true
+    },
+    {
+      "name": "telemetrie: wieder aus",
+      "ok": true
+    },
+    {
+      "name": "module: keine netzwerk-apis",
+      "ok": true,
+      "detail": "sauber,sauber"
+    }
+  ],
+  "ok": true
+}

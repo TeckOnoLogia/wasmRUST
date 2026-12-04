@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "kind": "rel-sbom",
+  "version": "2.611",
+  "sourceDigest": "6306a3ef7f45ee80f75e5da00367117cf77c09b3e50c68003574393e6440a16c",
+  "sourceFiles": 97,
+  "sourceDateEpoch": 1796083200,
+  "format": "CycloneDX 1.5",
+  "serialNumber": "urn:uuid:6306a3ef-7f45-5e80-875e-5da00367117c",
+  "components": 55,
+  "workspaceComponents": 7,
+  "thirdPartyComponents": 47,
+  "toolchainComponents": 1,
+  "excludedDevDependencies": 3,
+  "toolchainAddon": {
+    "version": "0.13.0",
+    "license": "MIT",
+    "manifestSha256": "b068f187188f3117d888d55782b3cd3ae7a17f3a24cb2b32e0993d1b0d4e156a"
+  },
+  "assets": {
+    "ok": true,
+    "nativeTargets": 10,
+    "crossTargets": 9
+  },
+  "licenses": [
+    "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "Apache-2.0",
+    "Apache-2.0 OR MIT",
+    "MIT",
+    "MIT OR Apache-2.0",
+    "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+    "Unlicense OR MIT",
+    "Zlib"
+  ],
+  "unknownLicenses": [],
+  "releaseFiles": 61,
+  "ok": true,
+  "problems": [],
+  "files": {
+    "cdx": "SBOM.cdx.json",
+    "provenance": "PROVENANCE.json",
+    "licenses": "LICENSES.md"
+  }
+}

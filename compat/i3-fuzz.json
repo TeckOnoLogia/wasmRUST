@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "kind": "i3-fuzz",
+  "generated": "2026-12-04T18:15:57.490Z",
+  "seed": "0xc0ffee",
+  "corpus": 454,
+  "cases": 180,
+  "timeout_ms": 10000,
+  "mutations": {
+    "delete-line": 44,
+    "duplicate-line": 20,
+    "replace-char": 36,
+    "insert-token": 38,
+    "swap-bytes": 18,
+    "truncate": 24
+  },
+  "counts": {
+    "compile-ok": 34,
+    "compile-err": 146,
+    "panics": 0,
+    "timeouts": 0,
+    "crashes": 0
+  },
+  "total_ms": 1278,
+  "failures": [],
+  "ok": true
+}

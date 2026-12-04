@@ -1,0 +1,13 @@
+[package]
+name = "backend-wasmrustwasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+backend = { workspace = true }
+compiler = { workspace = true }
+gluegen = { workspace = true }
+
+[dev-dependencies]
+zipio = { workspace = true }

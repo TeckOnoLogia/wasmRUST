@@ -1,0 +1,337 @@
+{
+  "schema": 1,
+  "kind": "j4-platform-matrix",
+  "generated": "2026-12-04T18:15:55.563Z",
+  "cli": "target/debug/wasmrustwasm",
+  "toolchains": {
+    "host": "darwin-arm64",
+    "clang": true,
+    "ar": true,
+    "llvmAr": false,
+    "zig": true,
+    "zigSystem": false,
+    "zigManaged": true,
+    "manifest": {
+      "schema": 1,
+      "kind": "zig",
+      "version": "0.13.0",
+      "license": "MIT",
+      "homepage": "https://ziglang.org/",
+      "source": "file",
+      "hosts": [
+        "darwin-aarch64",
+        "darwin-x86_64",
+        "linux-aarch64",
+        "linux-x86_64",
+        "windows-aarch64",
+        "windows-x86_64"
+      ],
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "hostEntries": {
+        "darwin-aarch64": {
+          "archive": "tar.xz",
+          "binary": "zig",
+          "bytes": 44892040,
+          "root": "zig-macos-aarch64-0.13.0",
+          "sha256": "46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c"
+        },
+        "darwin-x86_64": {
+          "archive": "tar.xz",
+          "binary": "zig",
+          "bytes": 48857012,
+          "root": "zig-macos-x86_64-0.13.0",
+          "sha256": "8b06ed1091b2269b700b3b07f8e3be3b833000841bae5aa6a09b1a8b4773effd"
+        },
+        "linux-aarch64": {
+          "archive": "tar.xz",
+          "binary": "zig",
+          "bytes": 43090688,
+          "root": "zig-linux-aarch64-0.13.0",
+          "sha256": "041ac42323837eb5624068acd8b00cd5777dac4cf91179e8dad7a7e90dd0c556"
+        },
+        "linux-x86_64": {
+          "archive": "tar.xz",
+          "binary": "zig",
+          "bytes": 47082308,
+          "root": "zig-linux-x86_64-0.13.0",
+          "sha256": "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea"
+        },
+        "windows-aarch64": {
+          "archive": "zip",
+          "binary": "zig.exe",
+          "bytes": 75119033,
+          "root": "zig-windows-aarch64-0.13.0",
+          "sha256": "95ff88427af7ba2b4f312f45d2377ce7a033e5e3c620c8caaa396a9aba20efda"
+        },
+        "windows-x86_64": {
+          "archive": "zip",
+          "binary": "zig.exe",
+          "bytes": 79163968,
+          "root": "zig-windows-x86_64-0.13.0",
+          "sha256": "d859994725ef9402381e557c60bb57497215682e355204d754ee3df75ee3c158"
+        }
+      }
+    },
+    "installed": [
+      {
+        "kind": "zig",
+        "version": "0.13.0",
+        "host": "darwin-aarch64",
+        "binary": "zig",
+        "license": "MIT",
+        "sha256": "46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c"
+      }
+    ],
+    "provider": [
+      {
+        "provider": "host-clang",
+        "kind": "host-clang",
+        "version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+        "host": "darwin-aarch64",
+        "source": "system-path",
+        "license": "host",
+        "managed": false,
+        "targets": [
+          "aarch64-apple-darwin"
+        ]
+      },
+      {
+        "provider": "zig",
+        "kind": "zig",
+        "version": "0.13.0",
+        "host": "darwin-aarch64",
+        "source": "managed-cache",
+        "license": "MIT",
+        "managed": true,
+        "targets": [
+          "x86_64-unknown-linux-gnu",
+          "aarch64-unknown-linux-gnu",
+          "x86_64-unknown-linux-musl",
+          "aarch64-unknown-linux-musl",
+          "x86_64-pc-windows-msvc",
+          "aarch64-pc-windows-msvc",
+          "x86_64-pc-windows-gnu",
+          "aarch64-apple-darwin",
+          "x86_64-apple-darwin"
+        ]
+      }
+    ]
+  },
+  "zig": true,
+  "targets": [
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "format": "elf",
+      "status": "ok",
+      "object": "x86_64-unknown-linux-gnu/matrix_x86_64-unknown-linux-gnu.o",
+      "bytes": 2872,
+      "static": "x86_64-unknown-linux-gnu/matrix_x86_64-unknown-linux-gnu.a",
+      "staticBytes": 96,
+      "staticOk": true,
+      "manifest": "x86_64-unknown-linux-gnu/matrix.native.json",
+      "manifestOk": true,
+      "magic": "ELF",
+      "machine": 62,
+      "shared": "x86_64-unknown-linux-gnu/matrix_x86_64-unknown-linux-gnu.so",
+      "sharedOk": true,
+      "binary": "x86_64-unknown-linux-gnu/matrix",
+      "binaryBytes": 10632,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "format": "elf",
+      "status": "ok",
+      "object": "aarch64-unknown-linux-gnu/matrix_aarch64-unknown-linux-gnu.o",
+      "bytes": 3280,
+      "static": "aarch64-unknown-linux-gnu/matrix_aarch64-unknown-linux-gnu.a",
+      "staticBytes": 96,
+      "staticOk": true,
+      "manifest": "aarch64-unknown-linux-gnu/matrix.native.json",
+      "manifestOk": true,
+      "magic": "ELF",
+      "machine": 183,
+      "shared": "aarch64-unknown-linux-gnu/matrix_aarch64-unknown-linux-gnu.so",
+      "sharedOk": true,
+      "binary": "aarch64-unknown-linux-gnu/matrix",
+      "binaryBytes": 12032,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "format": "elf",
+      "status": "ok",
+      "object": "x86_64-unknown-linux-musl/matrix_x86_64-unknown-linux-musl.o",
+      "bytes": 2872,
+      "static": "x86_64-unknown-linux-musl/matrix_x86_64-unknown-linux-musl.a",
+      "staticBytes": 96,
+      "staticOk": true,
+      "manifest": "x86_64-unknown-linux-musl/matrix.native.json",
+      "manifestOk": true,
+      "magic": "ELF",
+      "machine": 62,
+      "shared": "x86_64-unknown-linux-musl/matrix_x86_64-unknown-linux-musl.so",
+      "sharedOk": true,
+      "binary": "x86_64-unknown-linux-musl/matrix",
+      "binaryBytes": 259296,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "format": "elf",
+      "status": "ok",
+      "object": "aarch64-unknown-linux-musl/matrix_aarch64-unknown-linux-musl.o",
+      "bytes": 3280,
+      "static": "aarch64-unknown-linux-musl/matrix_aarch64-unknown-linux-musl.a",
+      "staticBytes": 96,
+      "staticOk": true,
+      "manifest": "aarch64-unknown-linux-musl/matrix.native.json",
+      "manifestOk": true,
+      "magic": "ELF",
+      "machine": 183,
+      "shared": "aarch64-unknown-linux-musl/matrix_aarch64-unknown-linux-musl.so",
+      "sharedOk": true,
+      "binary": "aarch64-unknown-linux-musl/matrix",
+      "binaryBytes": 997984,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "format": "coff",
+      "status": "skip",
+      "object": "",
+      "bytes": 0,
+      "static": "",
+      "staticBytes": 0,
+      "staticOk": false,
+      "manifest": "",
+      "manifestOk": false,
+      "error": "toolchain: zig 0.13.0 (managed-cache)\nfehler: cross-shared: zig fehlgeschlagen (exit status: 1): error: unsupported linker arg: /EXPORT:run\nfehler: zig fehlgeschlagen (exit status: 1): error: unsupported linker arg: /EXPORT:run\n\n",
+      "linkOk": false,
+      "sharedOk": false,
+      "shared": "skip (msvc/Windows-SDK)",
+      "link": "skip (msvc/Windows-SDK)"
+    },
+    {
+      "target": "aarch64-pc-windows-msvc",
+      "format": "coff",
+      "status": "skip",
+      "object": "",
+      "bytes": 0,
+      "static": "",
+      "staticBytes": 0,
+      "staticOk": false,
+      "manifest": "",
+      "manifestOk": false,
+      "error": "toolchain: zig 0.13.0 (managed-cache)\nfehler: cross-shared: zig fehlgeschlagen (exit status: 1): error: unsupported linker arg: /EXPORT:run\nfehler: zig fehlgeschlagen (exit status: 1): error: unsupported linker arg: /EXPORT:run\n\n",
+      "linkOk": false,
+      "sharedOk": false,
+      "shared": "skip (msvc/Windows-SDK)",
+      "link": "skip (msvc/Windows-SDK)"
+    },
+    {
+      "target": "x86_64-pc-windows-gnu",
+      "format": "coff",
+      "status": "ok",
+      "object": "x86_64-pc-windows-gnu/matrix_x86_64-pc-windows-gnu.o",
+      "bytes": 9314,
+      "static": "x86_64-pc-windows-gnu/matrix_x86_64-pc-windows-gnu.lib",
+      "staticBytes": 96,
+      "staticOk": true,
+      "manifest": "x86_64-pc-windows-gnu/matrix.native.json",
+      "manifestOk": true,
+      "magic": "COFF",
+      "machine": 34404,
+      "shared": "x86_64-pc-windows-gnu/matrix_x86_64-pc-windows-gnu.dll",
+      "sharedOk": true,
+      "binary": "x86_64-pc-windows-gnu/matrix.exe",
+      "binaryBytes": 150016,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "aarch64-apple-darwin",
+      "format": "macho",
+      "status": "ok",
+      "object": "aarch64-apple-darwin/matrix_aarch64-apple-darwin.o",
+      "bytes": 2400,
+      "static": "aarch64-apple-darwin/matrix_aarch64-apple-darwin.a",
+      "staticBytes": 2608,
+      "staticOk": true,
+      "manifest": "aarch64-apple-darwin/matrix.native.json",
+      "manifestOk": true,
+      "magic": "Mach-O",
+      "machine": 16777228,
+      "shared": "aarch64-apple-darwin/matrix_aarch64-apple-darwin.dylib",
+      "sharedOk": true,
+      "binary": "aarch64-apple-darwin/matrix",
+      "binaryBytes": 50440,
+      "linkOk": true,
+      "link": "ok"
+    },
+    {
+      "target": "x86_64-apple-darwin",
+      "format": "macho",
+      "status": "ok",
+      "object": "x86_64-apple-darwin/matrix_x86_64-apple-darwin.o",
+      "bytes": 2216,
+      "static": "x86_64-apple-darwin/matrix_x86_64-apple-darwin.a",
+      "staticBytes": 2424,
+      "staticOk": true,
+      "manifest": "x86_64-apple-darwin/matrix.native.json",
+      "manifestOk": true,
+      "magic": "Mach-O",
+      "machine": 16777223,
+      "shared": "x86_64-apple-darwin/matrix_x86_64-apple-darwin.dylib",
+      "sharedOk": true,
+      "binary": "x86_64-apple-darwin/matrix",
+      "binaryBytes": 17416,
+      "linkOk": true,
+      "link": "ok"
+    }
+  ],
+  "coverage": {
+    "linuxGlibc": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu"
+    ],
+    "linuxMusl": [
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-musl"
+    ],
+    "windows": [
+      "x86_64-pc-windows-msvc",
+      "aarch64-pc-windows-msvc",
+      "x86_64-pc-windows-gnu"
+    ],
+    "macos": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin"
+    ]
+  },
+  "counts": {
+    "targets": 9,
+    "ok": 7,
+    "fail": 0,
+    "skip": 2,
+    "sharedOk": 7,
+    "sharedSkip": 2,
+    "linkOk": 7,
+    "linkSkip": 2
+  },
+  "link_note": "zig vorhanden; cross-shared/link gebaut; MSVC ohne Windows-SDK skip"
+}

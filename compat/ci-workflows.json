@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "kind": "ci-workflows",
+  "ok": true,
+  "workflows": [
+    {
+      "file": ".github/workflows/ci.yml",
+      "name": "ci",
+      "yamlParsed": true,
+      "jobs": 2,
+      "runners": [
+        "${{ matrix.os }}",
+        "ubuntu-22.04"
+      ],
+      "checks": {
+        "hasOn": true,
+        "permissionsRead": true,
+        "envRust": true,
+        "envNode": true,
+        "matrixOs": true,
+        "publishOptIn": true,
+        "releaseTag": true
+      },
+      "problems": []
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "name": "release",
+      "yamlParsed": true,
+      "jobs": 3,
+      "runners": [
+        "${{ matrix.os }}",
+        "ubuntu-22.04"
+      ],
+      "checks": {
+        "hasOn": true,
+        "permissionsRead": true,
+        "envRust": true,
+        "envNode": true,
+        "matrixOs": true,
+        "publishOptIn": true,
+        "releaseTag": true
+      },
+      "problems": []
+    }
+  ],
+  "checks": {
+    "workflows": 2,
+    "ruby": true,
+    "secretsFrei": true,
+    "actionsGepinnt": true,
+    "matrixVollstaendig": true
+  },
+  "problems": [],
+  "skips": []
+}

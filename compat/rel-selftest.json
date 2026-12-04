@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "kind": "rel-selftest",
+  "ok": true,
+  "sourceDateEpoch": 1796083200,
+  "checks": {
+    "workflow_check": true,
+    "workflow_count": true,
+    "workflow_secrets_frei": true,
+    "workflow_actions_gepinnt": true,
+    "workflow_matrix": true,
+    "repro": true,
+    "repro_runs": true,
+    "repro_identisch": true,
+    "repro_dateien": true,
+    "repro_native": true,
+    "sbom": true,
+    "sbom_komponenten": true,
+    "sbom_lizenzen": true,
+    "signing": true,
+    "signing_dryrun": true,
+    "signing_preflight": true,
+    "assets": true,
+    "toolchain_addon": true,
+    "verify": true,
+    "verify_platform": true,
+    "n6": true
+  },
+  "problems": [],
+  "reports": {
+    "workflows": "compat/ci-workflows.json",
+    "repro": "compat/rel-repro.json",
+    "sbom": "compat/rel-sbom.json",
+    "signing": "compat/rel-signing.json",
+    "verify": "compat/rel-verify.json"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "targetRelease": "1.110.0",
+  "targetAvailable": false,
+  "bootstrap": "1.100.0",
+  "bootstrapRustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "bootstrapCargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+  "bootstrapMatches": true,
+  "rustcSha256": "574f8ce13814c332aa5e63445f68ce7fee7c506f802d6135194731d2ae8370ad",
+  "cargoSha256": "ad0566b5b484db86c6787b2c77d96c753c31193b23f36d121a334ecadaf6c788",
+  "editions": [
+    "2015",
+    "2018",
+    "2021",
+    "2024"
+  ],
+  "requiredTargets": [
+    "wasm32-unknown-unknown",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc"
+  ],
+  "installedTargets": [
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown"
+  ],
+  "missingTargets": [
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc"
+  ],
+  "platformsReady": false,
+  "rustSrc": true,
+  "rustSrcPath": "~/.rustup/toolchains/1.100.0-aarch64-apple-darwin/lib/rustlib/src/rust/library",
+  "toolchains": [
+    "stable-aarch64-apple-darwin (active, default)",
+    "1.95-aarch64-apple-darwin",
+    "1.99.0-aarch64-apple-darwin",
+    "1.99.1-aarch64-apple-darwin",
+    "1.100.0-aarch64-apple-darwin"
+  ],
+  "checks": [
+    {
+      "name": "bootstrap-rustc",
+      "ok": true,
+      "detail": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+    },
+    {
+      "name": "bootstrap-cargo",
+      "ok": true,
+      "detail": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+    },
+    {
+      "name": "bootstrap-rustc-sha256",
+      "ok": true,
+      "detail": "574f8ce13814c332aa5e63445f68ce7fee7c506f802d6135194731d2ae8370ad"
+    },
+    {
+      "name": "bootstrap-cargo-sha256",
+      "ok": true,
+      "detail": "ad0566b5b484db86c6787b2c77d96c753c31193b23f36d121a334ecadaf6c788"
+    },
+    {
+      "name": "target-release-available",
+      "ok": false,
+      "detail": "nicht verfügbar (Bootstrap-Modus erlaubt)"
+    },
+    {
+      "name": "rust-src",
+      "ok": true,
+      "detail": "~/.rustup/toolchains/1.100.0-aarch64-apple-darwin/lib/rustlib/src/rust/library"
+    },
+    {
+      "name": "editions-configured",
+      "ok": true,
+      "detail": "2015, 2018, 2021, 2024"
+    },
+    {
+      "name": "required-targets-installed",
+      "ok": false,
+      "detail": "2/9 installiert: fehlt x86_64-apple-darwin, x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl, x86_64-pc-windows-msvc, aarch64-pc-windows-msvc"
+    }
+  ],
+  "status": "bootstrap"
+}

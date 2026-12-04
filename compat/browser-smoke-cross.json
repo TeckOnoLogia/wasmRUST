@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "kind": "browser-smoke-cross",
+  "generated": "2026-12-01T14:07:44.737Z",
+  "browser": "firefox",
+  "browserVersion": "159.0",
+  "ok": true,
+  "extrasOk": true,
+  "result": {
+    "status": "done",
+    "run5": 11,
+    "compileMs": 0,
+    "initialBytes": 67108864,
+    "peakBytes": 67108864,
+    "wasmBytes": 435,
+    "exports": [
+      "alloc",
+      "run"
+    ],
+    "compiler": "/dist/compiler.wasm (15.5 MB)",
+    "runner": "http://127.0.0.1:56713/dist/wasmrust.js",
+    "extras": {
+      "zipOk": true,
+      "zipAllOk": true,
+      "loaderOk": true,
+      "persistOk": true,
+      "resetOk": true,
+      "errorOk": true,
+      "errorTextOk": true,
+      "recoverOk": true,
+      "telemetryOk": true,
+      "versionsOk": true,
+      "opfs": true,
+      "swOk": false,
+      "storage": "OPFS"
+    }
+  }
+}

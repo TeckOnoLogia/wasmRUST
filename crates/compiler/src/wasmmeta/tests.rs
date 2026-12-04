@@ -1,0 +1,56 @@
+use super::exports;
+
+#[test]
+fn parst_export_sektion() {
+    let wasm: Vec<u8> = vec![
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x07, 0x0d, 0x02, 0x03, b'a', b'd', b'd',
+        0x00, 0x00, 0x03, b'm', b'e', b'm', 0x02, 0x00,
+    ];
+    let info = exports(&wasm).expect("parsen");
+    assert_eq!(info.func_names(), &["add".to_string()]);
+    assert!(info.memory);
+}
+
+#[test]
+fn magic_falsch() {
+    assert!(exports(b"nope").is_err());
+}
+
+#[test]
+fn custom_section_wird_uebersprungen() {
+    let wasm: Vec<u8> = vec![
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x00, 0x05, b'x', 0x01, 0x02, 0x03, 0x04,
+        0x07, 0x07, 0x01, 0x03, b'a', b'd', b'd', 0x00, 0x00,
+    ];
+    let info = exports(&wasm).expect("parsen");
+    assert_eq!(info.func_names(), &["add".to_string()]);
+    assert!(!info.memory);
+}
+
+#[test]
+fn liest_signaturen() {
+    let wasm: Vec<u8> = vec![
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f,
+        0x01, 0x7f, 0x03, 0x02, 0x01, 0x00, 0x07, 0x07, 0x01, 0x03, b'a', b'd', b'd', 0x00, 0x00,
+    ];
+    let info = exports(&wasm).expect("parsen");
+    assert_eq!(info.func_names(), &["add".to_string()]);
+    assert_eq!(info.sigs.len(), 1);
+    assert_eq!(info.sigs[0].name, "add");
+    assert_eq!(info.sigs[0].params, vec![0x7f, 0x7f]);
+    assert_eq!(info.sigs[0].results, vec![0x7f]);
+}
+
+#[test]
+fn signatur_mit_import_verschoben() {
+    let wasm: Vec<u8> = vec![
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
+        0x02, 0x07, 0x01, 0x01, b'm', 0x01, b'f', 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x07, 0x05,
+        0x01, 0x01, b'g', 0x00, 0x01,
+    ];
+    let info = exports(&wasm).expect("parsen");
+    assert_eq!(info.func_names(), &["g".to_string()]);
+    assert_eq!(info.sigs.len(), 1);
+    assert_eq!(info.sigs[0].params.len(), 0);
+    assert_eq!(info.sigs[0].results, vec![0x7f]);
+}

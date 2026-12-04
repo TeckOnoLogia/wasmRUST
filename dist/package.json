@@ -1,0 +1,5 @@
+{
+  "name": "wasmrust-dist",
+  "private": true,
+  "type": "module"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "kind": "h5-builder-zip",
+  "generated": "2026-12-04T18:15:57.530Z",
+  "format": "store-zip",
+  "files": [
+    "builder.json",
+    "src/lib.rs",
+    "README.txt"
+  ],
+  "checks": {
+    "roundtrip": true,
+    "roundtrip_zweites_projekt": true,
+    "crc_korruption_erkannt": true,
+    "korrupte_eintraege": [
+      "src/lib.rs"
+    ]
+  },
+  "bytes": {
+    "sample": 645,
+    "zweites": 652
+  },
+  "ok": true
+}

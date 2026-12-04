@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "rel-assets",
+  "version": "2.611",
+  "releaseDir": "release",
+  "sourceDateEpoch": 1796083200,
+  "toolchainAddon": {
+    "validated": true,
+    "version": "0.13.0",
+    "manifestSha256": "b068f187188f3117d888d55782b3cd3ae7a17f3a24cb2b32e0993d1b0d4e156a",
+    "hosts": 6,
+    "targets": 9
+  },
+  "native": {
+    "ok": true,
+    "skipped": false,
+    "reason": "",
+    "targets": 10,
+    "okTargets": 10,
+    "skippedTargets": 0,
+    "failedTargets": 0,
+    "artifacts": 33,
+    "bytes": 223937,
+    "hostRunValue": 6
+  },
+  "cross": {
+    "targets": 9,
+    "okTargets": 9,
+    "skippedTargets": 0,
+    "artifacts": 27
+  },
+  "checks": {
+    "toolchainManifest": true,
+    "nativeIndex": true,
+    "nativeAssets": true,
+    "nativeSkipped": false,
+    "crossTargets": true,
+    "nativeFilesInRelease": true
+  },
+  "problems": [],
+  "skips": [],
+  "ok": true
+}

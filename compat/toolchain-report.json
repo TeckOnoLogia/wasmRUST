@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "kind": "toolchain-audit",
+  "manifest": "toolchains/zig.json",
+  "systemManifest": "toolchains/system-providers.json",
+  "version": "0.13.0",
+  "license": "MIT",
+  "hosts": [
+    "darwin-aarch64",
+    "darwin-x86_64",
+    "linux-aarch64",
+    "linux-x86_64",
+    "windows-aarch64",
+    "windows-x86_64"
+  ],
+  "targets": [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin"
+  ],
+  "installed": [
+    {
+      "kind": "zig",
+      "version": "0.13.0",
+      "host": "darwin-aarch64",
+      "binary": "zig",
+      "license": "MIT",
+      "sha256": "46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c"
+    }
+  ],
+  "zig": true,
+  "zigSystem": false,
+  "zigManaged": true,
+  "cacheRoot": "~/.cache/wasmrustwasm/toolchains",
+  "sha256": "46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c",
+  "bytes": 44892040,
+  "source": "managed-cache",
+  "providers": [
+    {
+      "provider": "host-clang",
+      "kind": "host-clang",
+      "version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+      "host": "darwin-aarch64",
+      "source": "system-path",
+      "license": "host",
+      "managed": false,
+      "targets": [
+        "aarch64-apple-darwin"
+      ]
+    },
+    {
+      "provider": "zig",
+      "kind": "zig",
+      "version": "0.13.0",
+      "host": "darwin-aarch64",
+      "source": "managed-cache",
+      "license": "MIT",
+      "managed": true,
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ]
+    }
+  ],
+  "systemProviders": [
+    {
+      "name": "host-clang",
+      "kind": "host-clang",
+      "managed": false,
+      "present": true
+    },
+    {
+      "name": "mingw",
+      "kind": "mingw",
+      "managed": false,
+      "present": false
+    },
+    {
+      "name": "musl-gcc",
+      "kind": "musl-gcc",
+      "managed": false,
+      "present": false
+    },
+    {
+      "name": "zig",
+      "kind": "zig",
+      "managed": true,
+      "present": true
+    }
+  ],
+  "crossShared": "7/9 (4 ELF, 1 COFF/Windows-GNU, 2 Mach-O; 2 MSVC skip)",
+  "crossLink": "7/9 (.so/.dll/.dylib + ELF/PE/Mach-O executables; 2 MSVC skip)",
+  "matrix": {
+    "counts": {
+      "targets": 9,
+      "ok": 7,
+      "fail": 0,
+      "skip": 2,
+      "sharedOk": 7,
+      "sharedSkip": 2,
+      "linkOk": 7,
+      "linkSkip": 2
+    },
+    "link_note": "zig vorhanden; cross-shared/link gebaut; MSVC ohne Windows-SDK skip",
+    "targets": [
+      {
+        "target": "x86_64-unknown-linux-gnu",
+        "status": "ok",
+        "shared": "x86_64-unknown-linux-gnu/matrix_x86_64-unknown-linux-gnu.so",
+        "link": "ok",
+        "binaryBytes": 10536
+      },
+      {
+        "target": "aarch64-unknown-linux-gnu",
+        "status": "ok",
+        "shared": "aarch64-unknown-linux-gnu/matrix_aarch64-unknown-linux-gnu.so",
+        "link": "ok",
+        "binaryBytes": 11936
+      },
+      {
+        "target": "x86_64-unknown-linux-musl",
+        "status": "ok",
+        "shared": "x86_64-unknown-linux-musl/matrix_x86_64-unknown-linux-musl.so",
+        "link": "ok",
+        "binaryBytes": 259376
+      },
+      {
+        "target": "aarch64-unknown-linux-musl",
+        "status": "ok",
+        "shared": "aarch64-unknown-linux-musl/matrix_aarch64-unknown-linux-musl.so",
+        "link": "ok",
+        "binaryBytes": 998056
+      },
+      {
+        "target": "x86_64-pc-windows-msvc",
+        "status": "skip",
+        "shared": "skip (msvc/Windows-SDK)",
+        "link": "skip (msvc/Windows-SDK)",
+        "binaryBytes": null
+      },
+      {
+        "target": "aarch64-pc-windows-msvc",
+        "status": "skip",
+        "shared": "skip (msvc/Windows-SDK)",
+        "link": "skip (msvc/Windows-SDK)",
+        "binaryBytes": null
+      },
+      {
+        "target": "x86_64-pc-windows-gnu",
+        "status": "ok",
+        "shared": "x86_64-pc-windows-gnu/matrix_x86_64-pc-windows-gnu.dll",
+        "link": "ok",
+        "binaryBytes": 150016
+      },
+      {
+        "target": "aarch64-apple-darwin",
+        "status": "ok",
+        "shared": "aarch64-apple-darwin/matrix_aarch64-apple-darwin.dylib",
+        "link": "ok",
+        "binaryBytes": 50456
+      },
+      {
+        "target": "x86_64-apple-darwin",
+        "status": "ok",
+        "shared": "x86_64-apple-darwin/matrix_x86_64-apple-darwin.dylib",
+        "link": "ok",
+        "binaryBytes": 17426
+      }
+    ]
+  },
+  "windowsShim": {
+    "status": "implementiert (.cmd in shim.rs, cfg(windows)); auf macOS nicht ausfuehrbar",
+    "testedPe": "x86_64-pc-windows-gnu ueber Zig"
+  },
+  "notes": [
+    "Manifest/SHA256/Bytes geprueft",
+    "install und install --offline erfolgreich",
+    "toolchain verify SHA256/bytes ok",
+    "keine Binaerdateien im Repo",
+    "MSVC ohne Windows-SDK Skip, kein Fail"
+  ]
+}

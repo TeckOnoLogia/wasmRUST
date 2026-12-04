@@ -1,0 +1,166 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+  NODE_VERSION: "22.23.1"
+  PYTHON_VERSION: "3.12.7"
+  SOURCE_DATE_EPOCH: "1796083200"
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  ci:
+    name: ci-${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            label: macos-arm64
+          - os: ubuntu-22.04
+            label: linux-x86_64
+          - os: windows-2022
+            label: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+      - name: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          node --version
+          python3 --version || python --version || true
+          clang --version || echo "clang: fehlt"
+          (ar --version || llvm-ar --version || echo "ar: fehlt") || true
+      - name: musl setup (linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/ci/setup_linux.sh
+      - name: build
+        run: cargo build --workspace --locked
+      - name: tests compiler
+        run: cargo test -p compiler --locked
+      - name: tests backend
+        run: cargo test -p backend --locked
+      - name: tests backend-wasmrustwasm
+        run: cargo test -p backend-wasmrustwasm --locked
+      - name: tests cli e2e
+        run: cargo test -p wasmrustwasm --locked
+      - name: tests backend-c
+        if: runner.os != 'Windows'
+        run: cargo test -p backend-c --locked
+      - name: native C runtime
+        if: runner.os != 'Windows'
+        run: cargo test -p backend-c --test native_c -- --ignored
+      - name: selfhost smoke
+        if: runner.os == 'Linux'
+        run: cargo test -p compiler --test selfhost selfhost_run_smoke -- --ignored --nocapture
+      - name: native repro
+        if: runner.os != 'Windows'
+        shell: bash
+        run: node scripts/native_repro.mjs
+      - name: native matrix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: node scripts/platform_matrix.mjs
+      - name: native windows (optional)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v clang >/dev/null 2>&1; then
+            echo "skip: clang fehlt (COFF nur mit LLVM)"
+            exit 0
+          fi
+          if ! command -v ar >/dev/null 2>&1 && ! command -v llvm-ar >/dev/null 2>&1; then
+            echo "skip: ar/llvm-ar fehlt"
+            exit 0
+          fi
+          node scripts/native_repro.mjs
+      - name: workflow validation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: node scripts/ci/workflow_check.mjs
+      - name: local ci parity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: node scripts/ci/ci_local.mjs --profile parity --out compat/rel-ci.json
+      - name: upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-${{ matrix.label }}
+          path: |
+            compat/ci-workflows.json
+            compat/rel-ci.json
+            compat/j4-platform.json
+            compat/n6-native-repro.json
+            compat/rel-*.json
+            compat/rel-platform-*.json
+            compat/rel-consistency.json
+            compat/j6-release.json
+          if-no-files-found: warn
+
+  release-selftest:
+    name: release-selftest
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+      - name: build
+        run: cargo build --workspace --locked
+      - name: signing preflight
+        shell: bash
+        run: node scripts/ci/sign_preflight.mjs --out compat/rel-signing-env.json
+      - name: release selftest
+        shell: bash
+        run: node scripts/ci/selftest.mjs --with-compiler
+      - name: upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-selftest-reports
+          path: |
+            compat/ci-workflows.json
+            compat/rel-ci.json
+            compat/rel-signing-env.json
+            compat/rel-*.json
+            compat/rel-platform-*.json
+            compat/rel-consistency.json
+            compat/j6-release.json
+            compat/n6-native-repro.json
+            compat/j4-platform.json
+          if-no-files-found: warn

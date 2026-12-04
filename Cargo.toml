@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/zipio",
+    "crates/backend",
+    "crates/compiler",
+    "crates/gluegen",
+    "crates/backend-wasmrustwasm",
+    "crates/backend-c",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+zipio = { path = "crates/zipio" }
+backend = { path = "crates/backend" }
+compiler = { path = "crates/compiler" }
+gluegen = { path = "crates/gluegen" }
+backend-wasmrustwasm = { path = "crates/backend-wasmrustwasm" }
+backend-c = { path = "crates/backend-c" }
+
+zip = { version = "9", default-features = false, features = ["deflate"] }
+thiserror = "2"
+toml = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"

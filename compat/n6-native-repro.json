@@ -1,0 +1,246 @@
+{
+  "schema": 1,
+  "kind": "n6-native-repro",
+  "runs": 2,
+  "cli": "target/debug/wasmrustwasm",
+  "toolchain": {
+    "host": "darwin-arm64",
+    "clang": true,
+    "zig": false,
+    "archive": "ar"
+  },
+  "ok": true,
+  "targets": [
+    {
+      "target": "host",
+      "ok": true,
+      "artifacts": 9,
+      "kinds": [
+        "app-executable",
+        "app-info-plist",
+        "app-pkginfo",
+        "binary",
+        "c",
+        "object",
+        "shared",
+        "static",
+        "stub"
+      ],
+      "mismatches": 0,
+      "runValue": 6,
+      "hashes": [
+        {
+          "path": "demo",
+          "kind": "binary",
+          "bytes": 33496,
+          "sha256": "b4bee756144245e6bada95abd1f1fed0799c14b932507e7457fbbe08b5e4bef0",
+          "equal": true
+        },
+        {
+          "path": "demo_main.c",
+          "kind": "stub",
+          "bytes": 213,
+          "sha256": "c6a0845dc5d3ef214cc2cd4345e816de0425c7741aa6197ae979d91a87b4be01",
+          "equal": true
+        },
+        {
+          "path": "demo.app/Contents/Info.plist",
+          "kind": "app-info-plist",
+          "bytes": 550,
+          "sha256": "e7f8bb453b2caee25b6278cb22870bfaf32ff26160ddcf9aab040d2fa81e6f5b",
+          "equal": true
+        },
+        {
+          "path": "demo.app/Contents/MacOS/demo",
+          "kind": "app-executable",
+          "bytes": 33496,
+          "sha256": "b4bee756144245e6bada95abd1f1fed0799c14b932507e7457fbbe08b5e4bef0",
+          "equal": true
+        },
+        {
+          "path": "demo.app/Contents/PkgInfo",
+          "kind": "app-pkginfo",
+          "bytes": 8,
+          "sha256": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0",
+          "equal": true
+        },
+        {
+          "path": "demo.c",
+          "kind": "c",
+          "bytes": 6994,
+          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "equal": true
+        },
+        {
+          "path": "demo.o",
+          "kind": "object",
+          "bytes": 512,
+          "sha256": "9186c20e563c5337d39ef4f16fd3735a1a8c70a7d0b86f91bf6dff1b9e0c6f3c",
+          "equal": true
+        },
+        {
+          "path": "libdemo.a",
+          "kind": "static",
+          "bytes": 696,
+          "sha256": "e3b3fd802fca224274c5257d467a1a142c59d18ef8d2652ad96279c5bd386cde",
+          "equal": true
+        },
+        {
+          "path": "libdemo.dylib",
+          "kind": "shared",
+          "bytes": 16784,
+          "sha256": "3d313f06a3a9fd1d8202c8e67c9a74b8679377bce6552f3d61453bfb04dacd7d",
+          "equal": true
+        }
+      ]
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "ok": true,
+      "artifacts": 3,
+      "kinds": [
+        "c",
+        "object",
+        "static"
+      ],
+      "mismatches": 0,
+      "runValue": null,
+      "hashes": [
+        {
+          "path": "demo_x86_64-unknown-linux-gnu.a",
+          "kind": "static",
+          "bytes": 96,
+          "sha256": "501b9353fc7a76733de69b25f5b13575a5bbd3647ff4ab1acd6320129ff6cce2",
+          "equal": true
+        },
+        {
+          "path": "demo_x86_64-unknown-linux-gnu.o",
+          "kind": "object",
+          "bytes": 720,
+          "sha256": "7fb9ab273e40b020a46f01aeb0f09f51c825ae268c41426c6ba5a3d54945bf10",
+          "equal": true
+        },
+        {
+          "path": "demo.c",
+          "kind": "c",
+          "bytes": 6994,
+          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "equal": true
+        }
+      ]
+    },
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "ok": true,
+      "artifacts": 3,
+      "kinds": [
+        "c",
+        "object",
+        "static"
+      ],
+      "mismatches": 0,
+      "runValue": null,
+      "hashes": [
+        {
+          "path": "demo_aarch64-unknown-linux-musl.a",
+          "kind": "static",
+          "bytes": 96,
+          "sha256": "501b9353fc7a76733de69b25f5b13575a5bbd3647ff4ab1acd6320129ff6cce2",
+          "equal": true
+        },
+        {
+          "path": "demo_aarch64-unknown-linux-musl.o",
+          "kind": "object",
+          "bytes": 776,
+          "sha256": "b84fb9acd3fd2502bfe3fb4346471735a39c8c8cee553cf0ddbbf9a6941532cd",
+          "equal": true
+        },
+        {
+          "path": "demo.c",
+          "kind": "c",
+          "bytes": 6994,
+          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "equal": true
+        }
+      ]
+    },
+    {
+      "target": "aarch64-pc-windows-msvc",
+      "ok": true,
+      "artifacts": 3,
+      "kinds": [
+        "c",
+        "object",
+        "static"
+      ],
+      "mismatches": 0,
+      "runValue": null,
+      "hashes": [
+        {
+          "path": "demo_aarch64-pc-windows-msvc.lib",
+          "kind": "static",
+          "bytes": 96,
+          "sha256": "501b9353fc7a76733de69b25f5b13575a5bbd3647ff4ab1acd6320129ff6cce2",
+          "equal": true
+        },
+        {
+          "path": "demo_aarch64-pc-windows-msvc.o",
+          "kind": "object",
+          "bytes": 598,
+          "sha256": "1b12fc0e7a80d003536c2bea28dccc22478de1c7d88ab45dcb7ede44fa280ca5",
+          "equal": true
+        },
+        {
+          "path": "demo.c",
+          "kind": "c",
+          "bytes": 6994,
+          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "equal": true
+        }
+      ]
+    },
+    {
+      "target": "x86_64-apple-darwin",
+      "ok": true,
+      "artifacts": 3,
+      "kinds": [
+        "c",
+        "object",
+        "static"
+      ],
+      "mismatches": 0,
+      "runValue": null,
+      "hashes": [
+        {
+          "path": "demo_x86_64-apple-darwin.a",
+          "kind": "static",
+          "bytes": 560,
+          "sha256": "f3df613c448b0e8ef68f355db68a27b959e28e83ce818fb42eeb89f222f368d3",
+          "equal": true
+        },
+        {
+          "path": "demo_x86_64-apple-darwin.o",
+          "kind": "object",
+          "bytes": 352,
+          "sha256": "654d4868579847f5850c66b6cb258cd921f7cc3ad02708909d247b2f5457b929",
+          "equal": true
+        },
+        {
+          "path": "demo.c",
+          "kind": "c",
+          "bytes": 6994,
+          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "equal": true
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "skips": [],
+  "notes": [
+    "vergleich: SHA-256 + byte-gleichheit je manifest-artefakt",
+    "zig fehlt: cross-shared/link als skip dokumentiert (objekte/archive/manifeste geprueft)",
+    "determinismus: ZERO_AR_DATE=1, SOURCE_DATE_EPOCH=0 (default), COFF-TimeDateStamp=0, macOS install_name=@rpath"
+  ],
+  "workDir": "(entfernt)"
+}

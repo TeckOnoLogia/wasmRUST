@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "kind": "zig",
+  "version": "0.13.0",
+  "license": "MIT",
+  "homepage": "https://ziglang.org/",
+  "upstream_index": "https://ziglang.org/download/index.json",
+  "notes": "Gepinnte Zig-Version fuer cross-shared/cross-link. Keine Binaerdateien im Repo; URLs/SHA256/Bytes werden vor dem Auspacken geprueft.",
+  "targets": [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin"
+  ],
+  "urls": {
+    "darwin-aarch64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz",
+      "sha256": "46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c",
+      "bytes": 44892040,
+      "archive": "tar.xz",
+      "strip_components": 1,
+      "root": "zig-macos-aarch64-0.13.0",
+      "binary": "zig"
+    },
+    "darwin-x86_64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-macos-x86_64-0.13.0.tar.xz",
+      "sha256": "8b06ed1091b2269b700b3b07f8e3be3b833000841bae5aa6a09b1a8b4773effd",
+      "bytes": 48857012,
+      "archive": "tar.xz",
+      "strip_components": 1,
+      "root": "zig-macos-x86_64-0.13.0",
+      "binary": "zig"
+    },
+    "linux-x86_64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz",
+      "sha256": "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea",
+      "bytes": 47082308,
+      "archive": "tar.xz",
+      "strip_components": 1,
+      "root": "zig-linux-x86_64-0.13.0",
+      "binary": "zig"
+    },
+    "linux-aarch64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-linux-aarch64-0.13.0.tar.xz",
+      "sha256": "041ac42323837eb5624068acd8b00cd5777dac4cf91179e8dad7a7e90dd0c556",
+      "bytes": 43090688,
+      "archive": "tar.xz",
+      "strip_components": 1,
+      "root": "zig-linux-aarch64-0.13.0",
+      "binary": "zig"
+    },
+    "windows-x86_64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip",
+      "sha256": "d859994725ef9402381e557c60bb57497215682e355204d754ee3df75ee3c158",
+      "bytes": 79163968,
+      "archive": "zip",
+      "strip_components": 1,
+      "root": "zig-windows-x86_64-0.13.0",
+      "binary": "zig.exe"
+    },
+    "windows-aarch64": {
+      "url": "https://ziglang.org/download/0.13.0/zig-windows-aarch64-0.13.0.zip",
+      "sha256": "95ff88427af7ba2b4f312f45d2377ce7a033e5e3c620c8caaa396a9aba20efda",
+      "bytes": 75119033,
+      "archive": "zip",
+      "strip_components": 1,
+      "root": "zig-windows-aarch64-0.13.0",
+      "binary": "zig.exe"
+    }
+  }
+}

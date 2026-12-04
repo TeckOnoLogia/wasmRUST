@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "kind": "arena-stage",
+  "generated": "2026-12-04T18:12:27.140Z",
+  "node_stack_kb": 4000,
+  "stages": {
+    "stage_parse": {
+      "ok": true,
+      "value": 1394,
+      "memMiB": 234,
+      "delta": 170
+    },
+    "stage_check": {
+      "ok": true,
+      "value": 1403,
+      "memMiB": 711,
+      "delta": 647
+    },
+    "stage_emit": {
+      "ok": true,
+      "value": 19120610,
+      "memMiB": 974,
+      "delta": 910
+    }
+  },
+  "peak_mib": 974,
+  "all_ok": true
+}

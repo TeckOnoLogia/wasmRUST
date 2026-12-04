@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "kind": "system-providers",
+  "policy": "PATH-only; nicht heruntergeladen, nicht gepinnt, nicht im Cache; klare Skip-/Fehlermeldung wenn nicht vorhanden",
+  "providers": [
+    {
+      "name": "host-clang",
+      "kind": "host-clang",
+      "managed": false,
+      "cc": ["clang", "cc", "gcc"],
+      "ar": ["ar", "llvm-ar"],
+      "targets": ["host"],
+      "note": "Fallback fuer Host-Artefakte (Objekt/Shared/Exe/App)"
+    },
+    {
+      "name": "mingw",
+      "kind": "mingw",
+      "managed": false,
+      "cc": ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-clang"],
+      "ar": ["x86_64-w64-mingw32-ar", "llvm-ar", "ar"],
+      "targets": ["x86_64-pc-windows-gnu"],
+      "note": "System-Provider; auf diesem Host nicht installiert"
+    },
+    {
+      "name": "musl-gcc",
+      "kind": "musl-gcc",
+      "managed": false,
+      "cc": ["musl-gcc", "musl-clang"],
+      "ar": ["ar", "llvm-ar"],
+      "targets": ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"],
+      "note": "System-Provider; auf diesem Host nicht installiert"
+    },
+    {
+      "name": "zig",
+      "kind": "zig",
+      "managed": true,
+      "cc": ["zig cc"],
+      "ar": ["zig ar"],
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "note": "Managed 0.13.0; Cross-Shared/-Link fuer ELF/COFF/Mach-O; MSVC-Link ohne Windows-SDK skip"
+    }
+  ]
+}
