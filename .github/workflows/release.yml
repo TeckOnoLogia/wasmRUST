@@ -88,6 +88,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: wasm32-unknown-unknown
+      - name: ensure wasm32
+        run: rustup target add wasm32-unknown-unknown --toolchain 1.100.0
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.1"
