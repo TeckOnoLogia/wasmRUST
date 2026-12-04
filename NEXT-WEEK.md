@@ -16,7 +16,7 @@ umsortiert werden.
 | Version | v2.613 |
 | Compiler-Tests | **693** |
 | Oracle | **276** = 211 grün / 9 rot / 32 abgelehnt / 24 Extension |
-| Prep (C9/C10/C3/D4/P7) | **290** = 104 grün / 168 rot / 17 abgelehnt |
+| Prep (C9/C10/C3/D4/P7) | **290** = 112 grün / 160 rot / 17 abgelehnt |
 | Korpus | **469/469** |
 | Apps | **50/50** |
 | Security | **480/471 PASS, 0 FINDING, 9 INFO** |
@@ -53,7 +53,7 @@ bewusst abgelehnt, 32 sind Extension-/Grenzfälle (davon viele `d7-future`).
 ### 3.2 C9 Unsafe/Pointer
 - `unsafe`-Blöcke, Rohzeiger-Syntax und einfache Pointer-Reads/Write als
   Teilmenge prüfen.
-- Prep-C9-Fälle (aktuell 2/58 grün) als Leitschnur; zuerst die Fälle mit
+- Prep-C9-Fälle (aktuell 2/65 grün) als Leitschnur; zuerst die Fälle mit
   klarer Semantik und ohne FFI-Abhängigkeit.
 - Kein `build.rs`/Proc-Macro-Ausbau (bleibt T4).
 
@@ -62,7 +62,7 @@ bewusst abgelehnt, 32 sind Extension-/Grenzfälle (davon viele `d7-future`).
   integrieren.
 - `std::fs::File`/`OpenOptions`-Teilmenge, `read`/`write`/`seek`/`flush`,
   Fehlerabbildung.
-- Prep-D4 (1/53) als Checkliste; Netz/Threads bleiben vorerst Grenze.
+- Prep-D4 (18/59 grün) als Checkliste; Netz/Threads bleiben vorerst Grenze.
 
 ### 3.4 C10/C3
 - C10: Callee-Arg-Drops/Tail-vor-Drop-Rest, Drop-Glue in verschachtelten
