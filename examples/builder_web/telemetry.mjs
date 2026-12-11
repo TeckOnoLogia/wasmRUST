@@ -96,3 +96,30 @@ export function exportEvents() {
         2
     );
 }
+
+export function exportErrorReport() {
+    return JSON.stringify(
+        {
+            schema: 1,
+            kind: 'wasmrust-builder-error-report',
+            generated: new Date().toISOString(),
+            enabled: telemetryEnabled(),
+            retention: 'local only; clearTelemetryData removes events and opt-in',
+            events: listEvents().filter((e) => e.kind === 'build-error'),
+        },
+        null,
+        2
+    );
+}
+
+export function clearTelemetryData() {
+    const s = store();
+    if (!s) return false;
+    try {
+        s.removeItem(EVENTS_KEY);
+        s.removeItem(ENABLED_KEY);
+        return true;
+    } catch {
+        return false;
+    }
+}

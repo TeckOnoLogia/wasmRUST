@@ -269,6 +269,7 @@ fn build_wasm(input: &str, overrides: &Overrides) -> Result<(Vec<u8>, Vec<String
                 line,
                 col,
                 phase,
+                len: _,
             } => RunError::new(
                 crate::phase_code_of(&phase),
                 format!("{} (zeile {}, spalte {})", msg, line, col),
@@ -370,6 +371,15 @@ fn arg_to_json(a: &ArgVal) -> String {
 fn json_number_for(kind: ArgKind, raw: &str) -> String {
     match kind {
         ArgKind::I64 => format!("\"{}\"", raw),
+        ArgKind::F32 | ArgKind::F64 => {
+            if raw == "inf" {
+                String::from("1e9999")
+            } else if raw == "-inf" {
+                String::from("-1e9999")
+            } else {
+                raw.to_string()
+            }
+        }
         _ => raw.to_string(),
     }
 }

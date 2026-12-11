@@ -26,7 +26,8 @@ must be kept up to date when scripts are added.
 | `deps_matrix.mjs` | F2/F7: `dep:` features, target-specific dependencies, vendor fallback | `check_all.sh` |
 | `dist.sh` | Create `dist/` (Wasm + JS driver + hashes/BUILD-INFO) | release/manual |
 | `fuzz_smoke.mjs` | I3: deterministic fuzz mutations through the CLI compiler | `check_all.sh` |
-| `gate.sh` | Gate levels `--quick`/`--full` | entry point |
+| `gate.sh` | Gate levels `--quick`/`--full`/`--extended` (`--full` + rustc regression audit) | entry point |
+| `regressions_oracle_audit.mjs` | Re-verify hardcoded regression-test expectations against native rustc → `compat/regressions-audit.json` (guards against expectations locked to compiler output) | `gate.sh --extended` |
 | `j1_checklist.mjs` | J1: map the C1–C12 checklist onto test suites → `compat/j1-checklist.json` | `check_all.sh` |
 | `j2_std_report.mjs` | J2: std API report (covered/missing) → `compat/j2-std-report.json` | `check_all.sh` |
 | `memory_report.sh` | Memory/module size report | manual |

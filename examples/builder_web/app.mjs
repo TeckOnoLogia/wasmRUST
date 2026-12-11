@@ -7,6 +7,8 @@ import {
     listEvents,
     clearEvents,
     exportEvents,
+    exportErrorReport,
+    clearTelemetryData,
 } from './telemetry.mjs';
 import {
     listVersions,
@@ -95,7 +97,9 @@ const els = {
     verstatus: $('verstatus'),
     telemetry: $('telemetry'),
     telemetryExport: $('telemetryExport'),
+    telemetryErrorExport: $('telemetryErrorExport'),
     telemetryClear: $('telemetryClear'),
+    telemetryClearAll: $('telemetryClearAll'),
     telemetryStatus: $('telemetryStatus'),
 };
 
@@ -1025,10 +1029,19 @@ els.telemetryExport.addEventListener('click', () => {
     downloadText('wasmrust-diagnose.json', exportEvents());
     log('diagnose exportiert');
 });
+els.telemetryErrorExport.addEventListener('click', () => {
+    downloadText('wasmrust-fehlerbericht.json', exportErrorReport());
+    log('fehlerbericht exportiert');
+});
 els.telemetryClear.addEventListener('click', () => {
     clearEvents();
     renderTelemetry();
-    log('diagnose geloescht');
+    log('diagnose-ereignisse geloescht');
+});
+els.telemetryClearAll.addEventListener('click', () => {
+    clearTelemetryData();
+    renderTelemetry();
+    log('telemetrie geloescht (inkl. opt-in)');
 });
 els.reset.addEventListener('click', () => {
     resetProject().catch((e) => log('reset-fehler: ' + String((e && e.message) || e)));

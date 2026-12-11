@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j4-platform-matrix",
-  "generated": "2026-12-04T21:14:59.230Z",
+  "generated": "2026-12-11T19:38:53.145Z",
   "cli": "target/debug/wasmrustwasm",
   "toolchains": {
     "host": "darwin-arm64",

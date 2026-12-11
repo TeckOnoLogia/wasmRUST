@@ -5,9 +5,9 @@ Rust standard library. This document summarizes the most important APIs.
 The machine-readable source is:
 
 - `compat/j2-std-report.json` — 146 verified APIs, 16 open entries
-- `compat/std-api-matrix.json` — 1,032 modules / 14,052 items from rust-src 1.100
+- `compat/std-api-matrix.json` — 1,032 modules / 14,123 items from rust-src 1.100; every `pub` line is classified (15,469/15,469, 0 unclassified) and all 1,032 files map to modules (`std_api_matrix_test`)
 
-**Status:** v2.613 (2026-12-04, incl. helper rounds 13/14).
+**Status:** v2.626 (2026-12-09, incl. cross-call string growth and prep messages).
 "Verified" means: at least one corpus/test case covers the API; it is
 not a guarantee for every special case.
 

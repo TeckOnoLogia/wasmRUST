@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "kind": "b5-sdk",
+  "generated": "2026-12-11T19:38:58.464Z",
+  "ok": true,
+  "port": 18860,
+  "cli": true,
+  "checks": [
+    {
+      "name": "schema: $defs",
+      "ok": true
+    },
+    {
+      "name": "schema: daemon",
+      "ok": true
+    },
+    {
+      "name": "schema: required health",
+      "ok": true
+    },
+    {
+      "name": "server: health",
+      "ok": true
+    },
+    {
+      "name": "server: capabilities",
+      "ok": true
+    },
+    {
+      "name": "server: native flag",
+      "ok": true,
+      "detail": "native=true"
+    },
+    {
+      "name": "server: probe",
+      "ok": true,
+      "detail": "T0"
+    },
+    {
+      "name": "server: build-source zip",
+      "ok": true
+    },
+    {
+      "name": "server: build-source run(5)=10",
+      "ok": true
+    },
+    {
+      "name": "server: build zip",
+      "ok": true
+    },
+    {
+      "name": "server: build cache miss",
+      "ok": true,
+      "detail": "miss"
+    },
+    {
+      "name": "server: build run(5)=6",
+      "ok": true
+    },
+    {
+      "name": "server: build cache hit",
+      "ok": true,
+      "detail": "hit"
+    },
+    {
+      "name": "server: cache same size",
+      "ok": true
+    },
+    {
+      "name": "daemon: ping",
+      "ok": true
+    },
+    {
+      "name": "daemon: check",
+      "ok": true,
+      "detail": "450"
+    },
+    {
+      "name": "daemon: probe",
+      "ok": true,
+      "detail": "T0"
+    }
+  ]
+}

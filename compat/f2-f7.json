@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "f2-f7-deps",
-  "generated": "2026-12-04T21:15:00.565Z",
+  "generated": "2026-12-11T19:38:54.775Z",
   "project": {
     "Cargo.toml": "[package]\nname = \"deps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = []\nbonus = [\"dep:liba\"]\n\n[dependencies]\nliba = { path = \"liba\", optional = true }\nlibv = \"0.2\"\n\n[target.'cfg(target_arch = \"wasm32\")'.dependencies]\nlibw = { path = \"libw\" }\n\n[target.'cfg(unix)'.dependencies]\nlibu = { path = \"libu\" }\n",
     "src/lib.rs": "#[cfg(feature = \"bonus\")]\nfn extra() -> i32 {\n    liba::liba_value() + libw::wasm_value()\n}\n\n#[cfg(not(feature = \"bonus\"))]\nfn extra() -> i32 {\n    libw::wasm_value()\n}\n\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    n + extra() + libv::libv_value()\n}\n",
@@ -12,19 +12,23 @@
     "libu/Cargo.toml": "[package]\nname = \"libu\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     "libu/src/lib.rs": "pub fn unix_value() -> i32 {\n    99\n}\n",
     "vendor/libv/Cargo.toml": "[package]\nname = \"libv\"\nversion = \"0.2.0\"\nedition = \"2021\"\n",
-    "vendor/libv/src/lib.rs": "pub fn libv_value() -> i32 {\n    11\n}\n"
+    "vendor/libv/src/lib.rs": "pub fn libv_value() -> i32 {\n    11\n}\n",
+    "vendor/libv/.cargo-checksum.json": "{\"files\":{\"Cargo.toml\":\"6bff2d8a683dc1c6c96ad12d12a9378ac3654b991e7cbc62cc13135d77e0adae\",\"src/lib.rs\":\"edd7655e88cc6850501aef287de684a9f3085484bb799ea1d1073dd0aaeb4aec\"},\"package\":\"0000000000000000000000000000000000000000000000000000000000000000\"}"
   },
   "checks": {
     "default_ohne_feature": true,
     "mit_feature_dep": true,
     "target_wasm32_dep_aktiv": true,
     "unix_dep_inaktiv": true,
-    "vendor_fallback": true
+    "vendor_fallback": true,
+    "checksum_ok": true,
+    "checksum_mismatch_rejected": true
   },
   "values": {
     "ohne_features": 24,
     "mit_bonus": 31,
-    "unix_dep_fehlermeldung": "fehler: build: fehler [T001 typecheck]: unbekannte funktion 'libu::unix_value'"
+    "unix_dep_fehlermeldung": "fehler: build: fehler [T001 typecheck] 28:19: unbekannte funktion 'libu::unix_value' (in fn 'run_unix')",
+    "checksum_fehlermeldung": "fehler: build: vendor-checksum: 'vendor/libv/src/lib.rs' stimmt nicht (erwartet 0000000000000000000000000000000000000000000000000000000000000000, erhalten edd7655e88cc6850501aef287de684a9f3085484bb799"
   },
   "expected": {
     "ohne_features": 24,

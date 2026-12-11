@@ -98,6 +98,39 @@ export function clearVersions() {
     } catch {}
 }
 
+export function importVersions(text) {
+    let obj;
+    try {
+        obj = JSON.parse(text);
+    } catch {
+        return { ok: false, error: 'json' };
+    }
+    if (!obj || obj.kind !== 'wasmrust-builder-versions' || !Array.isArray(obj.versions)) {
+        return { ok: false, error: 'format' };
+    }
+    const versions = [];
+    for (const v of obj.versions) {
+        if (!v || typeof v !== 'object' || !v.files) continue;
+        const files = safeFiles(v.files);
+        if (Object.keys(files).length === 0) continue;
+        versions.push({
+            id: String(v.id || 'v' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7)),
+            at: String(v.at || ''),
+            name: String(v.name || 'demo'),
+            active: String(v.active || Object.keys(files).sort()[0] || ''),
+            files,
+        });
+        if (versions.length >= MAX_VERSIONS) break;
+    }
+    if (versions.length === 0) return { ok: false, error: 'empty' };
+    try {
+        writeVersions(versions);
+    } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) };
+    }
+    return { ok: true, count: versions.length };
+}
+
 export function exportVersions() {
     return JSON.stringify(
         {

@@ -1,9 +1,9 @@
 {
-  "generated": "2026-12-03T16:53:30Z",
+  "generated": "2026-12-11T19:37:23Z",
   "total": { "programs": 469, "pass": 469, "fail": 0 },
   "t0_sprache":   { "programs": 297, "pass": 297, "fail": 0 },
   "t1_std":       { "programs": 98, "pass": 98, "fail": 0 },
   "t2_apps":      { "programs": 59, "pass": 59, "fail": 0 },
   "t3_plattform": { "programs": 15, "pass": 15, "fail": 0 },
-  "compile_fail": { "tests": 124 }
+  "compile_fail": { "tests": 158 }
 }

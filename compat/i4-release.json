@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "i4-release-verify",
-  "generated": "2026-12-04T21:15:02.664Z",
+  "generated": "2026-12-11T19:38:58.581Z",
   "dir": "release",
   "checks": {
     "datei_manifest.json": true,
@@ -19,7 +19,11 @@
     "license": true,
     "manifest_groessen": true,
     "n6_native_repro": true,
-    "n6_native_artefakte": true
+    "n6_native_artefakte": true,
+    "cross_targets": true,
+    "cross_assets": true,
+    "cross_artifacts": true,
+    "ci_workflows": true
   },
   "problems": [],
   "ok": true

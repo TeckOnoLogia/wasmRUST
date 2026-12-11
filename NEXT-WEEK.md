@@ -1,6 +1,6 @@
 # NEXT-WEEK — public weekly plan
 
-**As of:** 2026-12-04 (v2.613)
+**As of:** 2026-12-09 (v2.626)
 **Planning week:** 2026-12-07 – 2026-12-11
 **Next update:** Friday, 2026-12-11 (before the public snapshot)
 
@@ -10,17 +10,17 @@ red or a blocker appears, the week may be reordered.
 
 ## 1. Summary
 
-| Metric | As of 2026-12-04 |
+| Metric | As of 2026-12-09 |
 |---|---|
-| Version | v2.613 |
-| Compiler tests | **701** |
+| Version | v2.626 |
+| Compiler tests | **849** |
 | Oracle | **276** = 212 green / 0 red / 32 rejected / 32 extension |
-| Prep (C9/C10/C3/D4/P7) | **290** = 122 green / 150 red / 17 rejected |
+| Prep (C9/C10/C3/D4/P7) | **294** = 269 green / 5 red / 20 rejected |
 | Corpus | **469/469** |
 | Apps | **50/50** |
-| Security | **480/471 PASS, 0 FINDING, 9 INFO** |
-| Fixpoint | **19,568,935 B / 53.16 s** (`c2 == c3`) |
-| Internal goal metric | **29.4% done-only / 63.0% weighted** |
+| Security | **480/474 PASS, 0 FINDING, 6 INFO** |
+| Fixpoint | **23,211,223 B / 64.8 s** (`c2 == c3`) |
+| Internal goal metric | **51.8% done-only / 75.9% weighted** |
 
 **Summary:** T0/T1 are production-usable, T2 is a broad subset, and
 self-hosting plus the browser builder work. The largest gaps are **C9

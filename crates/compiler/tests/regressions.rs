@@ -3422,6 +3422,52 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
+fn vec_if_branch_prefix_statements() {
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let v: Vec<i32> = if n > 0 {
+        let mut w: Vec<i32> = Vec::new();
+        w.push(n + 1);
+        w.push(n + 2);
+        w
+    } else {
+        vec![0]
+    };
+    let vs: Vec<String> = if n > 0 {
+        let s: String = format!("v{}", n);
+        let mut ws: Vec<String> = Vec::new();
+        ws.push(s);
+        ws
+    } else {
+        vec![String::from("z")]
+    };
+    v.len() as i32 + v[0] + vs.len() as i32 + vs[0].len() as i32
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_vecif_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vecif.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(0)+' '+e.run(5));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3 11",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn array_als_param_und_rueckgabe() {
     let src = r#"fn sum4(a: [i32; 4]) -> i32 {
     let mut s: i32 = 0;
@@ -11934,6 +11980,3202 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
+fn c3_impl_trait_named_returns() {
+    let src = r#"trait TP { fn tp(&self) -> i32; }
+trait TE { fn te(&self) -> i32; }
+struct P { x: i32 }
+enum E { A, B(i32) }
+impl TP for P { fn tp(&self) -> i32 { self.x } }
+impl TE for E { fn te(&self) -> i32 { 7 } }
+fn mkp(n: i32) -> impl TP { P { x: n } }
+fn mke(n: i32) -> impl TE { E::B(n) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = mkp(n);
+    let e = mke(n);
+    p.tp() + e.te()
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3it_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3it.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "12 13",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_impl_trait_vec_option_returns() {
+    let src = r#"trait Tr {}
+#[derive(Clone, PartialEq)]
+struct P { x: i32 }
+#[derive(Clone, PartialEq)]
+enum E { A, B(i32) }
+fn mkv(n: i32) -> impl Tr { vec![n, 2] }
+fn mkvs(n: i32) -> impl Tr { vec![P { x: n }] }
+fn mko(n: i32) -> impl Tr { Some(n) }
+fn mkpo(n: i32) -> impl Tr { Some(P { x: n }) }
+fn mkeo(n: i32) -> impl Tr { Some(E::B(n)) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let v = mkv(n);
+    let vs = mkvs(n);
+    let o = mko(n);
+    let op: Option<P> = mkpo(n);
+    let oe: Option<E> = mkeo(n);
+    let mut r: i32 = v.len() as i32 + v[0] + vs[0].x + o.unwrap_or(0);
+    if let Some(q) = op { r += q.x; }
+    if let Some(e) = oe { match e { E::A => {}, E::B(x) => { r += x; } } }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3vo_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3vo.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "27 32",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_impl_trait_call_returns() {
+    let src = r#"trait TP { fn tp(&self) -> i32; }
+trait TE { fn te(&self) -> i32; }
+trait Tr {}
+struct P { x: i32 }
+enum E { A, B(i32) }
+impl TP for P { fn tp(&self) -> i32 { self.x } }
+impl TE for E { fn te(&self) -> i32 { match self { E::A => 0, E::B(x) => *x } } }
+fn bp(n: i32) -> P { P { x: n } }
+fn be(n: i32) -> E { E::B(n) }
+fn mkb(n: i32) -> impl TP { bp(n) }
+fn mkc(n: i32) -> impl TP { mkb(n) }
+fn bv(n: i32) -> Vec<i32> { vec![n, 2] }
+fn bvs(n: i32) -> Vec<P> { vec![P { x: n }] }
+fn bo(n: i32) -> Option<i32> { Some(n) }
+fn bpo(n: i32) -> Option<P> { Some(P { x: n }) }
+fn mke(n: i32) -> impl TE { be(n) }
+fn mkv(n: i32) -> impl Tr { bv(n) }
+fn mkvs(n: i32) -> impl Tr { bvs(n) }
+fn mko(n: i32) -> impl Tr { bo(n) }
+fn mkpo(n: i32) -> impl Tr { bpo(n) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = mkb(n);
+    let e = mke(n);
+    let c = mkc(n);
+    let v = mkv(n);
+    let vs = mkvs(n);
+    let o = mko(n);
+    let op: Option<P> = mkpo(n);
+    let mut r: i32 = p.tp() + e.te() + c.tp();
+    r += v.len() as i32 + v[0] + vs[0].x + o.unwrap_or(0);
+    if let Some(q) = op { r += q.x; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3call_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3call.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "37 44",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_option_payload_enum_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Option<i32>), C(Option<String>), D(Option<P>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: E = E::A;
+    let b0: E = E::B(None);
+    let b1: E = E::B(Some(1));
+    let b2: E = E::B(Some(2));
+    let c0: E = E::C(None);
+    let c1: E = E::C(Some(String::from("a")));
+    let c2: E = E::C(Some(String::from("b")));
+    let d0: E = E::D(None);
+    let d1: E = E::D(Some(P { a: 1, s: String::from("a") }));
+    let d2: E = E::D(Some(P { a: 1, s: String::from("b") }));
+    let d3: E = E::D(Some(P { a: 2, s: String::from("a") }));
+    let mut r: i32 = 0;
+    if a < b0 { r += 1; }
+    if b0 < b1 { r += 2; }
+    if b1 < b2 { r += 4; }
+    if b2 > b1 { r += 8; }
+    if b2 < c0 { r += 16; }
+    if c0 < c1 { r += 32; }
+    if c1 < c2 { r += 64; }
+    if c2 > c1 { r += 128; }
+    if c2 < d0 { r += 256; }
+    if d0 < d1 { r += 512; }
+    if d1 < d2 { r += 1024; }
+    if d2 < d3 { r += 2048; }
+    if d3 > d2 { r += 4096; }
+    if b2 < b1 { r += 8192; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordop_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordop.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8196 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c11_ok_or_else_closure_lazy_rustc_parity() {
+    let src = r#"static mut H: i32 = 0;
+fn hit() -> i32 {
+    unsafe { H = H + 1; }
+    7
+}
+fn g(n: i32) -> Option<usize> {
+    if n > 0 {
+        return Some(4);
+    }
+    None
+}
+fn mk(n: i32) -> Result<usize, i32> {
+    let v = g(n).ok_or_else(|| hit())?;
+    Ok(v)
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut out: i32 = 0;
+    if let Ok(v) = mk(n) {
+        out = v as i32;
+    }
+    if let Err(e) = mk(n) {
+        out = e + 500;
+    }
+    out + unsafe { H } * 1000
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c11oe_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c11oe.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4 2507",
+        "rustc-paritaet: 4 2507; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c11_map_err_closure_lazy_rustc_parity() {
+    let src = r#"static mut H: i32 = 0;
+fn hit(e: i32) -> i32 {
+    unsafe { H = H + 1; }
+    e + 1
+}
+fn g(n: i32) -> Result<i32, i32> {
+    if n > 0 {
+        return Ok(4);
+    }
+    Err(9)
+}
+fn mk(n: i32) -> Result<i32, i32> {
+    let v = g(n).map_err(|e| hit(e))?;
+    Ok(v)
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut out: i32 = 0;
+    if let Ok(v) = mk(n) {
+        out = v;
+    }
+    if let Err(e) = mk(n) {
+        out = e + 500;
+    }
+    out + unsafe { H } * 1000
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c11me_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c11me.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4 2510",
+        "rustc-paritaet: 4 2510; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn d5_abort_unreachable_fmt_trap_parity() {
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    if n == 9 {
+        unreachable!("x={}", n);
+    }
+    if n == 5 {
+        std::process::abort();
+    }
+    if n == 7 {
+        panic!("boom {}", n);
+    }
+    n * 2
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_d5abort_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("d5abort.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  const out=[];for(const n of [3,0,-3]){out.push(String(e.run(n)));}\
+                  for(const n of [9,5,7]){try{e.run(n);out.push('NO_TRAP');}catch(err){out.push('TRAP');}}\
+                  console.log(out.join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "6 0 -6 TRAP TRAP TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_elem_field_string_rustc_parity() {
+    let src = r#"struct P { v: i32, name: String, tag: String }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<P> = Vec::new();
+    v.push(P { v: 0, name: String::from("aa"), tag: String::from("x") });
+    v.push(P { v: 1, name: String::from("bb"), tag: String::from("y") });
+    v.push(P { v: 2, name: String::from("cc"), tag: String::from("z") });
+    let mut r: i32 = 0;
+    if v[1].name == "bb" { r += 1; }
+    if v[0].name != "bb" { r += 2; }
+    if v[2].name.len() == 2 { r += 4; }
+    if v[1].name.is_empty() { r += 8; }
+    let t: String = v[1].name.clone();
+    if t == "bb" { r += 16; }
+    if format!("{}", v[0].name) == "aa" { r += 32; }
+    if v[1].tag == "y" { r += 64; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3efs_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3efs.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "124 119 116",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_vecvec_element_clone_rustc_parity() {
+    let src = r#"struct S { vs: Vec<Vec<i32>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { vs: Vec::new() };
+    let mut a: Vec<i32> = Vec::new();
+    a.push(n);
+    a.push(n + 1);
+    s.vs.push(a);
+    let r: Vec<i32> = s.vs[0].clone();
+    r[0] + r[1]
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3vvecl_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3vvecl.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "11 1 -5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_dyn_mut_ref_struct_field_rustc_parity() {
+    let src = r#"trait Shape {
+    fn area(&self) -> i32;
+    fn bump(&mut self, d: i32);
+}
+struct Sq { s: i32 }
+impl Shape for Sq {
+    fn area(&self) -> i32 { self.s * self.s }
+    fn bump(&mut self, d: i32) { self.s += d; }
+}
+struct Holder<'a> { sh: &'a mut dyn Shape, z: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut sq: Sq = Sq { s: n };
+    let mut h: Holder = Holder { sh: &mut sq, z: 7 };
+    h.sh.bump(3);
+    h.sh.area() + h.z
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3dynmrf_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3dynmrf.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "71 16 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_vecvec_subslice_rustc_parity() {
+    let src = r#"struct S { vs: Vec<Vec<i32>> }
+impl std::ops::Deref for S {
+    type Target = [Vec<i32>];
+    fn deref(&self) -> &[Vec<i32>] { &self.vs }
+}
+impl std::ops::DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [Vec<i32>] { &mut self.vs[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { vs: Vec::new() };
+    let mut a: Vec<i32> = Vec::new();
+    a.push(n);
+    s.vs.push(a);
+    let mut b: Vec<i32> = Vec::new();
+    b.push(n + 1);
+    s.vs.push(b);
+    let mut c: Vec<i32> = Vec::new();
+    c.push(n + 2);
+    s.vs.push(c);
+    let mut z: Vec<i32> = Vec::new();
+    z.push(70);
+    z.push(71);
+    (*s)[0] = z;
+    let mut r: i32 = 0;
+    r += s.vs[1].len() as i32;
+    r += s.vs[1][0];
+    r += s.vs[1][1];
+    r += s.vs[0][0];
+    r += s.vs[2][0];
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdvv_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdvv.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "155 145 139",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_named_subslice_rustc_parity() {
+    let src = r#"struct P { v: i32, w: i32 }
+struct S { ps: Vec<P> }
+impl std::ops::Deref for S {
+    type Target = [P];
+    fn deref(&self) -> &[P] { &self.ps }
+}
+impl std::ops::DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [P] { &mut self.ps[1..3] }
+}
+struct O { os: Vec<P> }
+impl std::ops::Deref for O {
+    type Target = [P];
+    fn deref(&self) -> &[P] { &self.os }
+}
+impl std::ops::DerefMut for O {
+    fn deref_mut(&mut self) -> &mut [P] { &mut self.os[1..] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { ps: Vec::new() };
+    s.ps.push(P { v: 0, w: 0 });
+    s.ps.push(P { v: 1, w: 10 });
+    s.ps.push(P { v: 2, w: 20 });
+    s.ps.push(P { v: 3, w: 30 });
+    (*s)[0] = P { v: 50, w: 500 };
+    (*s)[1] = P { v: 55, w: 550 };
+    let mut r: i32 = 0;
+    r += s.ps[1].v;
+    r += s.ps[1].w;
+    r += s.ps[2].v;
+    r += s.ps[2].w;
+    if s.ps[0].v == 0 { r += 1; }
+    if s.ps[3].v == 3 { r += 2; }
+    let mut o: O = O { os: Vec::new() };
+    o.os.push(P { v: 0, w: 0 });
+    o.os.push(P { v: 1, w: 10 });
+    (*o)[0] = P { v: 70, w: 700 };
+    r += o.os[1].v;
+    r += o.os[1].w;
+    if o.os[0].v == 0 { r += 4; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdnsub_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdnsub.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1937 1932 1929",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_string_subslice_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct S { ss: Vec<String> }
+impl Deref for S {
+    type Target = [String];
+    fn deref(&self) -> &[String] { &self.ss }
+}
+impl DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [String] { &mut self.ss[1..3] }
+}
+struct O { os: Vec<String> }
+impl Deref for O {
+    type Target = [String];
+    fn deref(&self) -> &[String] { &self.os }
+}
+impl DerefMut for O {
+    fn deref_mut(&mut self) -> &mut [String] { &mut self.os[1..] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { ss: Vec::new() };
+    s.ss.push(String::from("a"));
+    s.ss.push(String::from("b"));
+    s.ss.push(String::from("c"));
+    s.ss.push(String::from("d"));
+    (*s)[0] = String::from("x");
+    (*s)[1] = String::from("y");
+    let t0: String = s.ss[1].clone();
+    let t1: String = s.ss[2].clone();
+    let mut r: i32 = 0;
+    if t0 == "x" { r += 1; }
+    if t1 == "y" { r += 2; }
+    if s.ss[0] == "a" { r += 4; }
+    if s.ss[3] == "d" { r += 8; }
+    if s.ss[1].len() == 1 { r += 16; }
+    let mut o: O = O { os: Vec::new() };
+    o.os.push(String::from("p"));
+    o.os.push(String::from("q"));
+    (*o)[0] = String::from("u");
+    let u: String = o.os[1].clone();
+    if u == "u" { r += 32; }
+    if o.os[0] == "p" { r += 64; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdss_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdss.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "132 127 124",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_compound_place_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { xs: Vec<i32> }
+impl Deref for W {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { &self.xs }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut [i32] { &mut self.xs[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(n);
+    w.xs.push(n + 1);
+    w.xs.push(n + 2);
+    w.xs.push(n + 3);
+    (*w)[0] = 50;
+    (*w)[1] = 55;
+    (*w)[1] += 5;
+    (*w)[0] += 3;
+    let a: i32 = (*w)[0];
+    let b: i32 = (*w)[3];
+    let mut r: i32 = w.xs[0] + w.xs[1] + w.xs[2] + w.xs[3];
+    r += a;
+    if b == w.xs[3] { r += 1; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdmc_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdmc.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "132 117 108",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_dyn_ref_struct_field_rustc_parity() {
+    let src = r#"trait Shape {
+    fn area(&self) -> i32;
+    fn scaled(&self, k: i32) -> i32;
+}
+struct Sq { s: i32 }
+struct Ci { r: i32 }
+impl Shape for Sq {
+    fn area(&self) -> i32 { self.s * self.s }
+    fn scaled(&self, k: i32) -> i32 { self.s * k }
+}
+impl Shape for Ci {
+    fn area(&self) -> i32 { 3 * self.r * self.r }
+    fn scaled(&self, k: i32) -> i32 { 3 * self.r * k }
+}
+struct Holder<'a> { sh: &'a dyn Shape, z: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let sq: Sq = Sq { s: n };
+    let ci: Ci = Ci { r: 2 };
+    let mut h: Holder = Holder { sh: &sq, z: 7 };
+    let mut r: i32 = 0;
+    r += h.sh.area();
+    r += h.z;
+    r += h.sh.scaled(2);
+    h.sh = &ci;
+    r += h.sh.area();
+    r += h.sh.scaled(3);
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3dynrf_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3dynrf.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "72 37 40",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_dyn_struct_field_rustc_parity() {
+    let src = r#"trait Shape {
+    fn area(&self) -> i32;
+    fn scaled(&self, k: i32) -> i32;
+}
+struct Sq { s: i32 }
+struct Ci { r: i32 }
+impl Shape for Sq {
+    fn area(&self) -> i32 { self.s * self.s }
+    fn scaled(&self, k: i32) -> i32 { self.s * k }
+}
+impl Shape for Ci {
+    fn area(&self) -> i32 { 3 * self.r * self.r }
+    fn scaled(&self, k: i32) -> i32 { 3 * self.r * k }
+}
+struct Holder { sh: Box<dyn Shape>, z: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut h1: Holder = Holder { sh: Box::new(Sq { s: n }), z: 7 };
+    let mut h2: Holder = Holder { sh: Box::new(Ci { r: 2 }), z: 9 };
+    let mut r: i32 = 0;
+    r += h1.sh.area();
+    r += h2.sh.area();
+    r += h1.sh.scaled(3);
+    r += h2.sh.scaled(2);
+    r += h1.z;
+    r += h2.z;
+    let sq: Sq = Sq { s: n + 1 };
+    h1.sh = Box::new(sq);
+    r += h1.sh.area();
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3dynf_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3dynf.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "116 41 44",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_range_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { xs: Vec<i32> }
+impl Deref for W {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { &self.xs }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut [i32] { &mut self.xs[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(n);
+    w.xs.push(n + 1);
+    w.xs.push(n + 2);
+    w.xs.push(n + 3);
+    (*w)[0] = 50;
+    (*w)[1] = 55;
+    w.xs[2] += 5;
+    let a: i32 = (*w)[0];
+    let b: i32 = (*w)[3];
+    let mut r: i32 = w.xs[0] + w.xs[1] + w.xs[2] + w.xs[3];
+    r += a;
+    if b == w.xs[3] { r += 1; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdmr_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdmr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "129 114 105",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_dyn_dispatch_args_rustc_parity() {
+    let src = r#"trait Shape {
+    fn area(&self) -> i32;
+    fn scaled(&self, k: i32) -> i32;
+}
+struct Sq { s: i32 }
+struct Ci { r: i32 }
+impl Shape for Sq {
+    fn area(&self) -> i32 { self.s * self.s }
+    fn scaled(&self, k: i32) -> i32 { self.s * k }
+}
+impl Shape for Ci {
+    fn area(&self) -> i32 { 3 * self.r * self.r }
+    fn scaled(&self, k: i32) -> i32 { 3 * self.r * k }
+}
+trait Counter {
+    fn get(&self) -> i32;
+    fn bump(&mut self, d: i32);
+}
+struct Cnt { v: i32 }
+impl Counter for Cnt {
+    fn get(&self) -> i32 { self.v }
+    fn bump(&mut self, d: i32) { self.v += d; }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let sq: Sq = Sq { s: n };
+    let ci: Ci = Ci { r: 2 };
+    let a: &dyn Shape = &sq;
+    let b: &dyn Shape = &ci;
+    let mut r: i32 = 0;
+    r += a.scaled(2);
+    r += b.scaled(3);
+    let mut shapes: Vec<Box<dyn Shape>> = Vec::new();
+    shapes.push(Box::new(Sq { s: n + 1 }));
+    shapes.push(Box::new(Ci { r: 1 }));
+    r += shapes[0].scaled(10);
+    r += shapes[1].scaled(10);
+    let mut c: Cnt = Cnt { v: n };
+    let rc: &mut dyn Counter = &mut c;
+    rc.bump(3);
+    rc.bump(4);
+    r += rc.get();
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3dynd_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3dynd.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "130 65 26",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_subslice_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { xs: Vec<i32> }
+impl Deref for W {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { &self.xs }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut [i32] { &mut self.xs[1..] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(n);
+    w.xs.push(n + 1);
+    w.xs.push(n + 2);
+    (*w)[0] = 5;
+    w.xs[1] * 10 + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdmsub_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdmsub.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "55 50",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_string_nested_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct In { xs: Vec<i32> }
+struct W { inner: In }
+impl Deref for W {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { &self.inner.xs }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut [i32] { &mut self.inner.xs }
+}
+struct S { ss: Vec<String> }
+impl Deref for S {
+    type Target = [String];
+    fn deref(&self) -> &[String] { &self.ss }
+}
+impl DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [String] { &mut self.ss }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { inner: In { xs: Vec::new() } };
+    w.inner.xs.push(n);
+    w.inner.xs.push(n + 1);
+    (*w)[0] = 7;
+    let a: i32 = (*w)[0];
+    let b: i32 = (*w)[1];
+    let mut s: S = S { ss: Vec::new() };
+    s.ss.push(String::from("aa"));
+    (*s)[0] = String::from("bb");
+    let t: String = (*s)[0].clone();
+    let mut r: i32 = a * 10 + b;
+    if t == "bb" { r += 100; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdmsn_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdmsn.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "176 171",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_slice_deref_mut_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct V { xs: Vec<i32> }
+impl Deref for V {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] { &self.xs }
+}
+impl DerefMut for V {
+    fn deref_mut(&mut self) -> &mut [i32] { &mut self.xs }
+}
+struct W { ys: Vec<f64> }
+impl Deref for W {
+    type Target = [f64];
+    fn deref(&self) -> &[f64] { &self.ys }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut [f64] { &mut self.ys }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: V = V { xs: Vec::new() };
+    v.xs.push(n);
+    v.xs.push(n + 2);
+    (*v)[0] = 5;
+    (*v)[1] += 3;
+    let a: i32 = (*v)[0];
+    let b: i32 = (*v)[1];
+    let mut w: W = W { ys: Vec::new() };
+    w.ys.push(1.5);
+    w.ys.push(2.5);
+    (*w)[1] = 0.5;
+    let c: f64 = (*w)[1];
+    let mut r: i32 = 0;
+    r += a * 10;
+    r += b;
+    if c > 0.25 { r += 100; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3sdm_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3sdm.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "160 155",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_option_payload_enum_payload_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum K { A, B(i32), C { x: i32, s: String } }
+#[derive(PartialEq, PartialOrd)]
+enum E { X, B(Vec<Vec<Option<K>>>), D(Option<Vec<Vec<Option<K>>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut o1: Vec<Option<K>> = Vec::new();
+    o1.push(None);
+    o1.push(Some(K::A));
+    let mut o2: Vec<Option<K>> = Vec::new();
+    o2.push(None);
+    o2.push(Some(K::B(1)));
+    let mut o3: Vec<Option<K>> = Vec::new();
+    o3.push(Some(K::B(1)));
+    let mut o4: Vec<Option<K>> = Vec::new();
+    o4.push(Some(K::C { x: 1, s: String::from("a") }));
+    let mut o5: Vec<Option<K>> = Vec::new();
+    o5.push(Some(K::C { x: 1, s: String::from("b") }));
+    let mut o6: Vec<Option<K>> = Vec::new();
+    o6.push(None);
+    let x: E = E::X;
+    let y1: E = E::B(vec![o1]);
+    let y2: E = E::B(vec![o2]);
+    let y3: E = E::B(vec![o3]);
+    let y4: E = E::B(vec![o4]);
+    let y5: E = E::B(vec![o5]);
+    let mut o1b: Vec<Option<K>> = Vec::new();
+    o1b.push(None);
+    let d0: E = E::D(None);
+    let d1: E = E::D(Some(vec![o1b]));
+    let mut o3b: Vec<Option<K>> = Vec::new();
+    o3b.push(Some(K::B(2)));
+    let d2: E = E::D(Some(vec![o3b]));
+    let mut r: i32 = 0;
+    if x < y1 { r += 1; }
+    if y1 < y2 { r += 2; }
+    if y2 > y1 { r += 4; }
+    if y3 < y1 { r += 8; }
+    if y1 > y3 { r += 16; }
+    if y4 < y5 { r += 32; }
+    if y5 > y4 { r += 64; }
+    if y5 < d0 { r += 128; }
+    if d0 < d1 { r += 256; }
+    if d1 < d2 { r += 512; }
+    if d2 > d1 { r += 1024; }
+    if y1 <= y1 { r += 2048; }
+    if d2 >= d2 { r += 4096; }
+    if y2 < y1 { r += 8192; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvoep_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvoep.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8172 8167",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_option_named_payload_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B, C }
+#[derive(PartialEq, PartialOrd)]
+enum E { X, B(Vec<Vec<Option<P>>>), C(Vec<Vec<Option<K>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut p1: Vec<Option<P>> = Vec::new();
+    p1.push(None);
+    p1.push(Some(P { a: 1, s: String::from("a") }));
+    let mut p2: Vec<Option<P>> = Vec::new();
+    p2.push(None);
+    p2.push(Some(P { a: 1, s: String::from("b") }));
+    let mut p3: Vec<Option<P>> = Vec::new();
+    p3.push(Some(P { a: 1, s: String::from("a") }));
+    let mut p4: Vec<Option<P>> = Vec::new();
+    p4.push(None);
+    let x: E = E::X;
+    let y1: E = E::B(vec![p1]);
+    let y2: E = E::B(vec![p2]);
+    let y3: E = E::B(vec![p3]);
+    let y4: E = E::B(vec![p4]);
+    let mut k1: Vec<Option<K>> = Vec::new();
+    k1.push(Some(K::A));
+    let mut k2: Vec<Option<K>> = Vec::new();
+    k2.push(Some(K::B));
+    let mut k3: Vec<Option<K>> = Vec::new();
+    k3.push(None);
+    let z1: E = E::C(vec![k1]);
+    let z2: E = E::C(vec![k2]);
+    let z3: E = E::C(vec![k3]);
+    let mut r: i32 = 0;
+    if x < y1 { r += 1; }
+    if y1 < y2 { r += 2; }
+    if y2 > y1 { r += 4; }
+    if y3 < y1 { r += 8; }
+    if y1 > y3 { r += 16; }
+    if y4 < y1 { r += 32; }
+    if y1 > y4 { r += 64; }
+    if z1 < z2 { r += 128; }
+    if z3 < z1 { r += 256; }
+    if y2 < z1 { r += 512; }
+    if y1 <= y1 { r += 1024; }
+    if z2 >= z2 { r += 2048; }
+    if y2 < y1 { r += 4096; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvon_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvon.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4076 4071",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_option_payload_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+enum E { X, B(Vec<Vec<Option<i32>>>), C(Vec<Vec<Option<String>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut a1: Vec<Option<i32>> = Vec::new();
+    a1.push(None);
+    a1.push(Some(1));
+    let mut a2: Vec<Option<i32>> = Vec::new();
+    a2.push(None);
+    a2.push(Some(2));
+    let mut a3: Vec<Option<i32>> = Vec::new();
+    a3.push(Some(1));
+    let mut a4: Vec<Option<i32>> = Vec::new();
+    a4.push(None);
+    let x: E = E::X;
+    let y1: E = E::B(vec![a1]);
+    let y2: E = E::B(vec![a2]);
+    let y3: E = E::B(vec![a3]);
+    let y4: E = E::B(vec![a4]);
+    let mut s1: Vec<Option<String>> = Vec::new();
+    s1.push(Some(String::from("a")));
+    let mut s2: Vec<Option<String>> = Vec::new();
+    s2.push(Some(String::from("b")));
+    let z1: E = E::C(vec![s1]);
+    let z2: E = E::C(vec![s2]);
+    let mut r: i32 = 0;
+    if x < y1 { r += 1; }
+    if y1 < y2 { r += 2; }
+    if y2 > y1 { r += 4; }
+    if y3 < y1 { r += 8; }
+    if y1 > y3 { r += 16; }
+    if y4 < y1 { r += 32; }
+    if y1 > y4 { r += 64; }
+    if z1 < z2 { r += 128; }
+    if z2 > z1 { r += 256; }
+    if y2 < z1 { r += 512; }
+    if y1 <= y1 { r += 1024; }
+    if y2 < y1 { r += 2048; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvopt_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2028 2023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_payload_enum_payload_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum K { A, B(i32), C { x: i32, s: String } }
+#[derive(PartialEq, PartialOrd)]
+enum E { X, B(Vec<Vec<K>>), D(Option<Vec<Vec<K>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut k1: Vec<K> = Vec::new();
+    k1.push(K::A);
+    let mut k2: Vec<K> = Vec::new();
+    k2.push(K::B(1));
+    let mut k3: Vec<K> = Vec::new();
+    k3.push(K::B(2));
+    let mut k4: Vec<K> = Vec::new();
+    k4.push(K::C { x: 1, s: String::from("a") });
+    let mut k5: Vec<K> = Vec::new();
+    k5.push(K::C { x: 1, s: String::from("b") });
+    let mut k6: Vec<K> = Vec::new();
+    k6.push(K::B(1));
+    k6.push(K::A);
+    let mut k1b: Vec<K> = Vec::new();
+    k1b.push(K::A);
+    let mut k2b: Vec<K> = Vec::new();
+    k2b.push(K::B(1));
+    let mut k3b: Vec<K> = Vec::new();
+    k3b.push(K::B(2));
+    let mut k1c: Vec<K> = Vec::new();
+    k1c.push(K::A);
+    let x: E = E::X;
+    let b1: E = E::B(vec![k1]);
+    let b2: E = E::B(vec![k2]);
+    let b3: E = E::B(vec![k3]);
+    let b4: E = E::B(vec![k4]);
+    let b5: E = E::B(vec![k5]);
+    let b6: E = E::B(vec![k6]);
+    let d0: E = E::D(None);
+    let d1: E = E::D(Some(vec![k1b]));
+    let d2: E = E::D(Some(vec![k2b]));
+    let d3: E = E::D(Some(vec![k3b]));
+    let mut r: i32 = 0;
+    if x < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 < b3 { r += 4; }
+    if b3 > b2 { r += 8; }
+    if b3 < b4 { r += 16; }
+    if b4 < b5 { r += 32; }
+    if b2 < b6 { r += 64; }
+    if b6 > b2 { r += 128; }
+    if b5 < d0 { r += 256; }
+    if d0 < d1 { r += 512; }
+    if d1 < d2 { r += 1024; }
+    if d2 < d3 { r += 2048; }
+    if d3 > d2 { r += 4096; }
+    if b1 <= b1 { r += 8192; }
+    if d2 >= d2 { r += 16384; }
+    if b2 < b1 { r += 32768; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvpe_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvpe.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32772 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_named_payload_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B, C }
+#[derive(PartialEq, PartialOrd)]
+enum E { X, B(Vec<Vec<P>>), C(Vec<Vec<K>>), D(Option<Vec<Vec<P>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut pa: Vec<P> = Vec::new();
+    pa.push(P { a: 1, s: String::from("a") });
+    let mut pb: Vec<P> = Vec::new();
+    pb.push(P { a: 1, s: String::from("b") });
+    let mut pc: Vec<P> = Vec::new();
+    pc.push(P { a: 2, s: String::from("a") });
+    let mut pd: Vec<P> = Vec::new();
+    pd.push(P { a: 1, s: String::from("a") });
+    let mut pe: Vec<P> = Vec::new();
+    pe.push(P { a: 1, s: String::from("a") });
+    pe.push(P { a: 0, s: String::from("z") });
+    let mut ka: Vec<K> = Vec::new();
+    ka.push(K::A);
+    let mut kb: Vec<K> = Vec::new();
+    kb.push(K::B);
+    let mut kd: Vec<K> = Vec::new();
+    kd.push(K::A);
+    kd.push(K::C);
+    let x: E = E::X;
+    let b1: E = E::B(vec![pa]);
+    let mut pa2: Vec<P> = Vec::new();
+    pa2.push(P { a: 1, s: String::from("b") });
+    let b2: E = E::B(vec![pa2]);
+    let mut pb2: Vec<P> = Vec::new();
+    pb2.push(P { a: 2, s: String::from("a") });
+    let b3: E = E::B(vec![pb2]);
+    let mut pd2: Vec<P> = Vec::new();
+    pd2.push(P { a: 1, s: String::from("a") });
+    pd2.push(P { a: 0, s: String::from("z") });
+    let b4: E = E::B(vec![pd2]);
+    let c1: E = E::C(vec![ka]);
+    let c2: E = E::C(vec![kb]);
+    let c3: E = E::C(vec![kd]);
+    let d0: E = E::D(None);
+    let mut d1v: Vec<P> = Vec::new();
+    d1v.push(P { a: 1, s: String::from("a") });
+    let d1: E = E::D(Some(vec![d1v]));
+    let mut d2v: Vec<P> = Vec::new();
+    d2v.push(P { a: 1, s: String::from("b") });
+    let d2: E = E::D(Some(vec![d2v]));
+    let mut r: i32 = 0;
+    if x < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 < b3 { r += 4; }
+    if b3 > b2 { r += 8; }
+    if b1 < b4 { r += 16; }
+    if b4 > b1 { r += 32; }
+    if c1 < c2 { r += 64; }
+    if c2 < c3 { r += 128; }
+    if c3 > c2 { r += 256; }
+    if b3 < d0 { r += 512; }
+    if d0 < d1 { r += 1024; }
+    if d1 < d2 { r += 2048; }
+    if d2 > d1 { r += 4096; }
+    if b1 <= b1 { r += 8192; }
+    if d1 >= d1 { r += 16384; }
+    if b2 < b1 { r += 32768; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvn_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvn.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32388 32383",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_vec_payload_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<Vec<i32>>), C(Vec<Vec<String>>), D(Option<Vec<Vec<i32>>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut b1: Vec<Vec<i32>> = Vec::new();
+    b1.push(vec![1, 2]);
+    let mut b2: Vec<Vec<i32>> = Vec::new();
+    b2.push(vec![1, 3]);
+    let mut b3: Vec<Vec<i32>> = Vec::new();
+    b3.push(vec![1, 2]);
+    b3.push(vec![9]);
+    let mut b4: Vec<Vec<i32>> = Vec::new();
+    b4.push(vec![1]);
+    let mut c1: Vec<Vec<String>> = Vec::new();
+    c1.push(vec![String::from("a")]);
+    let mut c2: Vec<Vec<String>> = Vec::new();
+    c2.push(vec![String::from("b")]);
+    let x: E = E::A;
+    let y1: E = E::B(b1);
+    let y2: E = E::B(b2);
+    let y3: E = E::B(b3);
+    let y4: E = E::B(b4);
+    let z1: E = E::C(c1);
+    let z2: E = E::C(c2);
+    let d0: E = E::D(None);
+    let mut d1v: Vec<Vec<i32>> = Vec::new();
+    d1v.push(vec![1, 2]);
+    let mut d2v: Vec<Vec<i32>> = Vec::new();
+    d2v.push(vec![1, 3]);
+    let d1: E = E::D(Some(d1v));
+    let d2: E = E::D(Some(d2v));
+    let mut r: i32 = 0;
+    if x < y1 { r += 1; }
+    if y1 < y2 { r += 2; }
+    if y2 > y1 { r += 4; }
+    if y1 < y3 { r += 8; }
+    if y3 > y1 { r += 16; }
+    if y4 < y1 { r += 32; }
+    if y1 > y4 { r += 64; }
+    if z1 < z2 { r += 128; }
+    if z2 > z1 { r += 256; }
+    if y2 < d0 { r += 512; }
+    if d0 < d1 { r += 1024; }
+    if d1 < d2 { r += 2048; }
+    if d2 > d1 { r += 4096; }
+    if y1 <= y1 { r += 8192; }
+    if d1 >= d1 { r += 16384; }
+    if y2 < y1 { r += 32768; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvvp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvvp.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32772 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_container_payload_element_enum_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum Inner { A, B(Vec<i32>), C(i32), D(Vec<String>) }
+#[derive(PartialEq, PartialOrd)]
+enum Outer { X, Y(Vec<Inner>), Z(Option<Vec<Inner>>) }
+#[derive(PartialEq, PartialOrd)]
+struct W { xs: Vec<Option<Inner>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut i1: Vec<Inner> = Vec::new();
+    i1.push(Inner::A);
+    let mut i2: Vec<Inner> = Vec::new();
+    i2.push(Inner::B(vec![1, 2]));
+    let mut i3: Vec<Inner> = Vec::new();
+    i3.push(Inner::B(vec![1, 3]));
+    let mut i4: Vec<Inner> = Vec::new();
+    i4.push(Inner::C(1));
+    let mut i5: Vec<Inner> = Vec::new();
+    i5.push(Inner::C(2));
+    let mut i6: Vec<Inner> = Vec::new();
+    i6.push(Inner::D(vec![String::from("a")]));
+    let mut i7: Vec<Inner> = Vec::new();
+    i7.push(Inner::D(vec![String::from("b")]));
+    let mut i8: Vec<Inner> = Vec::new();
+    i8.push(Inner::B(vec![1, 2]));
+    i8.push(Inner::A);
+    let x: Outer = Outer::X;
+    let y2: Outer = Outer::Y(i2.clone());
+    let y3: Outer = Outer::Y(i3.clone());
+    let y4: Outer = Outer::Y(i4.clone());
+    let y5: Outer = Outer::Y(i5.clone());
+    let y6: Outer = Outer::Y(i6.clone());
+    let y7: Outer = Outer::Y(i7.clone());
+    let y8: Outer = Outer::Y(i8.clone());
+    let z0: Outer = Outer::Z(None);
+    let z1: Outer = Outer::Z(Some(i1.clone()));
+    let z2: Outer = Outer::Z(Some(i2.clone()));
+    let z3: Outer = Outer::Z(Some(i3.clone()));
+    let mut w1: W = W { xs: Vec::new() };
+    let mut w2: W = W { xs: Vec::new() };
+    let mut w3: W = W { xs: Vec::new() };
+    let mut w4: W = W { xs: Vec::new() };
+    w1.xs.push(None);
+    w2.xs.push(Some(Inner::B(vec![1, 2])));
+    w3.xs.push(Some(Inner::B(vec![1, 3])));
+    w4.xs.push(Some(Inner::C(1)));
+    let mut r: i32 = 0;
+    if x < y2 { r += 1; }
+    if y2 < y3 { r += 2; }
+    if y3 > y2 { r += 4; }
+    if y3 < y4 { r += 8; }
+    if y4 < y5 { r += 16; }
+    if y6 < y7 { r += 32; }
+    if y7 > y6 { r += 64; }
+    if y2 < y8 { r += 128; }
+    if y5 < z0 { r += 256; }
+    if z0 < z1 { r += 512; }
+    if z1 < z2 { r += 1024; }
+    if z2 < z3 { r += 2048; }
+    if z3 > z2 { r += 4096; }
+    if w1 < w2 { r += 8192; }
+    if w2 < w3 { r += 16384; }
+    if w3 > w2 { r += 32768; }
+    if w4 < w3 { r += 65536; }
+    if y2 <= y2 { r += 131072; }
+    if z2 >= z2 { r += 262144; }
+    if y3 < y2 { r += 524288; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordcpe_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordcpe.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "458756 458751",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_option_payload_enum_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum K { A, B(i32), C { x: i32, s: String } }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Option<K>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v1: V = V { xs: Vec::new() };
+    let mut v2: V = V { xs: Vec::new() };
+    let mut v3: V = V { xs: Vec::new() };
+    let mut v4: V = V { xs: Vec::new() };
+    let mut v5: V = V { xs: Vec::new() };
+    let mut v6: V = V { xs: Vec::new() };
+    let mut v7: V = V { xs: Vec::new() };
+    v1.xs.push(None);
+    v2.xs.push(Some(K::A));
+    v3.xs.push(Some(K::B(1)));
+    v4.xs.push(Some(K::B(2)));
+    v5.xs.push(Some(K::C { x: 1, s: String::from("a") }));
+    v6.xs.push(Some(K::C { x: 1, s: String::from("b") }));
+    v7.xs.push(Some(K::B(1)));
+    v7.xs.push(None);
+    let mut r: i32 = 0;
+    if v1 < v2 { r += 1; }
+    if v2 < v3 { r += 2; }
+    if v3 < v4 { r += 4; }
+    if v4 > v3 { r += 8; }
+    if v4 < v5 { r += 16; }
+    if v5 < v6 { r += 32; }
+    if v3 < v7 { r += 64; }
+    if v7 > v3 { r += 128; }
+    if v2 <= v2 { r += 256; }
+    if v5 >= v5 { r += 512; }
+    if v4 < v3 { r += 1024; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvoe_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvoe.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1028 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_payload_enum_elements_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum K { A, B(i32), C { x: i32, s: String } }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<K>), F(Option<Vec<K>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut k1: Vec<K> = Vec::new();
+    k1.push(K::A);
+    let mut k2: Vec<K> = Vec::new();
+    k2.push(K::B(1));
+    let mut k3: Vec<K> = Vec::new();
+    k3.push(K::B(2));
+    let mut k4: Vec<K> = Vec::new();
+    k4.push(K::C { x: 1, s: String::from("a") });
+    let mut k5: Vec<K> = Vec::new();
+    k5.push(K::C { x: 1, s: String::from("b") });
+    let mut k6: Vec<K> = Vec::new();
+    k6.push(K::B(1));
+    k6.push(K::A);
+    let a: E = E::A;
+    let b1: E = E::B(k1.clone());
+    let b2: E = E::B(k2.clone());
+    let b3: E = E::B(k3.clone());
+    let b4: E = E::B(k4.clone());
+    let b5: E = E::B(k5.clone());
+    let b6: E = E::B(k6);
+    let f0: E = E::F(None);
+    let f1: E = E::F(Some(k1.clone()));
+    let f2: E = E::F(Some(k2.clone()));
+    let f3: E = E::F(Some(k5.clone()));
+    let mut r: i32 = 0;
+    if a < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 < b3 { r += 4; }
+    if b3 > b2 { r += 8; }
+    if b3 < b4 { r += 16; }
+    if b4 < b5 { r += 32; }
+    if b2 < b6 { r += 64; }
+    if b6 > b2 { r += 128; }
+    if b5 < f0 { r += 256; }
+    if f0 < f1 { r += 512; }
+    if f1 < f2 { r += 1024; }
+    if f2 < f3 { r += 2048; }
+    if f3 > f2 { r += 4096; }
+    if b2 <= b2 { r += 8192; }
+    if f2 >= f2 { r += 16384; }
+    if b2 < b1 { r += 32768; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvee_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvee.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32772 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_enum_payload_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+enum K { A, B, C }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<K>), F(Option<Vec<K>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut k1: Vec<K> = Vec::new();
+    k1.push(K::A);
+    let mut k2: Vec<K> = Vec::new();
+    k2.push(K::B);
+    let mut k3: Vec<K> = Vec::new();
+    k3.push(K::B);
+    k3.push(K::A);
+    let mut k4: Vec<K> = Vec::new();
+    k4.push(K::A);
+    k4.push(K::C);
+    let a: E = E::A;
+    let b1: E = E::B(k1.clone());
+    let b2: E = E::B(k2.clone());
+    let b3: E = E::B(k3);
+    let b4: E = E::B(k4);
+    let f0: E = E::F(None);
+    let f1: E = E::F(Some(k1));
+    let f2: E = E::F(Some(k2));
+    let mut r: i32 = 0;
+    if a < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 > b1 { r += 4; }
+    if b1 < b3 { r += 8; }
+    if b1 < b4 { r += 16; }
+    if b2 < f0 { r += 32; }
+    if f0 < f1 { r += 64; }
+    if f1 < f2 { r += 128; }
+    if f2 > f1 { r += 256; }
+    if b2 <= b2 { r += 512; }
+    if f1 >= f1 { r += 1024; }
+    if b2 < b1 { r += 2048; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvep_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvep.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2052 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_struct_payload_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<P>), F(Option<Vec<P>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x1: Vec<P> = Vec::new();
+    x1.push(P { a: 1, s: String::from("a") });
+    let mut x2: Vec<P> = Vec::new();
+    x2.push(P { a: 1, s: String::from("b") });
+    let mut x3: Vec<P> = Vec::new();
+    x3.push(P { a: 2, s: String::from("a") });
+    let mut x4: Vec<P> = Vec::new();
+    x4.push(P { a: 1, s: String::from("a") });
+    x4.push(P { a: 0, s: String::from("z") });
+    let a: E = E::A;
+    let b1: E = E::B(x1);
+    let b2: E = E::B(x2.clone());
+    let b3: E = E::B(x3);
+    let b4: E = E::B(x4);
+    let f0: E = E::F(None);
+    let f1: E = E::F(Some(x2));
+    let mut r: i32 = 0;
+    if a < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 < b3 { r += 4; }
+    if b3 > b2 { r += 8; }
+    if b1 < b4 { r += 16; }
+    if b4 > b1 { r += 32; }
+    if b3 < f0 { r += 64; }
+    if f0 < f1 { r += 128; }
+    if b1 < f1 { r += 256; }
+    if b2 <= b2 { r += 512; }
+    if f1 >= f1 { r += 1024; }
+    if b2 < b1 { r += 2048; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvsp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvsp.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2052 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_option_enum_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+enum K { A, B, C }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Option<K>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v1: V = V { xs: Vec::new() };
+    let mut v2: V = V { xs: Vec::new() };
+    let mut v3: V = V { xs: Vec::new() };
+    let mut v4: V = V { xs: Vec::new() };
+    let mut v5: V = V { xs: Vec::new() };
+    let mut v6: V = V { xs: Vec::new() };
+    let mut v7: V = V { xs: Vec::new() };
+    v1.xs.push(None);
+    v2.xs.push(Some(K::A));
+    v3.xs.push(Some(K::B));
+    v4.xs.push(Some(K::C));
+    v5.xs.push(Some(K::A));
+    v5.xs.push(None);
+    v6.xs.push(Some(K::A));
+    v6.xs.push(Some(K::A));
+    v7.xs.push(Some(K::A));
+    v7.xs.push(Some(K::B));
+    let mut r: i32 = 0;
+    if v1 < v2 { r += 1; }
+    if v2 < v3 { r += 2; }
+    if v3 < v4 { r += 4; }
+    if v4 > v3 { r += 8; }
+    if v2 <= v2 { r += 16; }
+    if v3 >= v3 { r += 32; }
+    if v5 < v6 { r += 64; }
+    if v7 > v6 { r += 128; }
+    if v3 < v2 { r += 256; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordve_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordve.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "260 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_payload_enum_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<i32>), C(Vec<String>), D(Vec<bool>), F(Option<Vec<i32>>), G(Option<Vec<String>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: E = E::A;
+    let b1: E = E::B(vec![1, 2]);
+    let b2: E = E::B(vec![1, 3]);
+    let b3: E = E::B(vec![1]);
+    let c1: E = E::C(vec![String::from("a")]);
+    let c2: E = E::C(vec![String::from("b")]);
+    let d1: E = E::D(vec![false]);
+    let d2: E = E::D(vec![true]);
+    let f0: E = E::F(None);
+    let f1: E = E::F(Some(vec![1, 2]));
+    let f2: E = E::F(Some(vec![1, 3]));
+    let g1: E = E::G(Some(vec![String::from("a")]));
+    let g2: E = E::G(Some(vec![String::from("b")]));
+    let mut r: i32 = 0;
+    if a < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 > b1 { r += 4; }
+    if b3 < b1 { r += 8; }
+    if b1 > b3 { r += 16; }
+    if b2 < c1 { r += 32; }
+    if c1 < c2 { r += 64; }
+    if c2 > c1 { r += 128; }
+    if d1 < d2 { r += 256; }
+    if d2 > d1 { r += 512; }
+    if b2 < f0 { r += 1024; }
+    if f0 < f1 { r += 2048; }
+    if f1 < f2 { r += 4096; }
+    if f2 > f1 { r += 8192; }
+    if f2 < g1 { r += 16384; }
+    if g1 < g2 { r += 32768; }
+    if g2 > g1 { r += 65536; }
+    if b1 <= b1 { r += 131072; }
+    if f1 >= f1 { r += 262144; }
+    if b2 < b1 { r += 524288; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvp.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "524292 524287",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_option_struct_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct In { v: i32 }
+#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String, inn: In }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Option<P>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v1: V = V { xs: Vec::new() };
+    let mut v2: V = V { xs: Vec::new() };
+    let mut v3: V = V { xs: Vec::new() };
+    let mut v4: V = V { xs: Vec::new() };
+    let mut v5: V = V { xs: Vec::new() };
+    let mut v6: V = V { xs: Vec::new() };
+    let mut v7: V = V { xs: Vec::new() };
+    v1.xs.push(None);
+    v2.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 1 } }));
+    v3.xs.push(Some(P { a: 1, s: String::from("b"), inn: In { v: 1 } }));
+    v4.xs.push(Some(P { a: 2, s: String::from("a"), inn: In { v: 1 } }));
+    v5.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 1 } }));
+    v5.xs.push(None);
+    v6.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 1 } }));
+    v6.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 1 } }));
+    v7.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 1 } }));
+    v7.xs.push(Some(P { a: 1, s: String::from("a"), inn: In { v: 2 } }));
+    let mut r: i32 = 0;
+    if v1 < v2 { r += 1; }
+    if v2 < v3 { r += 2; }
+    if v3 < v4 { r += 4; }
+    if v2 < v2 { r += 8; }
+    if v5 < v6 { r += 32; }
+    if v7 > v6 { r += 64; }
+    if v5 <= v5 { r += 128; }
+    if v6 >= v6 { r += 256; }
+    if v2 < v1 { r += 512; }
+    if v4 > v3 { r += 1024; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvos_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1516 1511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_struct_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct In { v: i32 }
+#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String, inn: In }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B }
+#[derive(PartialEq, PartialOrd)]
+struct S { xs: Vec<P> }
+#[derive(PartialEq, PartialOrd)]
+struct U { xs: Vec<K> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s1: S = S { xs: Vec::new() };
+    let mut s2: S = S { xs: Vec::new() };
+    let mut s3: S = S { xs: Vec::new() };
+    let mut s4: S = S { xs: Vec::new() };
+    let mut s5: S = S { xs: Vec::new() };
+    s1.xs.push(P { a: 1, s: String::from("a"), inn: In { v: 1 } });
+    s2.xs.push(P { a: 1, s: String::from("b"), inn: In { v: 1 } });
+    s3.xs.push(P { a: 2, s: String::from("a"), inn: In { v: 1 } });
+    s4.xs.push(P { a: 1, s: String::from("a"), inn: In { v: 2 } });
+    s5.xs.push(P { a: 1, s: String::from("a"), inn: In { v: 1 } });
+    s5.xs.push(P { a: 0, s: String::from("z"), inn: In { v: 0 } });
+    let mut u1: U = U { xs: Vec::new() };
+    let mut u2: U = U { xs: Vec::new() };
+    u1.xs.push(K::A);
+    u2.xs.push(K::B);
+    let mut r: i32 = 0;
+    if s1 < s2 { r += 1; }
+    if s1 < s3 { r += 2; }
+    if s1 < s4 { r += 4; }
+    if s1 < s5 { r += 8; }
+    if s5 > s1 { r += 16; }
+    if s1 <= s1 { r += 32; }
+    if u1 < u2 { r += 2048; }
+    if u2 > u1 { r += 4096; }
+    if s2 < s1 { r += 8192; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvs_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvs.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "6212 6207",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_option_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct A { xs: Vec<Option<i32>> }
+#[derive(PartialEq, PartialOrd)]
+struct S { xs: Vec<Option<String>> }
+#[derive(PartialEq, PartialOrd)]
+struct B { xs: Vec<Option<bool>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut a1: A = A { xs: Vec::new() };
+    let mut a2: A = A { xs: Vec::new() };
+    let mut a3: A = A { xs: Vec::new() };
+    let mut a4: A = A { xs: Vec::new() };
+    a1.xs.push(None); a1.xs.push(Some(1));
+    a2.xs.push(None); a2.xs.push(Some(2));
+    a3.xs.push(Some(1));
+    a4.xs.push(None);
+    let mut s1: S = S { xs: Vec::new() };
+    let mut s2: S = S { xs: Vec::new() };
+    let mut s3: S = S { xs: Vec::new() };
+    s1.xs.push(None); s1.xs.push(Some(String::from("a")));
+    s2.xs.push(None); s2.xs.push(Some(String::from("b")));
+    s3.xs.push(Some(String::from("a")));
+    let mut b1: B = B { xs: Vec::new() };
+    let mut b2: B = B { xs: Vec::new() };
+    b1.xs.push(Some(false));
+    b2.xs.push(Some(true));
+    let mut r: i32 = 0;
+    if a1 < a2 { r += 1; }
+    if a2 > a1 { r += 2; }
+    if a3 < a1 { r += 4; }
+    if a1 > a3 { r += 8; }
+    if a4 < a1 { r += 16; }
+    if a1 > a4 { r += 32; }
+    if a1 <= a1 { r += 64; }
+    if a1 >= a1 { r += 128; }
+    if s1 < s2 { r += 256; }
+    if s2 > s1 { r += 512; }
+    if s3 < s1 { r += 1024; }
+    if b1 < b2 { r += 2048; }
+    if b2 > b1 { r += 4096; }
+    if a3 > a2 { r += 8192; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordvo_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordvo.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15352 15347",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_payload_enum_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+enum E { A, B(i32), C(i32, String), D { x: i32, s: String } }
+#[derive(PartialEq, PartialOrd)]
+struct W { e: Option<E> }
+#[derive(PartialEq, PartialOrd)]
+struct S { e: E, k: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: E = E::A;
+    let b1: E = E::B(1);
+    let b2: E = E::B(2);
+    let c1: E = E::C(1, String::from("a"));
+    let c2: E = E::C(1, String::from("b"));
+    let c3: E = E::C(2, String::from("a"));
+    let d1: E = E::D { x: 1, s: String::from("a") };
+    let d2: E = E::D { x: 1, s: String::from("b") };
+    let d3: E = E::D { x: 2, s: String::from("a") };
+    let w1: W = W { e: None };
+    let w2: W = W { e: Some(E::A) };
+    let w3: W = W { e: Some(E::B(2)) };
+    let w4: W = W { e: Some(E::B(3)) };
+    let s1: S = S { e: E::B(2), k: 0 };
+    let s2: S = S { e: E::B(3), k: 0 };
+    let mut r: i32 = 0;
+    if a < b1 { r += 1; }
+    if b1 < b2 { r += 2; }
+    if b2 > b1 { r += 4; }
+    if b2 < c1 { r += 8; }
+    if c1 < c2 { r += 16; }
+    if c3 > c2 { r += 32; }
+    if c2 < c3 { r += 64; }
+    if c3 < d1 { r += 128; }
+    if d1 < d2 { r += 256; }
+    if d3 > d2 { r += 512; }
+    if a <= a { r += 1024; }
+    if b1 >= b1 { r += 2048; }
+    if w1 < w2 { r += 4096; }
+    if w2 < w3 { r += 8192; }
+    if w3 < w4 { r += 16384; }
+    if w4 > w3 { r += 32768; }
+    if s1 < s2 { r += 65536; }
+    if a > b1 { r += 131072; }
+    if b2 < b1 { r += 262144; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3orde_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3orde.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131076 131071",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_enum_payload_nested_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum I { X, Y(i32) }
+#[derive(PartialEq, PartialOrd)]
+enum O { A, B(I), C(P), D }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: O = O::A;
+    let b0: O = O::B(I::X);
+    let b1: O = O::B(I::Y(1));
+    let b2: O = O::B(I::Y(2));
+    let c1: O = O::C(P { a: 1, s: String::from("a") });
+    let c2: O = O::C(P { a: 1, s: String::from("b") });
+    let c3: O = O::C(P { a: 2, s: String::from("a") });
+    let d: O = O::D;
+    let mut r: i32 = 0;
+    if a < b0 { r += 1; }
+    if b0 < b1 { r += 2; }
+    if b1 < b2 { r += 4; }
+    if b2 > b1 { r += 8; }
+    if b2 < c1 { r += 16; }
+    if c1 < c2 { r += 32; }
+    if c2 < c3 { r += 64; }
+    if c3 > c2 { r += 128; }
+    if c3 < d { r += 256; }
+    if b2 < b1 { r += 512; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3orden_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3orden.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "516 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_vec_fields_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { xs: Vec<i32> }
+#[derive(PartialEq, PartialOrd)]
+struct S { xs: Vec<String> }
+#[derive(PartialEq, PartialOrd)]
+struct B { xs: Vec<bool> }
+#[derive(PartialEq, PartialOrd)]
+struct M { a: i32, xs: Vec<i32>, ys: Vec<String> }
+#[derive(PartialEq, PartialOrd)]
+struct F { xs: Vec<f64> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut a: P = P { xs: Vec::new() };
+    let mut b: P = P { xs: Vec::new() };
+    let mut c: P = P { xs: Vec::new() };
+    a.xs.push(1); a.xs.push(2);
+    b.xs.push(1); b.xs.push(3);
+    c.xs.push(1);
+    let mut sa: S = S { xs: Vec::new() };
+    let mut sb: S = S { xs: Vec::new() };
+    sa.xs.push(String::from("a"));
+    sb.xs.push(String::from("b"));
+    let mut ba: B = B { xs: Vec::new() };
+    let mut bb: B = B { xs: Vec::new() };
+    ba.xs.push(false);
+    bb.xs.push(true);
+    let mut m1: M = M { a: 1, xs: Vec::new(), ys: Vec::new() };
+    let mut m2: M = M { a: 1, xs: Vec::new(), ys: Vec::new() };
+    let mut m3: M = M { a: 1, xs: Vec::new(), ys: Vec::new() };
+    let mut m4: M = M { a: 2, xs: Vec::new(), ys: Vec::new() };
+    m1.xs.push(5); m1.ys.push(String::from("a"));
+    m2.xs.push(5); m2.ys.push(String::from("b"));
+    m3.xs.push(7); m3.ys.push(String::from("a"));
+    m4.xs.push(1); m4.ys.push(String::from("a"));
+    let mut f1: F = F { xs: Vec::new() };
+    let mut f2: F = F { xs: Vec::new() };
+    f1.xs.push(1.5); f1.xs.push(2.5);
+    f2.xs.push(1.5); f2.xs.push(3.5);
+    let mut r: i32 = 0;
+    if a < b { r += 1; }
+    if a > b { r += 2; }
+    if a <= b { r += 4; }
+    if a >= b { r += 8; }
+    if b > a { r += 16; }
+    if c < a { r += 32; }
+    if a > c { r += 64; }
+    if a <= a { r += 128; }
+    if a >= a { r += 256; }
+    if sa < sb { r += 512; }
+    if sb > sa { r += 1024; }
+    if sa <= sa { r += 2048; }
+    if ba < bb { r += 4096; }
+    if bb > ba { r += 8192; }
+    if m1 < m2 { r += 16384; }
+    if m2 > m1 { r += 32768; }
+    if m1 < m3 { r += 65536; }
+    if m3 > m1 { r += 131072; }
+    if m1 < m4 { r += 262144; }
+    if m4 > m3 { r += 524288; }
+    if f1 < f2 { r += 1048576; }
+    if f2 > f1 { r += 2097152; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordv_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordv.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4194298 4194293",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_nested_option_rustc_parity() {
+    let src = r##"#[derive(PartialEq, PartialOrd)]
+struct Inner { x: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+struct Outer { a: i32, inner: Inner }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B }
+#[derive(PartialEq, PartialOrd)]
+struct WithK { k: K, n: i32 }
+#[derive(PartialEq, PartialOrd)]
+struct O { a: i32, o: Option<i32> }
+#[derive(PartialEq, PartialOrd)]
+struct S { o: Option<String> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let o1: Outer = Outer { a: n, inner: Inner { x: n, s: String::from("b") } };
+    let o2: Outer = Outer { a: n, inner: Inner { x: n, s: String::from("c") } };
+    let o3: Outer = Outer { a: n, inner: Inner { x: n + 1, s: String::from("a") } };
+    let w1: WithK = WithK { k: K::A, n: n };
+    let w2: WithK = WithK { k: K::B, n: n };
+    let p1: O = O { a: n, o: None };
+    let p2: O = O { a: n, o: Some(n) };
+    let p3: O = O { a: n, o: Some(n + 1) };
+    let q1: S = S { o: None };
+    let q2: S = S { o: Some(String::from("a")) };
+    let q3: S = S { o: Some(String::from("b")) };
+    let mut r: i32 = 0;
+    if o1 < o2 { r += 1; }
+    if o1 < o3 { r += 2; }
+    if o3 > o1 { r += 4; }
+    if o1 <= o2 { r += 8; }
+    if o1 >= o1 { r += 16; }
+    if w1 < w2 { r += 32; }
+    if w2 > w1 { r += 64; }
+    if p1 < p2 { r += 128; }
+    if p2 < p3 { r += 256; }
+    if p3 > p2 { r += 512; }
+    if q1 < q2 { r += 1024; }
+    if q2 < q3 { r += 2048; }
+    if q3 > q2 { r += 4096; }
+    r
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ordn_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ordn.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_partial_ord_derive_rustc_parity() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, s: String }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B, C }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let x: P = P { a: n, s: String::from("b") };
+    let y: P = P { a: n, s: String::from("c") };
+    let z: P = P { a: n + 1, s: String::from("a") };
+    let mut r: i32 = 0;
+    if x < y { r += 1; }
+    if x <= y { r += 2; }
+    if y > x { r += 4; }
+    if x < z { r += 8; }
+    if z > x { r += 16; }
+    if x >= x { r += 32; }
+    if x > y { r += 64; }
+    let e1: E = E::A;
+    let e2: E = E::B;
+    if e1 < e2 { r += 128; }
+    if e1 <= e1 { r += 256; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3ord_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3ord.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "447 447",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_derive_bound_check_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq, Copy)]
+struct P { x: i32 }
+fn one<T: Clone>(x: T) -> i32 { 1 }
+fn same<T: PartialEq>(a: T, b: T) -> bool { a == b }
+fn cp<T: Copy>(x: T) -> i32 { 2 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p: P = P { x: n };
+    let q: P = P { x: n + 1 };
+    let mut r: i32 = one(p) + cp(q);
+    if same(p, q) { r += 10; }
+    r + n
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3bound_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3bound.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_deref_index_target_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct V { xs: Vec<i32> }
+impl Deref for V { type Target = i32; fn deref(&self) -> &i32 { &self.xs[0] } }
+impl DerefMut for V { fn deref_mut(&mut self) -> &mut i32 { &mut self.xs[0] } }
+struct In { xs: Vec<i32> }
+struct W { inner: In }
+impl Deref for W { type Target = i32; fn deref(&self) -> &i32 { &self.inner.xs[1] } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut i32 { &mut self.inner.xs[1] } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: V = V { xs: vec![n, 2] };
+    *v = 7;
+    *v += 1;
+    let x: i32 = *v;
+    let mut w: W = W { inner: In { xs: vec![n, 5] } };
+    *w = 4;
+    *w += 2;
+    let y: i32 = *w;
+    x + v.xs[0] + y + w.inner.xs[1]
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3idx_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3idx.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "28 28",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_deref_chain_callargs_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { x: i32 }
+impl Deref for W { type Target = i32; fn deref(&self) -> &i32 { &self.x } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut i32 { &mut self.x } }
+fn add(a: i32, b: i32) -> i32 { a + b }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { x: n };
+    let mut b: Box<i32> = Box::new(n + 1);
+    let mut r: i32 = 0;
+    r = r + *w + *b;
+    r = add(r, *w);
+    r = add(r, *b);
+    *w = r + 1;
+    r + *b + w.x
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3chain_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3chain.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "51 6",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_deref_binary_fields_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { x: i32 }
+impl Deref for W { type Target = i32; fn deref(&self) -> &i32 { &self.x } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut i32 { &mut self.x } }
+struct S { v: i32, b: i32 }
+enum E { P { v: i32 }, Q }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { x: n };
+    let mut b: Box<i32> = Box::new(n + 1);
+    let wv: i32 = *w;
+    let bv: i32 = *b;
+    let mut r: i32 = 0;
+    r = r + wv + bv;
+    *w = r + 1;
+    let s: S = S { v: *w, b: *b };
+    let e: E = E::P { v: *w };
+    let mut q: i32 = 0;
+    match e { E::P { v } => { q = v; } E::Q => {} }
+    r + s.v + s.b + q
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3bin_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3bin.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "41 6",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c3_deref_positions_rustc_parity() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct In { v: i32 }
+struct W { inner: In }
+impl Deref for W { type Target = i32; fn deref(&self) -> &i32 { &self.inner.v } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut i32 { &mut self.inner.v } }
+fn pick(w: W) -> i32 { *w }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { inner: In { v: n } };
+    let mut r: i32 = 0;
+    r += *w * 2;
+    *w = r + 1;
+    let out = *w;
+    r += pick(w);
+    let mut b: Box<i32> = Box::new(n);
+    *b = 7;
+    *b += 2;
+    let bv: i32 = *b;
+    r + out + bv
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c3deref_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c3deref.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "41 11",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c5_box_named_fields_rustc_parity() {
+    let src = r##"#[derive(Clone, PartialEq)]
+struct P { x: i32, s: String }
+#[derive(Clone, PartialEq)]
+enum E { A, B(i32) }
+#[derive(Clone, PartialEq)]
+struct Q { b: Box<P>, e: Box<E>, v: Box<Vec<i32>> }
+#[derive(Clone, PartialEq)]
+struct R { v: Box<Vec<P>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let v1: Vec<i32> = vec![n, 2];
+    let v2: Vec<i32> = vec![n, 2];
+    let v3: Vec<i32> = vec![n, 3];
+    let q1: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::B(n)), v: Box::new(v1) };
+    let q2: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::B(n)), v: Box::new(v2.clone()) };
+    let q3: Q = Q { b: Box::new(P { x: n + 1, s: String::from("a") }),
+                    e: Box::new(E::B(n)), v: Box::new(v2.clone()) };
+    let q4: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::B(n + 1)), v: Box::new(v2.clone()) };
+    let q5: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::B(n)), v: Box::new(v3) };
+    let q6: Q = Q { b: Box::new(P { x: n, s: String::from("b") }),
+                    e: Box::new(E::B(n)), v: Box::new(v2.clone()) };
+    let q7: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::A), v: Box::new(v2.clone()) };
+    let q8: Q = Q { b: Box::new(P { x: n, s: String::from("a") }),
+                    e: Box::new(E::A), v: Box::new(v2.clone()) };
+
+    let mut r1: Vec<P> = Vec::new();
+    r1.push(P { x: n, s: String::from("r") });
+    let mut r2: Vec<P> = Vec::new();
+    r2.push(P { x: n, s: String::from("r") });
+    let mut r3: Vec<P> = Vec::new();
+    r3.push(P { x: n + 1, s: String::from("r") });
+    let s1: R = R { v: Box::new(r1) };
+    let s2: R = R { v: Box::new(r2) };
+    let s3: R = R { v: Box::new(r3) };
+
+    let mut r: i32 = 0;
+    if q1 == q2 { r += 1; }
+    if q1 == q3 { r += 10; }
+    if q1 == q4 { r += 100; }
+    if q1 == q5 { r += 1000; }
+    if q1 == q6 { r += 10000; }
+    if q7 == q8 { r += 100000; }
+    if s1 == s2 { r += 1000000; }
+    if s1 == s3 { r += 10000000; }
+    r
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c5box_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c5box.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1100001 1100001",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c5_deep_enum_eq_rustc_parity() {
+    let src = r#"#[derive(Clone, PartialEq)]
+enum A { X, Y(u32) }
+#[derive(Clone, PartialEq)]
+enum B { P(A), Q }
+#[derive(Clone, PartialEq)]
+enum C { M(B), N }
+#[derive(Clone, PartialEq)]
+enum D { K(C), L }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: D = D::K(C::M(B::P(A::Y(n as u32))));
+    let b: D = D::K(C::M(B::P(A::Y(n as u32))));
+    let c: D = D::K(C::M(B::P(A::X)));
+    let mut r: i32 = 0;
+    if a == b { r += 1; }
+    if a == c { r += 10; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c5d4_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c5d4.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c5_nested_named_vec_eq_rustc_parity() {
+    let src = r##"#[derive(Clone, PartialEq)]
+struct P { x: i32, s: String }
+#[derive(Clone, PartialEq)]
+enum E { A, B(i32) }
+#[derive(Clone, PartialEq)]
+struct Bag { rows: Vec<Vec<P>>, tags: Vec<Vec<E>> }
+
+fn mkp(n: i32) -> Vec<P> {
+    let mut v: Vec<P> = Vec::new();
+    v.push(P { x: n, s: String::from("a") });
+    v
+}
+fn mke(n: i32) -> Vec<E> {
+    let mut v: Vec<E> = Vec::new();
+    v.push(E::B(n));
+    v
+}
+fn bag(n: i32, delta: i32) -> Bag {
+    let mut rows: Vec<Vec<P>> = Vec::new();
+    let r0: Vec<P> = mkp(n);
+    rows.push(r0);
+    let mut tags: Vec<Vec<E>> = Vec::new();
+    let e0: Vec<E> = mke(n + delta);
+    tags.push(e0);
+    Bag { rows: rows, tags: tags }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut a: Vec<Vec<P>> = Vec::new();
+    let a0: Vec<P> = mkp(n);
+    a.push(a0);
+    let a1: Vec<P> = mkp(n + 1);
+    a.push(a1);
+    let mut b: Vec<Vec<P>> = Vec::new();
+    let b0: Vec<P> = mkp(n);
+    b.push(b0);
+    let b1: Vec<P> = mkp(n + 1);
+    b.push(b1);
+    let mut c: Vec<Vec<P>> = Vec::new();
+    let c0: Vec<P> = mkp(n);
+    c.push(c0);
+    let c1: Vec<P> = mkp(n + 2);
+    c.push(c1);
+
+    let mut d: Vec<Vec<E>> = Vec::new();
+    let d0: Vec<E> = mke(n);
+    d.push(d0);
+    let mut f: Vec<Vec<E>> = Vec::new();
+    let f0: Vec<E> = mke(n);
+    f.push(f0);
+
+    let mut empty1: Vec<Vec<P>> = Vec::new();
+    let ez0: Vec<P> = Vec::new();
+    empty1.push(ez0);
+    let mut empty2: Vec<Vec<P>> = Vec::new();
+    let ez1: Vec<P> = Vec::new();
+    empty2.push(ez1);
+
+    let g1: Bag = bag(n, 0);
+    let g2: Bag = bag(n, 0);
+    let g3: Bag = bag(n, 1);
+
+    let mut r: i32 = 0;
+    if a == b { r += 1; }
+    if a == c { r += 10; }
+    if d == f { r += 100; }
+    if empty1 == empty2 { r += 1000; }
+    if g1 == g2 { r += 10000; }
+    if g1 == g3 { r += 100000; }
+    r
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c5nvec_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c5nvec.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "11101 11101",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c5_deep_matches_rustc_parity() {
+    let src = r#"enum A { X, Y(i32) }
+enum B { P(A), Q }
+enum C { M(B), N }
+enum D { K(C), L }
+enum S { U, V(String) }
+enum T { W(S), Z }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let d: D = D::K(C::M(B::P(A::Y(n))));
+    let s: T = T::W(S::V(String::from("ab")));
+    let mut r: i32 = 0;
+    if matches!(d, D::K(C::M(B::P(A::Y(_))))) { r += 1; }
+    if matches!(d, D::K(C::M(B::P(A::Y(5))))) { r += 10; }
+    if matches!(d, D::K(C::M(B::P(A::X)))) { r += 100; }
+    if matches!(d, D::K(C::M(B::Q))) { r += 1000; }
+    if matches!(s, T::W(S::V(_))) { r += 100000; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c5deep_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c5deep.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(6)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "100011 100001",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn d2_entry_string_push_char_writeback() {
+    let src = r#"use std::collections::BTreeMap;
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: BTreeMap<String, String> = BTreeMap::new();
+    let mut i: i32 = 0;
+    while i < n {
+        let mut s = m.entry(format!("k{}", i % 3)).or_insert(String::from("x"));
+        s.push('a');
+        i += 1;
+    }
+    let mut total: i32 = 0;
+    for (k, v) in &m { total += v.len() as i32; }
+    total
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_entrypc_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("entrypc.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(6),e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "9 0 6",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn d2_entry_string_push_inline_remove_swap() {
+    let src = r#"use std::collections::HashMap;
+use std::collections::BTreeMap;
+
+#[derive(Clone, PartialEq)]
+struct P { x: i32, s: String }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: HashMap<String, i32> = HashMap::new();
+    let k: String = String::from("a");
+    *m.entry(k.clone()).or_insert(0) += 1;
+    *m.entry(k.clone()).or_insert(0) += 1;
+    *m.entry(k.clone()).or_insert(0) += n;
+    let mut r: i32 = 0;
+    if let Some(v) = m.get(&k) { r += *v * 1000; }
+
+    let mut bt: BTreeMap<String, i32> = BTreeMap::new();
+    *bt.entry(k.clone()).or_insert(0) += 1;
+    *bt.entry(k.clone()).or_insert(0) += 1;
+    if let Some(v) = bt.get(&k) { r += *v; }
+
+    let mut ms: HashMap<String, String> = HashMap::new();
+    let mut sv = ms.entry(k.clone()).or_insert(String::new());
+    sv.push_str("xy");
+    if let Some(s) = ms.get(&k) { r += s.len() as i32 * 10; }
+
+    let mut mr: HashMap<String, i32> = HashMap::new();
+    mr.insert(k.clone(), n);
+    if mr.remove(&k).is_none() { r += 1; }
+    if mr.remove(&k).is_none() { r += 10; }
+
+    let mut v: Vec<P> = Vec::new();
+    v.push(P { x: 1, s: String::from("a") });
+    v.push(P { x: 2, s: String::from("b") });
+    v.swap(0, 1);
+    r += v[0].x * 10 + v[1].x + v[0].s.len() as i32;
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_d2par_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("d2par.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7054 2054",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn option_adapters_and_then_filter_take_replace() {
     let src = r#"
 fn half(x: i32) -> Option<i32> { if x % 2 == 0 { Some(x / 2) } else { None } }
@@ -12843,6 +16085,88 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
+fn c11_error_adapters_rustc_parity() {
+    let src = r#"fn half(x: i32) -> Option<i32> {
+    if x % 2 == 0 { Some(x / 2) } else { None }
+}
+
+fn f(n: i32) -> Result<i32, i32> {
+    if n < 0 { Err(1) } else { Ok(n) }
+}
+
+fn chain_map_err(n: i32) -> Result<i32, i32> {
+    let v: i32 = f(n).map_err(|e| e + 10)?;
+    Ok(v * 2)
+}
+
+fn chain_ok_or_else(o: Option<i32>) -> Result<i32, i32> {
+    let v: i32 = o.ok_or_else(|| 42)?;
+    Ok(v + 1)
+}
+
+fn chain_ok_or(n: i32) -> Result<i32, i32> {
+    let o: Option<i32> = if n > 0 { Some(n) } else { None };
+    let v: i32 = o.ok_or(-7)?;
+    Ok(v * 3)
+}
+
+fn tail_ok_or_map_err(n: i32) -> Result<i32, i32> {
+    let o: Option<i32> = if n > 0 { Some(n) } else { None };
+    o.ok_or(-1).map_err(|e| e * 2)
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    match chain_map_err(n) {
+        Ok(v) => { r += v; }
+        Err(e) => { r += e * 100; }
+    }
+    let oo: Option<i32> = if n > 3 { Some(n) } else { None };
+    match chain_ok_or_else(oo) {
+        Ok(v) => { r += v * 1000; }
+        Err(e) => { r += e * 10000; }
+    }
+    match chain_ok_or(n) {
+        Ok(v) => { r += v * 100000; }
+        Err(e) => { r += e * 1000000; }
+    }
+    match tail_ok_or_map_err(n) {
+        Ok(v) => { r += v * 10000000; }
+        Err(e) => { r += e * 100000000; }
+    }
+    let mut o: Option<i32> = Some(n);
+    if let Some(v) = o.filter(|x| *x > 2) { r += v * 10; }
+    if let Some(v) = o.and_then(half) { r += v * 1000000000; }
+    let t: Option<i32> = o.take();
+    if let Some(v) = t { r += v; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_c11par_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c11par.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(2),e.run(-3),e.run(1)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "51506065 1021020006 -206578903 10720003",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn option_ok_or_map_err_kette() {
     let src = r#"
 fn get(n: i32) -> Result<i32, i32> {
@@ -13048,6 +16372,7770 @@ pub extern "C" fn run(n: i32) -> i32 {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
         "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn utf8_bytes_chars_und_case() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let s = "aé漢";
+    let a = "Ä";
+    let k = "漢";
+    let mut r: i32 = 0;
+    if s.len() == 6 { r += 1; }
+    if s.chars().count() == 3 { r += 2; }
+    if s.chars().next() == Some('a') { r += 4; }
+    if "é".chars().count() == 1 { r += 8; }
+    if "Hello".to_uppercase() == "HELLO" { r += 16; }
+    if "ÄÖÜ".to_lowercase() == "äöü" { r += 32; }
+    if "äöü".to_uppercase() == "ÄÖÜ" { r += 64; }
+    if "".chars().count() == 0 { r += 128; }
+    if a.len() == 2 { r += 256; }
+    if k.chars().count() == 1 { r += 512; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w30_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w30.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_dispatch_vtable() {
+    let src = r#"
+trait Shape {
+    fn area(&self) -> i32;
+}
+
+struct A { id: i32 }
+struct B { id: i32 }
+
+impl Shape for A {
+    fn area(&self) -> i32 { 11 }
+}
+
+impl Shape for B {
+    fn area(&self) -> i32 { 22 }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a = A { id: 0 };
+    let b = B { id: 0 };
+    let s: &dyn Shape = if n > 0 { &a } else { &b };
+    let t: &dyn Shape = if n < 0 { &b } else { &a };
+    let c = A { id: 0 };
+    let u: &dyn Shape = &c;
+    s.area() + t.area() * 10 + u.area() * 100 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w31_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w31.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7),e.run(-7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1232 1221 1342",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_dispatch_widened_layout_runs() {
+    let src = r#"
+trait T { fn f(&self) -> i32; }
+struct P { a: i32 }
+struct Q { a: i32, b: i32 }
+impl T for P { fn f(&self) -> i32 { 1 } }
+impl T for Q { fn f(&self) -> i32 { 2 } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = P { a: 0 };
+    let q = Q { a: 0, b: 0 };
+    let s: &dyn T = if n > 0 { &p } else { &q };
+    s.f() + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("widened dyn layout");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w68w_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w68w.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(1)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_error_result_match() {
+    let src = r#"
+use std::fs;
+use std::io::ErrorKind;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    match fs::read_to_string("prep_d7_missing.txt") {
+        Ok(_) => {}
+        Err(e) => {
+            r += 1;
+            if e.kind() == ErrorKind::NotFound {
+                r += 2;
+            }
+            if !e.to_string().is_empty() {
+                r += 4;
+            }
+            if e.to_string().len() >= 1 {
+                r += 8;
+            }
+        }
+    }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w32_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w32.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "13 13",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_error_ok_bind_lehnt_ab() {
+    let src = r#"
+use std::fs;
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    match fs::read_to_string("x.txt") {
+        Ok(s) => { r = s.len() as i32; }
+        Err(_) => {}
+    }
+    r + n * 0
+}
+"#;
+    let e = compiler::compile(src).expect_err("Ok-bind muss abgelehnt werden");
+    assert!(e.msg.contains("Ok(_)"), "msg: {}", e.msg);
+}
+
+#[test]
+fn raw_ptr_copy_arrays() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let src: [i32; 4] = [1, 2, 3, 4];
+    let mut dst: [i32; 4] = [0; 4];
+    let ps: *const i32 = src.as_ptr();
+    let pd: *mut i32 = dst.as_mut_ptr();
+    unsafe {
+        std::ptr::copy_nonoverlapping(ps, pd, 4);
+    }
+    let mut r: i32 = 0;
+    if dst == [1, 2, 3, 4] { r += 1; }
+    if dst[0] + dst[3] == 5 { r += 2; }
+    let mut v: [i32; 4] = [1, 2, 3, 4];
+    let p: *mut i32 = v.as_mut_ptr();
+    unsafe {
+        std::ptr::copy(p, p.add(1), 3);
+    }
+    if v == [1, 1, 2, 3] { r += 4; }
+    if v[3] == 3 { r += 8; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w33_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w33.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 15",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_raw_roundtrip_i32() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box<i32> = Box::new(n + 3);
+    let p: *mut i32 = Box::into_raw(b);
+    let q: Box<i32> = unsafe { Box::from_raw(p) };
+    let r: i32 = *q;
+    let b2: Box<i32> = Box::new(2);
+    let p2: *mut i32 = Box::into_raw(b2);
+    unsafe {
+        *p2 = 9;
+    }
+    let q2: Box<i32> = unsafe { Box::from_raw(p2) };
+    let r2: i32 = *q2;
+    r + r2 * 10 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w34_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w34.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "93 100",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_raw_i64_deref_compound() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box<i64> = Box::new(1234567890123);
+    let p: *mut i64 = Box::into_raw(b);
+    let mut r: i32 = 0;
+    unsafe {
+        if *p == 1234567890123 { r += 1; }
+        *p += 1;
+        if *p == 1234567890124 { r += 2; }
+    }
+    let q: Box<i64> = unsafe { Box::from_raw(p) };
+    if *q == 1234567890124 { r += 4; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w35_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w35.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn addr_cast_chain_writeback() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: i32 = 5;
+    let p: *const i32 = &x as *const i32;
+    let a: usize = p as usize;
+    let q: *const i32 = a as *const i32;
+    let mut r: i32 = 0;
+    if unsafe { *q } == 5 { r += 1; }
+    let m: *mut i32 = &mut x as *mut i32;
+    unsafe { *m = 9; }
+    if x == 9 { r += 2; }
+    let mut y: i64 = 7;
+    let pm: *mut i64 = &mut y as *mut i64;
+    unsafe { *pm += 3; }
+    if y == 10 { r += 4; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w36_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w36.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_raw_nested_i32() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box<Box<i32>> = Box::new(Box::new(7));
+    let p: *mut Box<i32> = Box::into_raw(b);
+    let q: Box<Box<i32>> = unsafe { Box::from_raw(p) };
+    let v: i32 = **q;
+    let b2: Box<Box<i64>> = Box::new(Box::new(41));
+    let p2: *mut Box<i64> = Box::into_raw(b2);
+    let q2: Box<Box<i64>> = unsafe { Box::from_raw(p2) };
+    let v2: i64 = **q2;
+    v + (v2 as i32) + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w37_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w37.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "48 48",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_raw_slice_array() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box<[i32; 3]> = Box::new([1, 2, 3]);
+    let p: *mut [i32; 3] = Box::into_raw(b);
+    let q: Box<[i32; 3]> = unsafe { Box::from_raw(p) };
+    let mut r: i32 = 0;
+    if q[0] == 1 { r += 1; }
+    if q[1] == 2 { r += 2; }
+    if q[2] == 3 { r += 4; }
+    let b2: Box<[i64; 2]> = Box::new([1234567890123, 7]);
+    let p2: *mut [i64; 2] = Box::into_raw(b2);
+    let q2: Box<[i64; 2]> = unsafe { Box::from_raw(p2) };
+    if q2[0] == 1234567890123 { r += 8; }
+    if q2[1] == 7 { r += 16; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w38_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w38.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ptr_copy_struct_arrays() {
+    let src = r#"
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct P { pub x: i32, pub y: i32 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let src: [P; 3] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }];
+    let mut dst: [P; 3] = [P { x: 0, y: 0 }; 3];
+    let ps: *const P = unsafe { src.as_ptr().add(1) };
+    let pd: *mut P = dst.as_mut_ptr();
+    unsafe { std::ptr::copy_nonoverlapping(ps, pd, 2); }
+    let mut r: i32 = 0;
+    if dst[0].x == 3 && dst[0].y == 4 { r += 1; }
+    if dst[1].x == 5 && dst[1].y == 6 { r += 2; }
+    if dst[2].x == 0 && dst[2].y == 0 { r += 4; }
+    let mut dst2: [P; 2] = [P { x: 0, y: 0 }; 2];
+    let p2: *const P = src.as_ptr();
+    let d2: *mut P = dst2.as_mut_ptr();
+    unsafe { std::ptr::copy_nonoverlapping(p2, d2, 2); }
+    if dst2[0].x == 1 && dst2[1].y == 4 { r += 8; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w39_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w39.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 15",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ffi_export_ptr_return() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn make_ptr() -> *mut i32 {
+    Box::into_raw(Box::new(7))
+}
+
+#[no_mangle]
+pub extern "C" fn make_ptr64() -> *mut i64 {
+    Box::into_raw(Box::new(1234567890123))
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p: *mut i32 = make_ptr();
+    let v: i32 = unsafe { *p };
+    let q: *mut i64 = make_ptr64();
+    let w: i64 = unsafe { *q };
+    let mut r: i32 = 0;
+    if v == 7 { r += 1; }
+    if w == 1234567890123 { r += 2; }
+    unsafe { *p = 9; }
+    if unsafe { *p } == 9 { r += 4; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w40_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w40.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ffi_ptr_param_field_deref() {
+    let src = r#"
+#[repr(C)]
+pub struct Pair { pub a: i32, pub b: i32 }
+
+#[no_mangle]
+pub extern "C" fn pair_sum(p: *const Pair) -> i32 {
+    unsafe { (*p).a + (*p).b }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = Pair { a: 3, b: 4 };
+    let mut r: i32 = 0;
+    if pair_sum(&p) == 7 { r += 1; }
+    let pp: *const Pair = &p;
+    if std::mem::size_of_val(&pp) == std::mem::size_of_val(&0usize) { r += 2; }
+    let q = Pair { a: 10, b: 20 };
+    if pair_sum(&q) == 30 { r += 4; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w41_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w41.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn mut_ref_ptr_read_write() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: i32 = 5;
+    let p: *mut i32 = &mut x;
+    let mut r: i32 = 0;
+    unsafe {
+        if *p == 5 { r += 1; }
+        *p = 7;
+        if *p == 7 { r += 2; }
+    }
+    if x == 7 { r += 4; }
+    unsafe {
+        p.write(11);
+    }
+    if x == 11 { r += 8; }
+    if unsafe { p.read() } == 11 { r += 16; }
+    let mut y: i64 = 1234567890123;
+    let q: *mut i64 = &mut y;
+    unsafe { *q += 1; }
+    if y == 1234567890124 { r += 32; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w42_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w42.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chain_ptr_add_store() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: [i32; 3] = [10, 20, 30];
+    let p: *mut i32 = v.as_mut_ptr();
+    let mut r: i32 = 0;
+    unsafe {
+        if *p.add(1) == 20 { r += 1; }
+        *p.add(1) = 21;
+        if *p.offset(1) == 21 { r += 2; }
+    }
+    if v[1] == 21 { r += 4; }
+    let b: Box<[i64; 3]> = Box::new([5, 6, 7]);
+    let q: *mut i64 = Box::into_raw(b) as *mut i64;
+    unsafe {
+        *q.add(2) = 70;
+        if *q.offset(2) == 70 { r += 8; }
+        if *q.add(1) == 6 { r += 16; }
+    }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w43_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w43.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ptr_null_swap_offset_from() {
+    let src = r#"
+#[repr(C)]
+pub struct P { pub x: i32, pub y: i32 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p: *const i32 = std::ptr::null();
+    let q: *mut i32 = std::ptr::null_mut();
+    let mut r: i32 = 0;
+    if p.is_null() && q.is_null() { r += 1; }
+    let mut a: i32 = 1;
+    let mut b: i32 = 2;
+    let pa: *mut i32 = &mut a;
+    let pb: *mut i32 = &mut b;
+    unsafe { std::ptr::swap(pa, pb); }
+    if a == 2 && b == 1 { r += 2; }
+    let arr: [i32; 3] = [10, 20, 30];
+    let s: *const i32 = arr.as_ptr();
+    let e: *const i32 = s.wrapping_add(2);
+    unsafe {
+        if e.offset_from(s) == 2 { r += 4; }
+        if *s.wrapping_offset(1) == 20 { r += 8; }
+    }
+    let mut u = P { x: 1, y: 2 };
+    let mut v = P { x: 3, y: 4 };
+    let pu: *mut P = &mut u;
+    let pv: *mut P = &mut v;
+    unsafe { std::ptr::swap(pu, pv); }
+    if u.x == 3 && u.y == 4 && v.x == 1 && v.y == 2 { r += 16; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w44_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w44.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_struct_drop_at_scope_end() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) {
+        unsafe { ORDER = ORDER * 10 + self.id; }
+    }
+}
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+fn inner(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let b: Box<D> = Box::new(D { id: 1 });
+    let p: *mut D = Box::into_raw(b);
+    let _q: Box<D> = unsafe { Box::from_raw(p) };
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let r: i32 = inner(n);
+    let o: i32 = order();
+    r * 10 + o
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w45_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w45.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_nested_struct_single_drop() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) {
+        unsafe { ORDER = ORDER * 10 + self.id; }
+    }
+}
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+fn inner(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let b: Box<Box<D>> = Box::new(Box::new(D { id: 1 }));
+    let raw: *mut Box<D> = Box::into_raw(b);
+    let back: Box<Box<D>> = unsafe { Box::from_raw(raw) };
+    let r: i32 = unsafe { ORDER };
+    let _keep = back;
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let r: i32 = inner(n);
+    let o: i32 = order();
+    r * 10 + o
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w46_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w46.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn repr_layout_and_negative_ptr_offset() {
+    let src = r#"
+#[repr(C, align(16))]
+pub struct A16 { pub x: i32 }
+#[repr(C)]
+pub struct Outer { pub a: A16, pub y: i32 }
+#[repr(C)]
+pub struct Scalars { pub a: u8, pub b: i32, pub c: u16, pub d: u8 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    if std::mem::size_of::<A16>() == 16 { r += 1; }
+    if std::mem::align_of::<A16>() == 16 { r += 2; }
+    if std::mem::offset_of!(Outer, y) == 16 { r += 4; }
+    if std::mem::size_of::<[A16; 2]>() == 32 { r += 8; }
+    if std::mem::size_of::<Scalars>() == 12 && std::mem::align_of::<Scalars>() == 4 { r += 16; }
+    let mut v: [i32; 3] = [10, 20, 30];
+    let p: *mut i32 = v.as_mut_ptr();
+    unsafe {
+        let q = p.add(2);
+        let q2 = q.offset(-1);
+        if *q2 == 20 { r += 32; }
+        *q2 = 21;
+    }
+    if v[1] == 21 { r += 64; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w47_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w47.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn repr_c_enum_layout_intrinsics() {
+    let src = r#"
+#[repr(C)]
+pub enum E { A, B(u32), C }
+#[repr(C)]
+pub enum L { X, Y(i64) }
+#[repr(C)]
+pub struct S { pub e: E, pub n: i32 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    if std::mem::size_of::<E>() == 8 { r += 1; }
+    if std::mem::align_of::<E>() == 4 { r += 2; }
+    if std::mem::size_of::<L>() == 16 { r += 4; }
+    if std::mem::align_of::<L>() == 8 { r += 8; }
+    if std::mem::size_of::<S>() == 16 { r += 16; }
+    let e = E::B(n as u32 + 5);
+    match e {
+        E::B(v) => { if v == n as u32 + 5 { r += 32; } }
+        _ => {}
+    }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w48_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w48.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "47 47",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn transmute_same_size_scalars() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: u32 = 0xFFFF_FFFF;
+    let b: i32 = unsafe { std::mem::transmute::<u32, i32>(a) };
+    let mut r: i32 = 0;
+    if b == -1 { r += 1; }
+    let f: f32 = 1.0;
+    let bits: u32 = unsafe { std::mem::transmute::<f32, u32>(f) };
+    if bits == 0x3F80_0000 { r += 2; }
+    let back: f32 = unsafe { std::mem::transmute::<u32, f32>(bits) };
+    if back == 1.0 { r += 4; }
+    let d: f64 = 2.0;
+    let db: i64 = unsafe { std::mem::transmute::<f64, i64>(d) };
+    let dback: f64 = unsafe { std::mem::transmute::<i64, f64>(db) };
+    if dback == 2.0 { r += 8; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w49_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w49.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 15",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn le_bytes_and_byteswap() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: [u8; 4] = [1, 2, 3, 4];
+    let v = u32::from_le_bytes(b);
+    let mut r: i32 = 0;
+    if v == 0x0403_0201 { r += 1; }
+    let w: u32 = 0x0403_0201;
+    let out = w.to_le_bytes();
+    if out[0] == 1 && out[3] == 4 { r += 2; }
+    if 0x0102_0304u32.swap_bytes() == 0x0403_0201 { r += 4; }
+    let x: i64 = 0x0807_0605_0403_0201;
+    let xb = x.to_le_bytes();
+    if xb[0] == 1 && xb[7] == 8 { r += 8; }
+    if x.swap_bytes() == 0x0102_0304_0506_0708 { r += 16; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w50_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w50.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn repr_c_union_aliasing_layout() {
+    let src = r#"
+#[repr(C)]
+union U {
+    a: i32,
+    b: u32,
+}
+#[repr(C)]
+union M {
+    x: i64,
+    y: f64,
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    if std::mem::size_of::<U>() == 4 { r += 1; }
+    if std::mem::align_of::<U>() == 4 { r += 2; }
+    let mut u = U { a: 7 };
+    let x: i32 = unsafe { u.a };
+    if x == 7 { r += 4; }
+    unsafe {
+        u.b = 9;
+        if u.b == 9 { r += 8; }
+    }
+    if std::mem::size_of::<M>() == 8 { r += 16; }
+    if std::mem::align_of::<M>() == 8 { r += 32; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w51_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w51.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn struct_ptr_read_unaligned() {
+    let src = r#"
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct P { pub x: i32, pub y: i32 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let buf: [u8; 8] = [1, 0, 0, 0, 2, 0, 0, 0];
+    let p: *const P = buf.as_ptr() as *const P;
+    let v = unsafe { p.read_unaligned() };
+    let mut r: i32 = 0;
+    if v.x == 1 { r += 1; }
+    if v.y == 2 { r += 2; }
+    let words: [i32; 2] = [0x00000007, 0x00000009];
+    let q: *const P = words.as_ptr() as *const P;
+    let w = unsafe { q.read() };
+    if w.x == 7 && w.y == 9 { r += 4; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w52_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w52.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fnptr_indirect_calls() {
+    let src = r#"
+extern "C" fn inc(a: i32) -> i32 { a + 1 }
+extern "C" fn dbl(a: i32) -> i32 { a * 2 }
+
+pub extern "C" fn apply(f: extern "C" fn(i32) -> i32, x: i32) -> i32 {
+    f(x)
+}
+
+pub extern "C" fn apply2(f: extern "C" fn(i32, i32) -> i32, a: i32, b: i32) -> i32 {
+    f(a, b)
+}
+
+extern "C" fn add(a: i32, b: i32) -> i32 { a + b }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let f: extern "C" fn(i32) -> i32 = if n > 0 { inc } else { dbl };
+    let mut r: i32 = f(n);
+    if apply(inc, 10) == 11 { r += 100; }
+    if apply(dbl, 10) == 20 { r += 200; }
+    if apply2(add, 3, 4) == 7 { r += 400; }
+    let g: extern "C" fn(i32) -> i32 = if n > 2 { dbl } else { inc };
+    r + g(5) + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w53_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w53.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "708 716",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fnptr_returns() {
+    let src = r#"
+extern "C" fn inc(a: i32) -> i32 { a + 1 }
+extern "C" fn dbl(a: i32) -> i32 { a * 2 }
+
+pub extern "C" fn choose(n: i32) -> extern "C" fn(i32) -> i32 {
+    if n > 0 { inc } else { dbl }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let f = choose(n);
+    let g: extern "C" fn(i32) -> i32 = choose(-n);
+    f(n + 3) + g(n + 3) * 10 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w54_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w54.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(2),e.run(-2)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "106 22",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fnptr_arrays_indirect() {
+    let src = r#"
+extern "C" fn inc(a: i32) -> i32 { a + 1 }
+extern "C" fn dbl(a: i32) -> i32 { a * 2 }
+extern "C" fn neg(a: i32) -> i32 { -a }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let fns: [extern "C" fn(i32) -> i32; 3] = [inc, dbl, neg];
+    let idx: usize = if n < 0 { 0 } else { if n == 0 { 2 } else { 1 } };
+    let f = fns[idx];
+    let g: extern "C" fn(i32) -> i32 = fns[2];
+    f(n) + g(4) * 100 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w55_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w55.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(-3),e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-402 -400 -386",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn packed_struct_read_and_unaligned_ref_rejected() {
+    let ok_src = r#"
+#[repr(packed)]
+pub struct P { pub a: u32, pub b: u8 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = P { a: 7, b: 2 };
+    (p.a as i32) + (p.b as i32) * 100 + n * 0
+}
+"#;
+    let wasm = compiler::compile(ok_src).expect("packed-read compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w56_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w56.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "207 207",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad_src = r#"
+#[repr(packed)]
+pub struct P { pub a: u32, pub b: u8 }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p = P { a: 1, b: 2 };
+    let r: &u32 = &p.a;
+    (*r as i32) + n * 0
+}
+"#;
+    let e = compiler::compile(bad_src).expect_err("E0793 erwartet");
+    assert!(
+        format!("{:?}", e).contains("E0793"),
+        "fehlermeldung: {:?}",
+        e
+    );
+}
+
+#[test]
+fn ffi_imports_direct_and_fnptr() {
+    let src = r#"
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn host_add(a: i32) -> i32;
+    fn host_add2(a: i32, b: i32) -> i32;
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let v: i32 = unsafe { host_add(41) };
+    let f: unsafe extern "C" fn(i32) -> i32 = host_add;
+    let w: i32 = unsafe { f(9) };
+    let s: i32 = unsafe { host_add2(3, 4) };
+    v + w + s + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("imports compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w57_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w57.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  const imports={env:{host_add:(a)=>(a|0)+1,host_add2:(a,b)=>(a|0)+(b|0)}};\
+                  WebAssembly.instantiate(b,imports).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "59 59",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn block_scope_drops_before_read() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    {
+        let _a = D { id: 1 };
+        let _b = D { id: 2 };
+        let _c = D { id: 3 };
+    }
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("block-drops compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w58_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w58.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "321 321 321",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_field_reassign_and_enum_vec_payload_drops() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+struct S { v: Vec<D> }
+enum E { V(Vec<D>), Empty }
+
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let mut s = S { v: Vec::new() };
+    s.v.push(D { id: 1 });
+    s.v.push(D { id: 2 });
+    s.v = Vec::new();
+    let r: i32 = unsafe { ORDER };
+    s.v.push(D { id: 3 });
+    r + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run_enum(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let _e = E::V(vec![D { id: 1 }, D { id: 2 }, D { id: 3 }]);
+    n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("vec-drop compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w59_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w59.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.order(),e.run_enum(0),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "12 123 0 123",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn nested_partial_move_drop_order() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D { fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } } }
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+struct Inner { a: D, b: D }
+struct Outer { x: D, inner: Inner }
+struct Inner2 { v: Vec<D>, x: D }
+struct Outer2 { y: D, inner: Inner2 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let o = Outer { x: D { id: 3 }, inner: Inner { a: D { id: 1 }, b: D { id: 2 } } };
+    let _a = o.inner.a;
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run_vec(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let o = Outer2 { y: D { id: 4 }, inner: Inner2 { v: vec![D { id: 1 }, D { id: 2 }], x: D { id: 3 } } };
+    let _v = o.inner.v;
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("nested-move compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w60_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w60.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.order(),e.run_vec(0),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "0 132 0 1243",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn enum_payload_partial_move_match_value() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+struct Inner { a: D, b: D }
+enum E { V(Inner, D), Empty }
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let e = E::V(Inner { a: D { id: 1 }, b: D { id: 2 } }, D { id: 3 });
+    let _inner = match e {
+        E::V(inner, _) => inner,
+        E::Empty => Inner { a: D { id: 0 }, b: D { id: 0 } },
+    };
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("enum-partial compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w61_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w61.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "0 123",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn callee_tail_reads_before_param_drops() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+fn consume(_a: D, _b: D) -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let v = consume(D { id: 1 }, D { id: 2 });
+    let r: i32 = unsafe { ORDER };
+    v + r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("param-drop compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w62_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w62.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "21 21 21",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn closure_body_and_move_capture_drops() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let f = || {
+        let _d = D { id: 3 };
+        5
+    };
+    let v = f();
+    let r: i32 = unsafe { ORDER };
+    r + v * 0 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run_move(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let d = D { id: 1 };
+    let f = move || d.id;
+    let v = f();
+    let r: i32 = unsafe { ORDER };
+    r + v * 0 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("closure-drop compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w63_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w63.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.order(),e.run_move(0),e.order()].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3 3 0 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn catch_unwind_and_panic_hook_subset() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let r = std::panic::catch_unwind(|| {
+        if n > 0 {
+            panic!("boom");
+        }
+        5
+    });
+    if r.is_ok() { 1 } else { 2 }
+}
+#[no_mangle]
+pub extern "C" fn run_hook(n: i32) -> i32 {
+    std::panic::set_hook(Box::new(|_info| {}));
+    let h = std::panic::take_hook();
+    std::panic::set_hook(h);
+    n * 0 + 1
+}
+"#;
+    let wasm = compiler::compile(src).expect("panic-api compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w64_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w64.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  const a=e.run(0); let trap=0;\
+                  try { e.run(5); } catch (err) { trap=1; }\
+                  console.log([a,trap,e.run_hook(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1 1 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn tuple_local_partial_drop_and_panic() {
+    let src = r#"
+static mut ORDER: i32 = 0;
+struct D { id: i32 }
+impl Drop for D {
+    fn drop(&mut self) { unsafe { ORDER = ORDER * 10 + self.id; } }
+}
+#[no_mangle]
+pub extern "C" fn order() -> i32 { unsafe { ORDER } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let t = (D { id: 1 }, D { id: 2 });
+    let _a = t.0;
+    if n > 0 {
+        panic!("boom");
+    }
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run_nopanic(n: i32) -> i32 {
+    unsafe { ORDER = 0; }
+    let t = (D { id: 1 }, D { id: 2 });
+    let _a = t.0;
+    let r: i32 = unsafe { ORDER };
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("tuple-drop compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w65_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w65.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  let out=[]; out.push(e.run(0),e.order());\
+                  try { e.run(5); } catch (err) {}\
+                  out.push(e.order()); out.push(e.run_nopanic(0),e.order());\
+                  console.log(out.join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "0 12 0 0 12",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn drop_copy_conflict_rejected() {
+    let src = r#"
+#[derive(Clone, Copy)]
+struct D { id: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {}
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let _d = D { id: 0 };
+    n * 0
+}
+"#;
+    let e = compiler::compile(src).expect_err("E0184 erwartet");
+    assert!(format!("{:?}", e).contains("E0184"), "fehlermeldung: {:?}", e);
+}
+
+#[test]
+fn impl_trait_struct_returns_and_dyn_borrow() {
+    let src = r#"
+trait Shape {
+    fn area(&self) -> i32;
+    fn bonus(&self) -> i32;
+}
+struct S { v: i32 }
+impl Shape for S {
+    fn area(&self) -> i32 { self.v }
+    fn bonus(&self) -> i32 { 2 }
+}
+fn make(n: i32) -> impl Shape { S { v: n } }
+fn make2() -> impl Shape { S { v: 5 } }
+
+trait T {
+    fn a(&self) -> i32;
+    fn b(&self) -> i32 where Self: Sized { 9 }
+}
+struct A { id: i32 }
+impl T for A { fn a(&self) -> i32 { 1 } }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    make2().area() + make(n).bonus() + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run_dyn(n: i32) -> i32 {
+    let x = A { id: 0 };
+    let d: &dyn T = &x;
+    d.a() + x.b() + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("impl-trait compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w66_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w66.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3),e.run_dyn(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7 7 10",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn box_dyn_dispatch_two_impls_supertrait_mut_drop() {
+    let src = r#"
+trait Shape {
+    fn area(&self) -> i32;
+    fn scale(&self) -> i32;
+}
+
+struct A { k: i32 }
+impl Shape for A {
+    fn area(&self) -> i32 { 3 }
+    fn scale(&self) -> i32 { 2 }
+}
+struct B { k: i32 }
+impl Shape for B {
+    fn area(&self) -> i32 { 5 }
+    fn scale(&self) -> i32 { 4 }
+}
+
+trait Base { fn base(&self) -> i32; }
+trait Sub: Base { fn sub(&self) -> i32; }
+struct S { v: i32 }
+impl Base for S { fn base(&self) -> i32 { 3 } }
+impl Sub for S { fn sub(&self) -> i32 { 4 } }
+impl Shape for S {
+    fn area(&self) -> i32 { 7 }
+    fn scale(&self) -> i32 { 1 }
+}
+
+trait Counter { fn bump(&mut self) -> i32; }
+struct C { v: i32 }
+impl Counter for C {
+    fn bump(&mut self) -> i32 { self.v += 1; self.v }
+}
+impl Shape for C {
+    fn area(&self) -> i32 { self.v }
+    fn scale(&self) -> i32 { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box<dyn Shape> = if n > 0 { Box::new(B { k: 0 }) } else { Box::new(A { k: 0 }) };
+    let s: Box<dyn Sub> = Box::new(S { v: 0 });
+    let mut c: Box<dyn Counter> = Box::new(C { v: 0 });
+    let a = c.bump();
+    let d = c.bump();
+    b.area() * 100 + b.scale() * 10 + s.base() + s.sub() + a * 3 + d + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("box-dyn compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w67_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w67.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(-1),e.run(1)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "332 552",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_box_dyn_hetero_and_dyn_return() {
+    let src = r#"
+trait Shape {
+    fn area(&self) -> i32;
+    fn tag(&self) -> i32;
+}
+
+struct Rect { w: i32, h: i32 }
+impl Shape for Rect {
+    fn area(&self) -> i32 { self.w * self.h }
+    fn tag(&self) -> i32 { 1 }
+}
+struct Square { s: i32 }
+impl Shape for Square {
+    fn area(&self) -> i32 { self.s * self.s }
+    fn tag(&self) -> i32 { 2 }
+}
+
+fn make(n: i32) -> Box<dyn Shape> {
+    if n > 0 {
+        Box::new(Rect { w: 2, h: 3 })
+    } else {
+        Box::new(Square { s: 4 })
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<Box<dyn Shape>> = Vec::new();
+    v.push(Box::new(Rect { w: 2, h: 3 }));
+    v.push(Box::new(Square { s: 4 }));
+    let mut sum: i32 = 0;
+    let mut i: usize = 0;
+    while i < v.len() {
+        sum += v[i].area() + v[i].tag();
+        i += 1;
+    }
+    let b = make(n);
+    sum + b.area() + b.tag() + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("vec-box-dyn compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w68_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w68.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(-1),e.run(1)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "43 32",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn assoc_consts_defaults_and_dyn_assoc() {
+    let src = r#"
+trait HasN {
+    const N: i32 = 3;
+    fn val(&self) -> i32 {
+        Self::N
+    }
+    fn plus(&self, k: i32) -> i32 {
+        Self::N + k
+    }
+}
+
+trait Store {
+    type Item;
+    fn get(&self) -> i32;
+}
+
+struct S { v: i32 }
+impl HasN for S {
+    const N: i32 = 7;
+    fn val(&self) -> i32 {
+        Self::N + self.v
+    }
+}
+struct D { v: i32 }
+impl HasN for D {}
+impl Store for D {
+    type Item = i32;
+    fn get(&self) -> i32 { self.v * 2 }
+}
+
+fn twice<T: Source<Item = i32>>(t: &T) -> i32
+where
+    T::Item: Clone,
+{
+    let x = t.get();
+    let y = x.clone();
+    y * 2
+}
+
+trait Source {
+    type Item: Clone;
+    fn get(&self) -> i32;
+}
+impl Source for S {
+    type Item = i32;
+    fn get(&self) -> i32 { self.v }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let s = S { v: 1 };
+    let d = D { v: 4 };
+    let ds: &dyn Store<Item = i32> = &d;
+    s.val() + S::N + d.plus(2) + D::N + ds.get() + twice(&s) + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("assoc-const compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w69_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w69.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "33 33",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_assoc_unbound_rejected() {
+    let src = r#"
+trait Store {
+    type Item;
+    fn get(&self) -> i32;
+}
+struct S { id: i32 }
+impl Store for S {
+    type Item = i32;
+    fn get(&self) -> i32 { 1 }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let s = S { id: 0 };
+    let d: &dyn Store = &s;
+    let r: i32 = d.get();
+    r + n * 0
+}
+"#;
+    let e = compiler::compile(src).expect_err("E0191 erwartet");
+    assert!(format!("{:?}", e).contains("E0191"), "fehlermeldung: {:?}", e);
+}
+
+#[test]
+fn impl_iterator_adapters_and_dyn_upcast() {
+    let src = r#"
+trait Store { type Item; fn get(&self) -> Self::Item; }
+struct S { v: i32 }
+impl Store for S { type Item = i32; fn get(&self) -> i32 { self.v } }
+fn make(seed: i32) -> impl Store<Item = i32> { S { v: seed } }
+
+fn range(n: i32) -> impl Iterator<Item = i32> + Clone { 0..n }
+fn evens(n: i32) -> impl Iterator<Item = i32> { (0..n).filter(|x| x % 2 == 0) }
+fn doubles(n: i32) -> impl Iterator<Item = i32> { (0..n).map(|x| x * 2) }
+
+trait Super { fn base(&self) -> i32; }
+trait Sub: Super { fn extra(&self) -> i32; }
+struct A { id: i32 }
+impl Super for A { fn base(&self) -> i32 { 5 } }
+impl Sub for A { fn extra(&self) -> i32 { 7 } }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: i32 = 0;
+    for x in range(4) { s += x; }
+    for x in evens(6) { s += x; }
+    for x in doubles(4) { s += x; }
+    let a = A { id: 0 };
+    let su: &dyn Sub = &a;
+    let up: &dyn Super = su;
+    let m = make(5);
+    let d = m.get();
+    let u = up.base();
+    let e = su.extra();
+    s * 1000 + d * 100 + u * 10 + e + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("impl-iterator compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w70_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w70.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "24557 24557",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn generic_impl_trait_and_duration_checked() {
+    let src = r#"
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+trait Shape { fn area(&self) -> i32; }
+struct A { v: i32 }
+impl Shape for A { fn area(&self) -> i32 { self.v } }
+fn make<T: Shape>(t: T) -> impl Shape { t }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let a = Duration::from_millis(1500);
+    if a.checked_add(Duration::from_millis(500)) == Some(Duration::from_secs(2)) {
+        r += 1;
+    }
+    if a.checked_sub(Duration::from_secs(2)).is_none() {
+        r += 2;
+    }
+    let s = a.checked_add(Duration::from_millis(500)).unwrap();
+    r += s.as_millis() as i32;
+    let t = UNIX_EPOCH.checked_add(Duration::from_secs(42));
+    if let Some(t) = t {
+        if let Ok(d) = t.duration_since(UNIX_EPOCH) {
+            r += d.as_secs() as i32;
+        }
+    }
+    r + make(A { v: 5 }).area() + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("generic-impl-trait compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w71_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w71.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2050 2050",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_slice_join_push_components_strip() {
+    let src = r#"
+use std::path::{Path, PathBuf};
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let p = Path::new("a/b.txt");
+    if p.to_str() == Some("a/b.txt") { r += 1; }
+    if p.file_name().and_then(|s| s.to_str()) == Some("b.txt") { r += 2; }
+    if p.parent().and_then(|s| s.to_str()) == Some("a") { r += 4; }
+    if p.extension().and_then(|s| s.to_str()) == Some("txt") { r += 8; }
+
+    let j = Path::new("a").join("b").join("c.txt");
+    if j.to_str() == Some("a/b/c.txt") { r += 16; }
+
+    let mut q = PathBuf::from("x/y");
+    q.push("z.rs");
+    if q.to_str() == Some("x/y/z.rs") { r += 32; }
+    q.set_extension("txt");
+    if q.to_str() == Some("x/y/z.txt") { r += 64; }
+    let popped = q.pop();
+    if popped && q.to_str() == Some("x/y") { r += 128; }
+
+    let pc = Path::new("m/n/o");
+    let mut c: i32 = 0;
+    for comp in pc.components() {
+        if comp.as_os_str().to_str().unwrap_or("") != "" { c += 1; }
+    }
+    if c == 3 { r += 256; }
+    if pc.components().count() == 3 { r += 512; }
+    if Path::new("/a/b").strip_prefix("/a").is_ok() { r += 1024; }
+    if Path::new("a/b").strip_prefix("/a").is_err() { r += 2048; }
+    if Path::new("/x").has_root() && !Path::new("x").has_root() { r += 4096; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("path-slice compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w72_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w72.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn env_io_instant_and_duration_checked_edges() {
+    let src = r#"
+use std::env;
+use std::io;
+use std::io::ErrorKind;
+use std::time::Duration;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let v = env::var("WASMRUST_MISSING");
+    if v.is_err() { r += 1; }
+    if env::var("WASMRUST_MISSING").is_err() { r += 2; }
+    if env::var_os("WASMRUST_MISSING").is_none() { r += 4; }
+    if env::args().count() == 0 { r += 8; }
+    if env::args_os().next().is_none() { r += 16; }
+    if env::current_dir().is_err() { r += 32; }
+    let e = io::Error::from(ErrorKind::NotFound);
+    if e.kind() == ErrorKind::NotFound { r += 64; }
+    let raw = io::Error::from_raw_os_error(2);
+    if raw.raw_os_error() == Some(2) { r += 128; }
+    let a = Duration::from_secs(3);
+    if let Some(b) = a.checked_mul(2) { r += b.as_secs() as i32 * 100; }
+    if a.checked_mul(u32::MAX).is_none() { r += 1000; }
+    let max = Duration::from_secs(u64::MAX);
+    if max.checked_add(Duration::from_secs(1)).is_none() { r += 2000; }
+    if max.as_secs() == u64::MAX { r += 4000; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("env/io/duration compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w73_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w73.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "6855 6855",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_metadata_and_string_getmut_range() {
+    let src = r#"
+use std::fs;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let p = "w78_meta.txt";
+    let _ = fs::write(p, "hello");
+    match fs::metadata(p) {
+        Ok(m) => {
+            if m.len() == 5 { r += 1; }
+            if m.is_file() { r += 2; }
+            if m.is_dir() { r += 4; }
+        }
+        Err(_) => { r += 8; }
+    }
+    if let Ok(m) = fs::metadata(p) {
+        if m.len() == 5 { r += 16; }
+    }
+    match fs::metadata("w78_missing.txt") {
+        Ok(_) => { r += 32; }
+        Err(_) => { r += 64; }
+    }
+    let _ = fs::remove_file(p);
+
+    let mut s = String::from("hello");
+    if let Some(t) = s.get_mut(1..4) {
+        t.make_ascii_uppercase();
+    }
+    if s == "hELLo" { r += 128; }
+    if let Some(t) = s.get_mut(0..2) {
+        t.make_ascii_lowercase();
+    }
+    if s == "heLLo" { r += 256; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("fs-metadata/get_mut compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w78_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w78.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "467 467",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn net_wasm_unsupported_and_thread_current_id() {
+    let src = r#"
+use std::io::ErrorKind;
+use std::net::{TcpListener, TcpStream};
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    match TcpListener::bind("127.0.0.1:0") {
+        Ok(_) => { r += 1; }
+        Err(e) => {
+            if e.kind() == ErrorKind::Unsupported { r += 2; }
+            if e.kind() != ErrorKind::NotFound { r += 4; }
+            if !e.to_string().is_empty() { r += 8; }
+        }
+    }
+    match TcpStream::connect("127.0.0.1:9") {
+        Ok(_) => { r += 16; }
+        Err(e) => { if e.kind() == ErrorKind::Unsupported { r += 32; } }
+    }
+    if TcpListener::bind("127.0.0.1:0").is_err() { r += 64; }
+    if TcpStream::connect("127.0.0.1:9").is_err() { r += 128; }
+    if std::thread::current().id() == std::thread::current().id() { r += 256; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("net/thread compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w79_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w79.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "494 494",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn thread_sleep_and_spawn_trappen() {
+    let src = r#"
+use std::thread;
+use std::time::Duration;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let _ = thread::spawn(|| 3);
+    thread::sleep(Duration::from_millis(1));
+    r += 1;
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("thread compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w79t_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w79t.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{try{r.instance.exports.run(0);\
+                  console.log('NO-TRAP');}catch(e){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ptr_free_read_write_sub_and_deref() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: [i32; 3] = [10, 20, 30];
+    let p: *mut i32 = v.as_mut_ptr();
+    let mut r: i32 = 0;
+    unsafe {
+        let a = std::ptr::read(p);
+        if a == 10 { r += 1; }
+        std::ptr::write(p.add(1), 25);
+        if *p.add(1) == 25 { r += 2; }
+        let q = p.add(2);
+        let q2 = q.sub(1);
+        if *q2 == 25 { r += 4; }
+        let b = std::ptr::read_unaligned(p.add(2));
+        if b == 30 { r += 8; }
+        std::ptr::write_unaligned(p.add(2), 35);
+        if v[2] == 35 { r += 16; }
+        std::ptr::write_volatile(p, 11);
+        if std::ptr::read_volatile(p) == 11 { r += 32; }
+    }
+    if v[1] == 25 { r += 64; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("ptr-subset compilen");
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_w80_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("w80.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("run.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn feld_push_str_amortisiert() {
+    let src = r#"
+struct Logger {
+    log: String,
+}
+
+impl Logger {
+    fn new() -> Logger {
+        Logger { log: String::new() }
+    }
+
+    fn add(&mut self, n: i32) {
+        self.log.push_str(&format!("{},", n));
+    }
+
+    fn take(&mut self) -> i32 {
+        let l: i32 = self.log.len() as i32;
+        self.log = String::new();
+        l
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut lg: Logger = Logger::new();
+    let mut i: i32 = 0;
+    while i < 10 {
+        lg.add(i);
+        i += 1;
+    }
+    let l1: i32 = lg.take();
+    lg.add(99);
+    let l2: i32 = lg.take();
+    l1 * 10 + l2 + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("feld_push.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("feld_push.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{console.log(String(r.instance.exports.run(5)));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert_eq!(
+        stdout,
+        "203",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_cross_call_amortized() {
+    let src = r#"
+struct B { s: String, t: String }
+
+impl B {
+    fn add_s(&mut self, x: &str) {
+        self.s.push_str(x);
+    }
+    fn add_t(&mut self, x: &str) {
+        self.t.push_str(x);
+    }
+    fn reset_s(&mut self) {
+        self.s = String::from("r");
+    }
+}
+
+fn starts_abab(s: &str) -> bool {
+    s.starts_with("abab")
+}
+
+fn eqz(s: &str) -> bool {
+    s == "rz"
+}
+
+fn addc(s: &mut String) {
+    s.push('x');
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let other: String = String::from("MAGIC");
+    let mut b: B = B { s: String::new(), t: String::new() };
+    let mut i: i32 = 0;
+    while i < n {
+        b.add_s("ab");
+        b.add_t("c");
+        i += 1;
+    }
+    let mut c: String = String::new();
+    let mut j: i32 = 0;
+    while j < n {
+        addc(&mut c);
+        j += 1;
+    }
+    let mut r: i32 = 0;
+    if b.s.len() as i32 == n * 2 { r = r + 1; }
+    if b.t.len() as i32 == n { r = r + 2; }
+    if starts_abab(&b.s) { r = r + 4; }
+    b.reset_s();
+    b.add_s("z");
+    if eqz(&b.s) { r = r + 8; }
+    if other == "MAGIC" { r = r + 16; }
+    if c.len() as i32 == n { r = r + 32; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strcross.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strcross.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(200000)+' '+e.run(0));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 59",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_elem_in_place_push() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("ab"));
+    v.push(String::from("q"));
+    v[0].push_str("c");
+    v[0].push('d');
+    let suf: String = String::from("E");
+    v[0].push_str(&suf);
+    let mut i: i32 = 0;
+    while i < n {
+        v[0].push_str("xy");
+        i += 1;
+    }
+    v[1].push('!');
+    v[1] = String::from("r");
+    v[1].push_str("s");
+    let z: String = v[0].clone();
+    let mut r: i32 = 0;
+    if v[0].len() as i32 == 5 + n * 2 { r = r + 1; }
+    if n == 3 { if v[0] == "abcdExyxyxy" { r = r + 2; } }
+    if n == 0 { if v[0] == "abcdE" { r = r + 2; } }
+    if z.starts_with("abcdE") { r = r + 4; }
+    if v[1] == "rs" { r = r + 8; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vecelem_push.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vecelem_push.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(3)+' '+e.run(0)+' '+e.run(100000));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 15 13",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_element_caps_consistent() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("bb"));
+    v.push(String::from("aa"));
+    v.push(String::from("cc"));
+    v[0] = String::from("zz");
+    v.swap(0, 2);
+    v.insert(1, String::from("dd"));
+    v.sort();
+    let mut r: i32 = 0;
+    if v.len() == 4 { r = r + 1; }
+    if v[0] == "aa" && v[1] == "cc" && v[2] == "dd" && v[3] == "zz" { r = r + 2; }
+
+    let mut d: Vec<String> = Vec::new();
+    d.push(String::from("x"));
+    d.push(String::from("x"));
+    d.push(String::from("y"));
+    d.dedup();
+    if d.len() == 2 { r = r + 4; }
+    d.retain(|s| s != "y");
+    if d.len() == 1 && d[0] == "x" { r = r + 8; }
+
+    let text: String = String::from("a,b,c");
+    let parts: Vec<String> = text.split(",").collect();
+    if parts.len() == 3 && parts[2] == "c" { r = r + 16; }
+
+    let big: String = String::from("l1\nl2");
+    let lines: Vec<String> = big.lines().collect();
+    if lines.len() == 2 && lines[1] == "l2" { r = r + 32; }
+
+    let mut mm: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    row.push(String::from("q"));
+    mm.push(row);
+    mm[0][0] = String::from("w");
+    if mm[0][0] == "w" { r = r + 64; }
+
+    let mut g: Vec<String> = Vec::new();
+    g.push(String::from("old"));
+    if let Some(s) = g.get_mut(0) { *s = String::from("new"); }
+    if g[0] == "new" { r = r + 128; }
+    r + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veccaps.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veccaps.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(0)+' '+e.run(5));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_reassigned_local_and_field_growth() {
+    let src = r#"
+struct F { s: String }
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s1: String = String::new();
+    let mut k: i32 = 0;
+    while k < 100 {
+        s1.push_str("0123456789");
+        k += 1;
+    }
+    s1 = String::from("a");
+    s1.push_str("b");
+
+    let mut s2: String = String::from("x");
+    let mut i: i32 = 0;
+    while i < n {
+        s2 = String::from("q");
+        s2.push_str("z");
+        i += 1;
+    }
+
+    let mut s3: String = String::new();
+    let mut j: i32 = 0;
+    while j < n {
+        s3.push_str("ab");
+        j += 1;
+    }
+
+    let mut f: F = F { s: String::from("longlonglong") };
+    f.s = String::from("a");
+    f.s.push_str("b");
+
+    let mut r: i32 = 0;
+    if s1 == "ab" { r = r + 1; }
+    if s2 == "qz" { r = r + 2; }
+    if s3.len() as i32 == n * 2 { r = r + 4; }
+    if f.s == "ab" { r = r + 8; }
+    if n > 0 && s3.starts_with("abab") { r = r + 16; }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strreassign.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strreassign.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(3)+' '+e.run(0));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 13",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn feld_push_str_mehr_felder() {
+    let src = r#"
+struct Acc {
+    a: String,
+    b: String,
+}
+
+impl Acc {
+    fn put_a(&mut self, n: i32) {
+        self.a.push_str(&format!("a{};", n));
+    }
+
+    fn put_b(&mut self, n: i32) {
+        self.b.push_str(&format!("b{};", n));
+    }
+
+    fn lens(&self) -> i32 {
+        (self.a.len() + self.b.len()) as i32
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut acc: Acc = Acc { a: String::new(), b: String::new() };
+    let mut i: i32 = 0;
+    while i < 8 {
+        acc.put_a(i);
+        acc.put_b(i * 2);
+        i += 1;
+    }
+    acc.lens() + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("feld_push2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("feld_push2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{console.log(String(r.instance.exports.run(3)));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert_eq!(
+        stdout,
+        "51",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn drop_ordering_return_value_before_scope_drops() {
+    let src = r#"
+struct D { n: i32 }
+static mut G: i32 = 0;
+impl Drop for D {
+    fn drop(&mut self) {
+        unsafe { G = G + 1; }
+    }
+}
+fn early(n: i32) -> i32 {
+    let d: D = D { n: 1 };
+    if n > 0 {
+        let e: D = D { n: 2 };
+        if n > 2 {
+            let r: i32 = unsafe { G + 10 };
+            unsafe { G = G + 100; }
+            return r;
+        }
+    }
+    unsafe { G + 20 }
+}
+fn tailx() -> i32 {
+    let d: D = D { n: 1 };
+    unsafe { G + 30 }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: i32 = early(5);
+    let b: i32 = early(0);
+    let c: i32 = tailx();
+    let g: i32 = unsafe { G };
+    a * 1000000 + b * 10000 + c * 100 + g + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("droporder.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("droporder.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log(e.run(0));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "11233404",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_vtable_call_indirect_rustc_parity() {
+    let src = r#"
+trait Speak {
+    fn speak(&self) -> i32;
+    fn weighted(&self, k: i32) -> i32;
+}
+struct A { x: i32 }
+struct B { y: i32 }
+impl Speak for A {
+    fn speak(&self) -> i32 { self.x }
+    fn weighted(&self, k: i32) -> i32 { self.x * k }
+}
+impl Speak for B {
+    fn speak(&self) -> i32 { self.y * 2 }
+    fn weighted(&self, k: i32) -> i32 { self.y * 3 + k }
+}
+fn dyn_box(n: i32) -> i32 {
+    let a: A = A { x: n };
+    let b: B = B { y: n + 1 };
+    let d: Box<dyn Speak> = if n > 0 { Box::new(a) } else { Box::new(b) };
+    d.speak() * 10 + d.weighted(3)
+}
+fn dyn_ref(n: i32) -> i32 {
+    let a: A = A { x: n };
+    let b: B = B { y: n + 1 };
+    let d: &dyn Speak = if n > 0 { &a } else { &b };
+    d.speak() * 100 + d.weighted(5)
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    dyn_box(n) * 100000 + dyn_ref(n)
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dynvt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dynvt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(-3),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "6500525 -4300401 2600208",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_vtable_fallback_heterogeneous_layout() {
+    let src = r#"
+trait S { fn v(&self) -> i32; }
+struct A { x: i32 }
+struct B { y: i32, z: i32 }
+impl S for A { fn v(&self) -> i32 { self.x } }
+impl S for B { fn v(&self) -> i32 { self.y * 10 + self.z } }
+fn f(n: i32) -> i32 {
+    let a: A = A { x: n };
+    let b: B = B { y: n + 1, z: 2 };
+    let d: Box<dyn S> = if n > 0 { Box::new(a) } else { Box::new(b) };
+    d.v()
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dynvtfb.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dynvtfb.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(-3),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "5 -18 12",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn dyn_vtable_thunk_heterogeneous_prefix_rustc_parity() {
+    let src = r#"
+trait S { fn v(&self, k: i32) -> i64; }
+struct A { a: i64 }
+struct B { a: i64, b: f64 }
+impl S for A { fn v(&self, k: i32) -> i64 { self.a * k as i64 } }
+impl S for B { fn v(&self, k: i32) -> i64 { self.a + (self.b as i64) * k as i64 } }
+trait N { fn nl(&self) -> i32; }
+struct C { name: String }
+struct D { name: String, k: i32 }
+impl N for C { fn nl(&self) -> i32 { self.name.len() as i32 } }
+impl N for D { fn nl(&self) -> i32 { self.name.len() as i32 + self.k } }
+fn fi(n: i32) -> i64 {
+    let a: A = A { a: n as i64 };
+    let b: B = B { a: n as i64 + 1, b: 2.0 };
+    let d: Box<dyn S> = if n > 0 { Box::new(a) } else { Box::new(b) };
+    d.v(3)
+}
+fn fs(n: i32) -> i32 {
+    let c: C = C { name: String::from("abc") };
+    let d: D = D { name: String::from("wxyz"), k: 5 };
+    let o: Box<dyn N> = if n > 0 { Box::new(c) } else { Box::new(d) };
+    o.nl()
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    (fi(n) as i32) * 100 + fs(n)
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dynthunk2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dynthunk2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(-3),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1503 409 709",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_map_or_and_string_matches_count_rustc_parity() {
+    let src = r#"
+static mut G: i32 = 0;
+fn bump() -> i32 {
+    unsafe { G = G + 1; }
+    100
+}
+fn double(x: i32) -> i32 { x * 2 }
+fn f(n: i32) -> i32 {
+    let o: Option<i32> = if n > 0 { Some(n) } else { None };
+    let a: i32 = o.map_or(bump(), |x| double(x));
+    let b: i32 = o.map_or_else(|| 7, |x| x + 1);
+    let s: String = String::from("a,b,c,,d");
+    let c: i32 = s.matches(",").count() as i32;
+    let e: i32 = String::from("").matches(",").count() as i32;
+    let f2: i32 = String::from("abc").matches("").count() as i32;
+    let g: i32 = String::from("").matches("").count() as i32;
+    let gg: i32 = unsafe { G };
+    a * 1000000 + b * 100000 + c * 10000 + e * 1000 + f2 * 100 + g * 10 + gg
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("mapormatches.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("mapormatches.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(5),e.run(-3),e.run(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "10640411 100740412 100740413",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_nth_and_binary_search_combo_rustc_parity() {
+    let src = r#"
+struct W { s: String }
+fn f(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let mut r: i32 = 0;
+    let a: i32 = s.chars().nth(1).unwrap_or('x') as i32;
+    r = r + a;
+    if let Some(c) = s.chars().nth(n as usize) {
+        r = r + (c as i32) * 10;
+    }
+    if s.chars().nth(n as usize).is_none() {
+        r = r + 1000;
+    }
+    if s.chars().nth(0).is_some() {
+        r = r + 10000;
+    }
+    let o: Option<char> = s.chars().nth(2);
+    match o {
+        Some(c) => { r = r + (c as i32) * 100; }
+        None => { r = r + 100000; }
+    }
+    let neg: Option<char> = s.chars().nth((0 - 1) as usize);
+    if neg.is_none() {
+        r = r + 1000000;
+    }
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(3);
+    v.push(5);
+    match v.binary_search(&3) {
+        Ok(i) => { r = r + (i as i32) * 10; }
+        Err(i) => { r = r + (i as i32) * 1000; }
+    }
+    match v.binary_search(&4) {
+        Ok(i) => { r = r + (i as i32) * 100; }
+        Err(i) => { r = r + (i as i32) * 1000; }
+    }
+    let w: W = W { s: String::from("abc") };
+    let wa: i32 = w.s.chars().nth(1).unwrap_or('x') as i32;
+    if let Some(c) = w.s.chars().nth(n as usize) {
+        r = r + (c as i32) * 10;
+    }
+    r = r + wa * 1000;
+    r
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("nthcombo.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("nthcombo.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(1),e.run(5),e.run(-3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1121948 1121968 1121008 1121008",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_iterator_adapters_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(10);
+    v.push(20);
+    v.push(30);
+    v.push(40);
+    v.push(50);
+    let mut r: i32 = 0;
+    for x in v.iter().step_by(2) {
+        r = r + *x;
+    }
+    for x in v.iter().step_by(n as usize) {
+        r = r + *x * 100;
+    }
+    for x in v.iter().step_by(2) {
+        if *x == 30 {
+            continue;
+        }
+        r = r + *x;
+    }
+    let c: i32 = v.iter().step_by(2).count() as i32;
+    r = r + c * 1000000;
+    let c2: i32 = v.iter().step_by(7).count() as i32;
+    let c3: i32 = v.iter().step_by(1).count() as i32;
+    r = r + c2 * 100000 + c3 * 10000;
+    for x in v.iter().rev().step_by(2) {
+        r = r + *x * 10;
+    }
+    for (i, x) in v.iter().step_by(2).enumerate() {
+        r = r + (*x % 10) * (i as i32 + 1);
+    }
+    r
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stepby.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stepby.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3166050 3160050 3156050 3152050",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_zero_traps() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    let mut r: i32 = 0;
+    for x in v.iter().step_by(n as usize) {
+        r = r + *x;
+    }
+    r
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stepzero.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stepzero.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  try{e.run(0);console.log('NO-TRAP');}catch(err){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_rev_loop_rustc_parity() {
+    let src = r#"
+struct W { s: String }
+fn f(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let mut r: i32 = 0;
+    for c in s.chars().rev() {
+        r = r * 10 + (c as i32);
+    }
+    let e: String = String::from("");
+    let mut c0: i32 = 0;
+    for c in e.chars().rev() {
+        c0 = c0 + 1;
+    }
+    let w: W = W { s: String::from("xy") };
+    for c in w.s.chars().rev() {
+        r = r + (c as i32) * 100000;
+    }
+    let mut sk: i32 = 0;
+    for c in s.chars().rev() {
+        if c as i32 == 98 {
+            continue;
+        }
+        sk = sk + (c as i32);
+    }
+    r + c0 * 10000000 + sk
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chrev.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chrev.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "24111173 24111173",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_sum_adapter_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: i32 = v.iter().step_by(2).sum();
+    let b: i32 = v.iter().step_by(2).map(|x| *x * 10).sum();
+    let c: i32 = v.iter().map(|x| *x * 10).step_by(2).sum();
+    let d: i32 = v.iter().rev().step_by(2).sum();
+    let e: i32 = v.iter().step_by(n as usize).sum();
+    let g: i32 = v.iter().step_by(9).sum();
+    let h: i32 = v.iter().step_by(1).sum();
+    let mut empty: Vec<i32> = Vec::new();
+    empty.push(0);
+    empty.clear();
+    let i0: i32 = empty.iter().step_by(3).sum();
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10000000000);
+    w.push(20000000000);
+    w.push(30000000000);
+    let j: i64 = w.iter().step_by(2).sum();
+    let mut fv: Vec<f64> = Vec::new();
+    fv.push(1.5);
+    fv.push(2.5);
+    fv.push(3.5);
+    let k: f64 = fv.iter().step_by(2).sum();
+    a * 1000000 + b * 10000 + c * 100 + d + e * 10 + g * 100000000 + h * 10000000 + i0 + (j / 10000000000) as i32 * 1000 + ((k * 2.0) as i32) * 1000000000
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stepsum.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stepsum.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(4)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1669978567 1669978507 1669978467 1669978477",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_collect_adapter_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: Vec<i32> = v.iter().copied().collect();
+    let b: Vec<i32> = v.iter().step_by(2).copied().collect();
+    let c: Vec<i32> = v.iter().step_by(2).map(|x| *x * 10).collect();
+    let d: Vec<i32> = v.iter().map(|x| *x * 10).step_by(2).collect();
+    let e: Vec<i32> = v.iter().step_by(n as usize).copied().collect();
+    let g: Vec<i32> = v.iter().step_by(9).copied().collect();
+    let mut empty: Vec<i32> = Vec::new();
+    empty.push(0);
+    empty.clear();
+    let h: Vec<i32> = empty.iter().step_by(3).copied().collect();
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("bb"));
+    sv.push(String::from("cc"));
+    let s2: Vec<String> = sv.iter().step_by(2).map(|s| s.clone()).collect();
+    let mut ra: i32 = 0;
+    for x in a.iter() { ra = ra * 10 + *x; }
+    let mut rb: i32 = 0;
+    for x in b.iter() { rb = rb * 10 + *x; }
+    let mut rc: i32 = 0;
+    for x in c.iter() { rc = rc * 10 + *x; }
+    let mut rd: i32 = 0;
+    for x in d.iter() { rd = rd * 10 + *x; }
+    let mut re: i32 = 0;
+    for x in e.iter() { re = re + *x; }
+    let rl: i32 = s2.len() as i32;
+    let mut rs: i32 = 0;
+    for s in s2.iter() { rs = rs + s.len() as i32; }
+    ra * 1000000 + rb * 10000 + rc * 1000 + rd * 100 + re * 10 + g.len() as i32 * 10000000 + h.len() as i32 * 100000000 + rl * 100000000 * 10 + rs
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stepcol.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stepcol.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1472933266 1472933206 1472933166 1472933126",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_zero_collect_traps() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    let w: Vec<i32> = v.iter().step_by(n as usize).copied().collect();
+    w.len() as i32
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stepcolzero.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stepcolzero.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  try{e.run(0);console.log('NO-TRAP');}catch(err){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn filter_step_by_sum_count_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: i32 = v.iter().filter(|x| **x > 1).step_by(2).sum();
+    let b: i32 = v.iter().rev().filter(|x| **x > 1).step_by(2).sum();
+    let c: i32 = v.iter().filter(|x| **x > 1).step_by(n as usize).sum();
+    let d: i32 = v.iter().filter(|x| **x > 1).step_by(2).count() as i32;
+    let e: i32 = v.iter().filter(|x| **x > 1).step_by(9).count() as i32;
+    let f0: i32 = v.iter().filter(|x| **x > 9).step_by(2).count() as i32;
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    w.push(20);
+    w.push(30);
+    let kk: i64 = w.iter().filter(|x| **x > 10).step_by(1).sum();
+    a * 1000000 + b * 100000 + c * 1000 + d * 100 + e * 10 + f0 + kk as i32
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fsteps.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fsteps.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "6814260 6806260 6807260 6802260",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn filter_step_by_collect_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let g: Vec<i32> = v.iter().filter(|x| **x > 1).step_by(2).copied().collect();
+    let h: Vec<i32> = v.iter().rev().filter(|x| **x > 1).step_by(2).copied().collect();
+    let i0: Vec<i32> = v.iter().filter(|x| **x > 1).step_by(9).copied().collect();
+    let j: Vec<i32> = v.iter().filter(|x| **x > 9).step_by(2).copied().collect();
+    let mut rg: i32 = 0;
+    for x in g.iter() { rg = rg * 10 + *x; }
+    let mut rh: i32 = 0;
+    for x in h.iter() { rh = rh * 10 + *x; }
+    let mut ri: i32 = 0;
+    for x in i0.iter() { ri = ri * 10 + *x; }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("bbb"));
+    sv.push(String::from("c"));
+    sv.push(String::from("dd"));
+    let s2: Vec<String> = sv.iter().filter(|s| s.len() > 1).step_by(2).cloned().collect();
+    let rl: i32 = s2.len() as i32;
+    let mut rs: i32 = 0;
+    for s in s2.iter() { rs = rs + s.len() as i32; }
+    rg * 100000 + rh * 1000 + ri * 100 + j.len() as i32 * 10 + rl * 1000000 + rs + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fstepc.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fstepc.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4453204 4453204",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn step_by_filter_sum_count_collect_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: i32 = v.iter().step_by(2).filter(|x| **x > 1).sum();
+    let b: i32 = v.iter().rev().step_by(2).filter(|x| **x > 1).sum();
+    let c: i32 = v.iter().step_by(n as usize).filter(|x| **x > 1).sum();
+    let d: i32 = v.iter().step_by(2).filter(|x| **x > 1).count() as i32;
+    let e: i32 = v.iter().step_by(9).filter(|x| **x > 1).count() as i32;
+    let g: Vec<i32> = v.iter().step_by(2).filter(|x| **x > 1).copied().collect();
+    let h: Vec<i32> = v.iter().rev().step_by(2).filter(|x| **x > 1).copied().collect();
+    let mut rg: i32 = 0;
+    for x in g.iter() { rg = rg * 10 + *x; }
+    let mut rh: i32 = 0;
+    for x in h.iter() { rh = rh * 10 + *x; }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("bbb"));
+    sv.push(String::from("c"));
+    sv.push(String::from("dd"));
+    let s2: Vec<String> = sv.iter().step_by(2).filter(|s| s.len() > 1).cloned().collect();
+    let rl: i32 = s2.len() as i32;
+    let mut rs: i32 = 0;
+    for s in s2.iter() { rs = rs + s.len() as i32; }
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    w.push(20);
+    w.push(30);
+    let kk: i64 = w.iter().step_by(1).filter(|x| **x > 10).sum();
+    a * 1000000 + b * 100000 + c * 10000 + d * 1000 + e * 100 + rg * 10 + rh + rl * 10000000 + rs * 100000000 + kk as i32
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("sbfilter.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("sbfilter.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "218942453 218882453 218842453 218802453",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn filter_map_count_and_rev_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).sum();
+    let b: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).count() as i32;
+    let c: i32 = v.iter().rev().filter(|x| **x > 1).map(|x| *x * 10).sum();
+    let d: Vec<i32> = v.iter().rev().filter(|x| **x > 1).map(|x| *x * 10).collect();
+    let e: i32 = v.iter().rev().filter(|x| **x > 1).map(|x| *x * 10).count() as i32;
+    let g: Vec<i32> = v.iter().filter(|x| **x > 1).map(|x| *x * 10).collect();
+    let mut rg: i32 = 0;
+    for x in g.iter() { rg = rg * 10 + *x; }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let s2: Vec<String> = sv.iter().filter(|s| s.len() > 1).map(|s| s.clone()).collect();
+    let rl: i32 = s2.len() as i32;
+    let mut rs: i32 = 0;
+    for s in s2.iter() { rs = rs + s.len() as i32; }
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    w.push(20);
+    w.push(30);
+    let kk: i64 = w.iter().filter(|x| **x > 10).map(|x| *x * 2).sum();
+    a * 1000000 + b * 100000 + c * 10000 + e * 1000 + (d[0] % 1000) * 10 + (rg % 1000) + rl * 100000000 + rs * 10000000 + kk as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fmrev.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fmrev.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "391805050 391805050",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn filter_map_step_by_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let a: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).step_by(2).sum();
+    let b: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).step_by(2).count() as i32;
+    let c: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).step_by(n as usize).sum();
+    let d: Vec<i32> = v.iter().filter(|x| **x > 1).map(|x| *x * 10).step_by(2).collect();
+    let e: i32 = v.iter().rev().filter(|x| **x > 1).map(|x| *x * 10).step_by(2).sum();
+    let g: Vec<i32> = v.iter().rev().filter(|x| **x > 1).map(|x| *x * 10).step_by(2).collect();
+    let h: i32 = v.iter().filter(|x| **x > 1).map(|x| *x * 10).step_by(9).sum();
+    let mut rd: i32 = 0;
+    for x in d.iter() { rd = rd * 100 + *x; }
+    let mut rg: i32 = 0;
+    for x in g.iter() { rg = rg * 100 + *x; }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let s2: Vec<String> = sv.iter().filter(|s| s.len() > 1).map(|s| s.clone()).step_by(1).collect();
+    let rl: i32 = s2.len() as i32;
+    let mut rs: i32 = 0;
+    for s in s2.iter() { rs = rs + s.len() as i32; }
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    w.push(20);
+    w.push(30);
+    let kk: i64 = w.iter().filter(|x| **x > 10).map(|x| *x * 2).step_by(2).sum();
+    a * 10000000 + b * 1000000 + c * 10000 + rd * 100 + e * 10 + h + rl * 100000000 + rs * 10000000 + kk as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fmsstep.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fmsstep.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(1),e.run(2),e.run(3),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "853604860 852804860 852904860 852404860",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_at_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let (a, b) = v.split_at(2);
+    let mut r: i32 = (a.len() as i32) * 100 + (b.len() as i32) * 10;
+    r = r * 100 + a[0] * 10 + a[1];
+    r = r * 100 + b[0] * 10 + b[2];
+    let (c, d) = v.split_at(0);
+    r = r + (c.len() as i32) * 100000 + (d.len() as i32) * 10000;
+    let (e, g) = v.split_at(n as usize);
+    r = r + (e.len() as i32) * 1000 + (g.len() as i32) * 100;
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("bb"));
+    sv.push(String::from("cc"));
+    let (sa, sb) = sv.split_at(1);
+    let mut rs: i32 = (sa.len() as i32) * 10 + sb.len() as i32;
+    if sa[0] == "aa" { rs = rs + 1000; }
+    if sb[0] == "bb" { rs = rs + 2000; }
+    if sb[1] == "cc" { rs = rs + 4000; }
+    r + rs * 100000000
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splita.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splita.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(2),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1122682487 1122684287 1122686987",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_at_out_of_bounds_traps() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    let (a, b) = v.split_at(n as usize);
+    (a.len() + b.len()) as i32
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitaoob.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitaoob.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  try{e.run(2);console.log('NO-TRAP');}catch(err){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_first_rustc_parity() {
+    let src = r#"
+struct Box2 { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(7);
+    v.push(8);
+    v.push(9);
+    let mut r: i32 = 0;
+    if let Some((first, rest)) = v.split_first() {
+        r = *first * 100 + (rest.len() as i32) * 10 + rest[0];
+        r = r * 10 + rest[1];
+        let mut s: i32 = 0;
+        for x in rest.iter() { s = s * 10 + *x; }
+        r = r + s;
+    }
+    let orig: i32 = v.len() as i32;
+    let mut e: Vec<i32> = Vec::new();
+    let mut re: i32 = 0;
+    if let Some((x, rest2)) = e.split_first() {
+        re = *x + rest2.len() as i32;
+    } else {
+        re = -1;
+    }
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    let mut rw: i64 = 0;
+    if let Some((x, rest)) = w.split_first() {
+        rw = *x + rest.len() as i64;
+    }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let mut rs: i32 = 0;
+    if let Some((first, rest)) = sv.split_first() {
+        if first == "aa" { rs = rs + 100; }
+        rs = rs + (first.len() as i32) * 10 + rest.len() as i32;
+        if rest[1] == "ccc" { rs = rs + 1000; }
+        let mut t: String = rest[0].clone();
+        if t == "b" { rs = rs + 2000; }
+    }
+    let mut b: Box2 = Box2 { xs: Vec::new() };
+    b.xs.push(4);
+    b.xs.push(5);
+    let mut rf: i32 = 0;
+    if let Some((first, rest)) = b.xs.split_first() {
+        rf = *first * 10 + rest.len() as i32;
+    }
+    let mut sk: i32 = 0;
+    if let Some((_, rest)) = v.split_first() { sk = (rest.len() as i32) * 10 + rest[0]; }
+    let mut sf: i32 = 0;
+    if let Some((first, _)) = v.split_first() { sf = *first; }
+    let mut one: Vec<i32> = Vec::new();
+    one.push(1);
+    let mut r1: i32 = 0;
+    if let Some((first, rest)) = one.split_first() {
+        r1 = *first + rest.len() as i32;
+    }
+    r * 10000000 + orig * 1000000 + re * 100000 + (rw as i32) * 1000 + rs * 10 + rf + r1 + sk * 1000000 + sf * 100000000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitfirst.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitfirst.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1496497230 1496497230",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_last_rustc_parity() {
+    let src = r#"
+struct Box2 { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(7);
+    v.push(8);
+    v.push(9);
+    let mut r: i32 = 0;
+    if let Some((last, rest)) = v.split_last() {
+        r = *last * 100 + (rest.len() as i32) * 10 + rest[0];
+        r = r * 10 + rest[1];
+        let mut s: i32 = 0;
+        for x in rest.iter() { s = s * 10 + *x; }
+        r = r + s;
+    }
+    let orig: i32 = v.len() as i32;
+    let mut e: Vec<i32> = Vec::new();
+    let mut re: i32 = 0;
+    if let Some((last, rest2)) = e.split_last() {
+        re = *last + rest2.len() as i32;
+    } else {
+        re = -1;
+    }
+    let mut w: Vec<i64> = Vec::new();
+    w.push(10);
+    let mut rw: i64 = 0;
+    if let Some((last, rest)) = w.split_last() {
+        rw = *last + rest.len() as i64;
+    }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let mut rs: i32 = 0;
+    if let Some((last, rest)) = sv.split_last() {
+        if last == "ccc" { rs = rs + 100; }
+        rs = rs + (last.len() as i32) * 10 + rest.len() as i32;
+        if rest[1] == "b" { rs = rs + 1000; }
+        if rest[0] == "aa" { rs = rs + 2000; }
+    }
+    let mut b: Box2 = Box2 { xs: Vec::new() };
+    b.xs.push(4);
+    b.xs.push(5);
+    let mut rf: i32 = 0;
+    if let Some((last, rest)) = b.xs.split_last() {
+        rf = *last * 10 + rest.len() as i32;
+    }
+    let mut sk: i32 = 0;
+    if let Some((_, rest)) = v.split_last() { sk = (rest.len() as i32) * 10 + rest[0]; }
+    let mut sf: i32 = 0;
+    if let Some((last, _)) = v.split_last() { sf = *last; }
+    let mut one: Vec<i32> = Vec::new();
+    one.push(1);
+    let mut r1: i32 = 0;
+    if let Some((last, rest)) = one.split_last() {
+        r1 = *last + rest.len() as i32;
+    }
+    r * 10000000 + orig * 1000000 + re * 100000 + (rw as i32) * 1000 + rs * 10 + rf + r1 + sk * 1000000 + sf * 100000000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "660860 660860",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn match_split_edge_rustc_parity() {
+    let src = r#"
+struct Box2 { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(7);
+    v.push(8);
+    v.push(9);
+    let a: i32 = match v.split_first() {
+        Some((x, rest)) => *x * 100 + (rest.len() as i32) * 10 + rest[0],
+        None => -1,
+    };
+    let mut b: i32 = 0;
+    match v.split_last() {
+        Some((x, rest)) => { b = *x * 100 + (rest.len() as i32) * 10 + rest[1]; },
+        None => { b = -2; }
+    }
+    let mut e: Vec<i32> = Vec::new();
+    let mut c: i32 = 0;
+    match e.split_first() {
+        Some((x, rest)) => { c = *x + rest.len() as i32; },
+        None => { c = -3; }
+    }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let mut d: i32 = 0;
+    match sv.split_last() {
+        Some((last, rest)) => {
+            if last == "ccc" { d = d + 100; }
+            d = d + (rest.len() as i32) * 10;
+            if rest[1] == "b" { d = d + 10; }
+        }
+        None => { d = -4; }
+    }
+    let mut bx: Box2 = Box2 { xs: Vec::new() };
+    bx.xs.push(4);
+    bx.xs.push(5);
+    let mut g: i32 = 0;
+    match bx.xs.split_first() {
+        Some((x, rest)) => { g = *x * 10 + rest.len() as i32; },
+        None => { g = -5; }
+    }
+    let mut w: i32 = 0;
+    match v.split_last() {
+        Some((x, _)) => { w = *x; },
+        _ => { w = -6; }
+    }
+    let orig: i32 = v.len() as i32;
+    a * 10000000 + b * 100000 + c * 1000 + d * 10 + g + w * 100000000 + orig * 1000000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchsplit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchsplit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-314136251 -314136251",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn match_split_guard_rustc_parity() {
+    let src = r#"
+struct Box2 { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(9);
+    v.push(1);
+    v.push(4);
+    let mut a: i32 = 0;
+    match v.split_first() {
+        Some((x, rest)) if *x > 5 => { a = *x * 100 + (rest.len() as i32) * 10; },
+        _ => { a = -1; }
+    }
+    let mut b: i32 = 0;
+    match v.split_first() {
+        Some((x, rest)) if *x < 5 => { b = *x; },
+        _ => { b = -2; }
+    }
+    let mut c: i32 = 0;
+    match v.split_last() {
+        Some((x, rest)) if *x > 5 => { c = *x * 10; },
+        _ => { c = -3; }
+    }
+    let mut d: i32 = 0;
+    match v.split_last() {
+        Some((x, rest)) if *x > 5 => { d = *x + rest.len() as i32; },
+        _ => { d = -4; }
+    }
+    let mut w: Vec<i32> = Vec::new();
+    let mut e: i32 = 0;
+    match w.split_first() {
+        Some((x, rest)) if *x > 5 => { e = *x + rest.len() as i32; },
+        _ => { e = -5; }
+    }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("bb"));
+    let mut g: i32 = 0;
+    match sv.split_first() {
+        Some((first, rest)) if first == "aa" => { g = 100 + rest.len() as i32; },
+        _ => { g = -6; }
+    }
+    let mut h: i32 = 0;
+    match sv.split_last() {
+        Some((last, rest)) if last == "zz" => { h = 1; },
+        _ => { h = -7; }
+    }
+    let mut i: i32 = 0;
+    match v.split_first() {
+        Some((x, rest)) if rest.len() > 1 && *x < 100 => { i = rest[1] * 10 + rest[0]; },
+        _ => { i = -8; }
+    }
+    let mut kv: Vec<i64> = Vec::new();
+    kv.push(20);
+    kv.push(30);
+    let mut j: i64 = 0;
+    match kv.split_last() {
+        Some((x, rest)) if *x > 25 => { j = *x + rest.len() as i64; },
+        _ => { j = -9; }
+    }
+    let mut bx: Box2 = Box2 { xs: Vec::new() };
+    bx.xs.push(7);
+    let mut k: i32 = 0;
+    match bx.xs.split_first() {
+        Some((x, _)) if *x > 5 => { k = *x; },
+        _ => { k = -10; }
+    }
+    let val: i32 = match v.split_first() {
+        Some((x, _)) if *x > 5 => 1000,
+        _ => -1000,
+    };
+    let orig: i32 = v.len() as i32;
+    a * 10000000 + b * 1000000 + c * 100000 + d * 10000 + e * 1000 + g * 100 + h * 10 + i
+        + (j as i32) * 1000 + k * 100 + val + orig * 100000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchsplitguard.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchsplitguard.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "608063179 608063179",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn match_split_at_rustc_parity() {
+    let src = r#"
+struct W { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let mut a: i32 = 0;
+    match v.split_at(2) {
+        (x, y) => { a = x[0] * 100 + x[1] * 10 + y[0]; }
+    }
+    let b: i32 = match v.split_at(3) {
+        (x, y) => x.len() as i32 * 100 + y.len() as i32 * 10 + y[1],
+    };
+    let mut c: i32 = 0;
+    match v.split_at(0) {
+        (x, y) => { c = x.len() as i32 * 10 + y[0]; }
+    }
+    let mut d: i32 = 0;
+    match v.split_at(5) {
+        (x, y) => { d = x[4] * 10 + y.len() as i32; }
+    }
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let mut e: i32 = 0;
+    match sv.split_at(1) {
+        (x, y) => {
+            if x[0] == "aa" { e = e + 100; }
+            e = e + (x.len() as i32) * 10 + y.len() as i32;
+            if y[1] == "ccc" { e = e + 1000; }
+        }
+    }
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(4);
+    w.xs.push(5);
+    w.xs.push(6);
+    let mut g: i32 = 0;
+    match w.xs.split_at(1) {
+        (x, _) => { g = x[0] * 10 + x.len() as i32; }
+    }
+    let mut kv: Vec<i64> = Vec::new();
+    kv.push(10);
+    kv.push(20);
+    kv.push(30);
+    let mut h: i64 = 0;
+    match kv.split_at(1) {
+        (x, y) => { h = x[0] + y[0] * 10 + y[1]; }
+    }
+    a * 10000000 + b * 100000 + c * 1000 + d * 10 + e + g * 1000000 + (h as i32) * 100 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchsplita.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchsplita.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1303526612 1303526612",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn match_split_at_guard_rustc_parity() {
+    let src = r#"
+struct W { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(9);
+    v.push(1);
+    v.push(4);
+    v.push(7);
+    let mut a: i32 = 0;
+    match v.split_at(2) {
+        (x, y) if x[0] > 5 => { a = x[0] * 100 + x[1] * 10 + y[0]; },
+        _ => { a = -1; }
+    }
+    let mut b: i32 = 0;
+    match v.split_at(3) {
+        (x, y) if x[0] < 5 => { b = x[0]; },
+        _ => { b = -2; }
+    }
+    let c: i32 = match v.split_at(2) {
+        (x, y) if y.len() > 1 => x.len() as i32 * 100 + y[0] * 10 + y[1],
+        _ => -3,
+    };
+    let d: i32 = match v.split_at(0) {
+        (x, y) if x.len() > 0 => 1,
+        _ => -30,
+    };
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    let mut e: i32 = 0;
+    match sv.split_at(1) {
+        (x, y) if x[0] == "aa" => { e = 100 + y.len() as i32; },
+        _ => { e = -4; }
+    }
+    let mut f: i32 = 0;
+    match sv.split_at(0) {
+        (x, y) if x.len() > 0 => { f = 1; },
+        _ => { f = -40; }
+    }
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(6);
+    w.xs.push(2);
+    let mut g: i32 = 0;
+    match w.xs.split_at(1) {
+        (x, _) if x[0] > 5 => { g = x[0] * 10; },
+        _ => { g = -5; }
+    }
+    let mut kv: Vec<i64> = Vec::new();
+    kv.push(20);
+    kv.push(30);
+    let mut h: i64 = 0;
+    match kv.split_at(1) {
+        (x, y) if y[0] > 25 => { h = x[0] + y[0]; },
+        _ => { h = -6; }
+    }
+    a * 10000000 + b * 1000000 + c * 100000 + d * 10000 + e * 1000 + f * 100 + g * 10 + (h as i32) + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchsplitaguard.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchsplitaguard.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "572563058 572563058",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_at_pair_rustc_parity() {
+    let src = r#"
+struct W { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    let t = v.split_at(2);
+    let (a, b) = t;
+    let mut r: i32 = a[0] * 100 + a[1] * 10 + b[0];
+    let (c, d) = t;
+    r = r * 10 + c.len() as i32 + d.len() as i32;
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("aa"));
+    sv.push(String::from("b"));
+    sv.push(String::from("ccc"));
+    let p = sv.split_at(1);
+    let (x, y) = p;
+    if x[0] == "aa" { r = r + 1000; }
+    if y[1] == "ccc" { r = r + 2000; }
+    let mut w: W = W { xs: Vec::new() };
+    w.xs.push(6);
+    w.xs.push(7);
+    let q = w.xs.split_at(1);
+    let (g, h) = q;
+    r = r * 10 + g[0] + h[0];
+    let mut kv: Vec<i64> = Vec::new();
+    kv.push(10);
+    kv.push(20);
+    kv.push(30);
+    let kp = kv.split_at(1);
+    let (kx, ky) = kp;
+    r = r * 10 + (kx[0] + ky[0] + ky[1]) as i32;
+    let orig: i32 = v.len() as i32;
+    r * 10 + orig + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitpair.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitpair.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4236905 4236905",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_split_at_pair_out_of_bounds_traps() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    let t = v.split_at(n as usize);
+    let (a, b) = t;
+    (a.len() + b.len()) as i32
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitpairoob.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitpairoob.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  try{e.run(2);console.log('NO-TRAP');}catch(err){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_minmax_string_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<String> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("pear"));
+    v.push(String::from("apple"));
+    v.push(String::from("zebra"));
+    v.push(String::from("fig"));
+    let mut a: i32 = 0;
+    if let Some(m) = v.iter().min() {
+        a = m.len() as i32;
+        if m.as_str() == "apple" { a = a + 100; }
+    }
+    let mut b: i32 = 0;
+    if let Some(m) = v.iter().max() {
+        b = m.len() as i32;
+        if m.as_str() == "zebra" { b = b + 100; }
+    }
+    let mut c: i32 = 0;
+    if let Some(m) = v.iter().filter(|s| s.len() > 4).min() {
+        c = m.len() as i32;
+        if m.as_str() == "apple" { c = c + 1000; }
+    }
+    let mut e: Vec<String> = Vec::new();
+    let mut d: i32 = 0;
+    if let Some(m) = e.iter().min() {
+        d = m.len() as i32;
+    } else {
+        d = -1;
+    }
+    let mut bag: Bag = Bag { xs: Vec::new() };
+    bag.xs.push(String::from("bb"));
+    bag.xs.push(String::from("aa"));
+    let mut g: i32 = 0;
+    if let Some(m) = bag.xs.iter().min() {
+        g = m.len() as i32;
+        if m.as_str() == "aa" { g = g + 10; }
+    }
+    let mut iv: Vec<i32> = Vec::new();
+    iv.push(5);
+    iv.push(2);
+    iv.push(9);
+    let mut h: i32 = 0;
+    if let Some(m) = iv.iter().min() { h = *m; }
+    let mut i: i32 = 0;
+    if let Some(m) = iv.iter().max() { i = *m; }
+    a * 1000000 + b * 10000 + c * 100 + d * 10 + g + h * 100 + i * 100000000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("minmaxstr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("minmaxstr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1006150702 1006150702",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_minmax_by_string_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<String> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("aaaa"));
+    v.push(String::from("bbb"));
+    v.push(String::from("cccc"));
+    v.push(String::from("dd"));
+    let mut a: i32 = 0;
+    if let Some(m) = v.iter().min_by(|x, y| x.len().cmp(&y.len())) {
+        a = m.len() as i32;
+        if m.as_str() == "dd" { a = a + 100; }
+    }
+    let mut b: i32 = 0;
+    if let Some(m) = v.iter().max_by(|x, y| x.len().cmp(&y.len())) {
+        b = m.len() as i32;
+        if m.as_str() == "aaaa" { b = b + 10; }
+        if m.as_str() == "cccc" { b = b + 20; }
+    }
+    let mut c: i32 = 0;
+    if let Some(m) = v.iter().filter(|s| s.len() > 3).min_by(|x, y| x.len().cmp(&y.len())) {
+        c = m.len() as i32;
+        if m.as_str() == "aaa" { c = c + 1; }
+        if m.as_str() == "aaaa" { c = c + 2; }
+        if m.as_str() == "bbb" { c = c + 3; }
+    }
+    let mut e: Vec<String> = Vec::new();
+    let mut d: i32 = 0;
+    if let Some(m) = e.iter().min_by(|x, y| x.len().cmp(&y.len())) {
+        d = m.len() as i32;
+    } else {
+        d = -1;
+    }
+    let mut bag: Bag = Bag { xs: Vec::new() };
+    bag.xs.push(String::from("mm"));
+    bag.xs.push(String::from("n"));
+    let mut g: i32 = 0;
+    if let Some(m) = bag.xs.iter().max_by(|x, y| x.len().cmp(&y.len())) {
+        g = m.len() as i32;
+        if m.as_str() == "mm" { g = g + 5; }
+    }
+    let mut iv: Vec<i32> = Vec::new();
+    iv.push(5);
+    iv.push(2);
+    iv.push(9);
+    let mut h: i32 = 0;
+    if let Some(m) = iv.iter().min_by(|x, y| x.cmp(y)) { h = *m; }
+    let mut i: i32 = 0;
+    if let Some(m) = iv.iter().max_by(|x, y| x.cmp(y)) { i = *m; }
+    a * 10000000 + b * 1000000 + c * 10000 + d * 100 + g * 10 + h * 100000 + i * 100000000 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("minmaxbystr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("minmaxbystr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1944259970 1944259970",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_fold_string_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<String> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("ab"));
+    v.push(String::from("cde"));
+    v.push(String::from("f"));
+    let a: i32 = v.iter().fold(0, |acc, s| acc + s.len() as i32);
+    let b: i32 = v.iter().fold(100, |acc, s| acc + s.len() as i32 * 2);
+    let c: i32 = v.iter().fold(0, |acc, s| acc + if s.as_str() == "ab" { 10 } else { 1 });
+    let ok: bool = v.iter().fold(true, |acc, s| acc && s.len() > 0);
+    let d: i32 = if ok { 7 } else { 8 };
+    let mut e: Vec<String> = Vec::new();
+    let f0: i32 = e.iter().fold(42, |acc, s| acc + s.len() as i32);
+    let mut bag: Bag = Bag { xs: Vec::new() };
+    bag.xs.push(String::from("xy"));
+    bag.xs.push(String::from("z"));
+    let g: i32 = bag.xs.iter().fold(0, |acc, s| acc + s.len() as i32);
+    let mut iv: Vec<i32> = Vec::new();
+    iv.push(2);
+    iv.push(3);
+    let h: i32 = iv.iter().fold(0, |acc, x| acc + *x);
+    a * 1000000 + b * 10000 + c * 100 + d * 10 + f0 + g * 1000 + h + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("foldstr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("foldstr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7124317 7124317",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_flat_map_sum_count_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let a: i32 = v.iter().flat_map(|x| vec![*x, *x * 10]).sum();
+    let b: i32 = v.iter().flat_map(|x| vec![*x, 5]).count() as i32;
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("ab"));
+    sv.push(String::from("c"));
+    let c: i32 = sv.iter().flat_map(|s| vec![s.len() as i32, 1]).sum();
+    let d: i32 = sv.iter().flat_map(|s| vec![s.clone(), s.clone()]).count() as i32;
+    let mut bag: Bag = Bag { xs: Vec::new() };
+    bag.xs.push(4);
+    bag.xs.push(6);
+    let g: i32 = bag.xs.iter().flat_map(|x| vec![*x * 2, *x + 1]).sum();
+    let empty: Vec<i32> = Vec::new();
+    let h: i32 = empty.iter().flat_map(|x| vec![*x, *x]).sum();
+    let i: i32 = empty.iter().flat_map(|x| vec![*x, *x]).count() as i32;
+    a * 1000000 + b * 10000 + c * 1000 + d * 100 + g * 10 + h + i + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("flatmap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("flatmap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "66065720 66065720",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_flat_map_collect_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<i32> }
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let w: Vec<i32> = v.iter().flat_map(|x| vec![*x, *x * 10]).collect();
+    let mut r: i32 = w.len() as i32 * 1000;
+    r = r + w[0] * 1 + w[1] * 2 + w[3] * 3 + w[5];
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("ab"));
+    sv.push(String::from("c"));
+    let t: Vec<String> = sv.iter().flat_map(|s| vec![s.clone(), String::from("z")]).collect();
+    r = r + t.len() as i32 * 10;
+    if t[0] == "ab" { r = r + 1; }
+    if t[1] == "z" { r = r + 2; }
+    if t[2] == "c" { r = r + 4; }
+    let mut bag: Bag = Bag { xs: Vec::new() };
+    bag.xs.push(4);
+    bag.xs.push(6);
+    let u: Vec<i32> = bag.xs.iter().flat_map(|x| vec![*x + 1]).collect();
+    let mut s: i32 = u.len() as i32 * 100;
+    s = s + u[0] * 10 + u[1];
+    let empty: Vec<i32> = Vec::new();
+    let z: Vec<i32> = empty.iter().flat_map(|x| vec![*x, *x]).collect();
+    r * 100000 + s * 100 + z.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("flatmapcollect.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("flatmapcollect.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "615825700 615825700",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_flat_map_vec_closure_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let mut w: Vec<i32> = Vec::new();
+    w.push(10);
+    w.push(20);
+    let a: i32 = v.iter().flat_map(|_x| w.clone()).sum();
+    let b: i32 = v.iter().flat_map(|_x| w.clone()).count() as i32;
+    let empty: Vec<i32> = Vec::new();
+    let c: i32 = empty.iter().flat_map(|_x| w.clone()).sum();
+    let d: i32 = empty.iter().flat_map(|_x| w.clone()).count() as i32;
+    let mut sv: Vec<String> = Vec::new();
+    sv.push(String::from("ab"));
+    sv.push(String::from("c"));
+    let e: i32 = v.iter().flat_map(|_x| sv.clone()).count() as i32;
+    let mut ww: Vec<i32> = Vec::new();
+    ww.push(7);
+    let g: i32 = v.iter().flat_map(|_x| ww.clone()).sum();
+    a * 100000 + b * 10000 + c * 1000 + d * 100 + e * 10 + g + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("flatmapvecclo.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("flatmapvecclo.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "9060081 9060081",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_flat_map_field_call_closure_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<i32>, names: Vec<String> }
+fn mk() -> Vec<i32> {
+    let mut w: Vec<i32> = Vec::new();
+    w.push(3);
+    w.push(4);
+    w
+}
+fn f(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    let mut bag: Bag = Bag { xs: Vec::new(), names: Vec::new() };
+    bag.xs.push(10);
+    bag.xs.push(20);
+    bag.names.push(String::from("ab"));
+    bag.names.push(String::from("c"));
+    let a: i32 = v.iter().flat_map(|_x| bag.xs.clone()).sum();
+    let b: i32 = v.iter().flat_map(|_x| bag.xs.clone()).count() as i32;
+    let c: i32 = v.iter().flat_map(|_x| bag.names.clone()).count() as i32;
+    let d: i32 = v.iter().flat_map(|_x| mk()).sum();
+    let e: i32 = v.iter().flat_map(|_x| mk()).count() as i32;
+    let w: Vec<i32> = v.iter().flat_map(|_x| bag.xs.clone()).collect();
+    let x: Vec<i32> = v.iter().flat_map(|_x| mk()).collect();
+    let y: Vec<String> = v.iter().flat_map(|_x| bag.names.clone()).collect();
+    let r: i32 = a * 1000000 + b * 10000 + c * 1000 + d * 100 + e * 10 + w.len() as i32;
+    let r2: i32 = w[0] + w[3] * 2 + x[0] * 3 + x[2] * 4 + y[0].len() as i32 + y[2].len() as i32 * 2;
+    r * 1000 + r2 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("flatmapfx.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("flatmapfx.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-84098067 -84098067",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_parse_result_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let s: String = String::from("-42");
+    let a = s.parse::<i32>();
+    r = r * 100 + a.unwrap_or(-1);
+    let a2 = s.parse::<i32>();
+    let mut b: i32 = 0;
+    match a2 {
+        Ok(v) => { b = v; },
+        Err(_) => { b = 99; }
+    }
+    r = r * 1000 + b;
+    let t: String = String::from("7");
+    let good = t.parse::<i32>();
+    r = r * 10 + if good.is_ok() { 1 } else { 0 };
+    let good2 = t.parse::<i32>();
+    r = r * 100 + good2.expect("num");
+    let bad: String = String::from("x");
+    let e = bad.parse::<i32>();
+    r = r * 10 + if e.is_err() { 1 } else { 0 };
+    let e2 = bad.parse::<i32>();
+    r = r * 100 + e2.unwrap_or(9);
+    let empty: String = String::new();
+    let em = empty.parse::<i32>();
+    r = r * 10 + if em.is_err() { 1 } else { 0 };
+    let fs: String = String::from("1.5");
+    let fv = fs.parse::<f64>();
+    r = r * 100 + (fv.unwrap_or(0.0) as i32);
+    let fneg: String = String::from("-2.25");
+    let f2 = fneg.parse::<f64>().unwrap_or(0.0);
+    r = r * 100 + (f2 * 100.0) as i32;
+    let u2 = s.parse::<i32>();
+    r = r * 100 + u2.unwrap();
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("parseres.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("parseres.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "763834818 763834818",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_parse_question_rustc_parity() {
+    let src = r#"
+fn inner_ok(s: String) -> Result<i32, i32> {
+    let v: i32 = s.parse::<i32>().map_err(|_| 1)?;
+    Ok(v * 2)
+}
+fn inner_untyped(s: String) -> Result<i32, i32> {
+    let v = s.parse::<i32>().map_err(|_| 1)?;
+    Ok(v + 100)
+}
+fn inner_f(s: String) -> Result<i32, i32> {
+    let f = s.parse::<f64>().map_err(|_| 1)?;
+    Ok((f * 10.0) as i32)
+}
+fn f(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    r = r * 1000 + inner_ok(String::from("7")).unwrap_or(-1);
+    r = r * 1000 + inner_ok(String::from("x")).unwrap_or(-2);
+    r = r * 1000 + inner_untyped(String::from("5")).unwrap_or(-3);
+    r = r * 1000 + inner_untyped(String::from("")).unwrap_or(-4);
+    r = r * 1000 + inner_f(String::from("1.5")).unwrap_or(-5);
+    r = r * 1000 + inner_f(String::from("no")).unwrap_or(-6);
+    let m = match inner_ok(String::from("3")) { Ok(v) => v, Err(_) => -7 };
+    r = r * 10 + m;
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("parseq.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("parseq.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-165071942 -165071942",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_parse_question_subset() {
+    let src = r#"
+fn inner_ok(s: String) -> Result<i32, i32> {
+    let v: i32 = s.parse::<i32>()?;
+    Ok(v * 2)
+}
+fn inner_untyped(s: String) -> Result<i32, i32> {
+    let v = s.parse::<i32>()?;
+    Ok(v + 100)
+}
+fn f(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    r = r * 100 + inner_ok(String::from("7")).unwrap_or(-1);
+    r = r * 100 + inner_ok(String::from("x")).unwrap_or(-2);
+    r = r * 100 + inner_untyped(String::from("5")).unwrap_or(-3);
+    r = r * 100 + inner_untyped(String::from("")).unwrap_or(-4);
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("parseq2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("parseq2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "13990496 13990496",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_parse_literal_receiver_rustc_parity() {
+    let src = r#"
+fn inn() -> Result<i32, i32> {
+    let v = "11".parse::<i32>().map_err(|_| 1)?;
+    Ok(v)
+}
+fn inn_bad() -> Result<i32, i32> {
+    let v = "no".parse::<i32>().map_err(|_| 1)?;
+    Ok(v)
+}
+fn f(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    r = r * 10 + "42".parse::<i32>().unwrap_or(-1);
+    r = r * 10 + "x".parse::<i32>().unwrap_or(-2);
+    r = r * 10 + "-7".parse::<i32>().unwrap();
+    r = r * 10 + "9".parse::<i32>().expect("num");
+    r = r * 10 + if "5".parse::<i32>().is_ok() { 1 } else { 0 };
+    r = r * 10 + if "z".parse::<i32>().is_err() { 1 } else { 0 };
+    let fv: f64 = "2.5".parse::<f64>().unwrap_or(0.0);
+    r = r * 10 + (fv * 10.0) as i32;
+    r = r * 10 + inn().unwrap_or(-9);
+    r = r * 10 + inn_bad().unwrap_or(-8);
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("parselit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("parselit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-121053694 -121053694",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_parse_literal_receiver_subset() {
+    let src = r#"
+fn inn(bad: bool) -> Result<i32, i32> {
+    let v = if bad { "no".parse::<i32>()? } else { "13".parse::<i32>()? };
+    Ok(v)
+}
+fn f(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    r = r * 10 + inn(false).unwrap_or(-1);
+    r = r * 10 + inn(true).unwrap_or(-2);
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("parselit2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("parselit2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "128 128",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_format_precision16_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: f64 = 1.0 / 3.0;
+    if format!("{:.16}", a) == "0.3333333333333333" { m = m + 1; }
+    let b: f64 = 2.0 / 3.0;
+    if format!("{:.16}", b) == "0.6666666666666666" { m = m + 2; }
+    let c: f64 = 0.1;
+    if format!("{:.16}", c) == "0.1000000000000000" { m = m + 4; }
+    let d: f64 = 0.5;
+    if format!("{:.16}", d) == "0.5000000000000000" { m = m + 8; }
+    let e: f64 = 0.9;
+    if format!("{:.16}", e) == "0.9000000000000000" { m = m + 16; }
+    let g: f64 = 1.5;
+    if format!("{:.16}", g) == "1.5000000000000000" { m = m + 32; }
+    let h: f64 = 2.25;
+    if format!("{:.16}", h) == "2.2500000000000000" { m = m + 64; }
+    let i: f64 = 1234567890123456.0;
+    if format!("{:.16}", i) == "1234567890123456.0000000000000000" { m = m + 128; }
+    let j: f64 = -1.0 / 3.0;
+    if format!("{:.16}", j) == "-0.3333333333333333" { m = m + 256; }
+    let k: f32 = 1.0 / 3.0;
+    if format!("{:.16}", k) == "0.3333333432674408" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("f16.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("f16.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn static_array_consts_rustc_parity() {
+    let src = r#"
+static TABLE: [i32; 4] = [7, 8, 9, 10];
+const SMALL: [i64; 2] = [11, 13];
+const EMPTY: [i32; 0] = [];
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if TABLE[3] == 10 { m = m + 1; }
+    if TABLE.len() == 4 { m = m + 2; }
+    if !TABLE.is_empty() { m = m + 4; }
+    let i: i32 = 2;
+    if TABLE[i as usize] == 9 { m = m + 8; }
+    let copy: [i32; 4] = TABLE;
+    if copy[1] == 8 { m = m + 16; }
+    if SMALL[0] + SMALL[1] == 24 { m = m + 32; }
+    if EMPTY.is_empty() && EMPTY.len() == 0 { m = m + 64; }
+    m * 100 + TABLE[n as usize]
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("staticarr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("staticarr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "12707 12710",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn static_array_out_of_bounds_traps() {
+    let src = r#"
+static TABLE: [i32; 3] = [7, 8, 9];
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { TABLE[5] }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("staticarroob.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("staticarroob.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  try{e.run(0);console.log('NO-TRAP');}catch(err){console.log('TRAP');}});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "TRAP",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn static_array_for_iter_rustc_parity() {
+    let src = r#"
+static TABLE: [i32; 4] = [3, 1, 4, 2];
+const BIG: [i64; 3] = [10, 20, 30];
+fn f(n: i32) -> i32 {
+    let mut s: i32 = 0;
+    for x in TABLE { s = s * 10 + x; }
+    let mut t: i32 = 0;
+    for x in TABLE.iter() { t = t * 10 + *x; }
+    let mut v: i64 = 0;
+    for x in BIG.iter() { v = v + *x; }
+    let mut w: i32 = 0;
+    for x in TABLE { if x % 2 == 0 { w = w + x; } }
+    let mut q: i32 = 0;
+    for x in TABLE.iter() { q = q + x; }
+    s * 100000 + t * 10000 + (v as i32) * 100 + w * 10 + q + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("staticarrfor.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("staticarrfor.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "345626070 345626070",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn static_array_iter_adapters_rustc_parity() {
+    let src = r#"
+static TABLE: [i32; 4] = [3, 8, 5, 10];
+const SMALL: [i64; 3] = [10, 20, 30];
+fn f(n: i32) -> i32 {
+    let mut a: i32 = 0;
+    for x in TABLE.iter().rev() { a = a * 10 + *x; }
+    let mut b: i32 = 0;
+    for x in TABLE.iter().filter(|v| **v > 4) { b = b + *x; }
+    let mut c: i32 = 0;
+    for (i, x) in TABLE.iter().enumerate() { c = c + i as i32 * *x; }
+    let mut d: i32 = 0;
+    for x in TABLE.iter().map(|v| v * 2) { d = d + x; }
+    let mut e: i64 = 0;
+    for x in SMALL.iter().rev() { e = e * 10 + *x; }
+    a * 100000 + b * 10000 + c * 100 + d + (e as i32 / 1000) + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("staticarradapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("staticarradapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1058534855 1058534855",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn struct_statics_rustc_parity() {
+    let src = r#"
+#[derive(Clone, Copy)]
+struct Pt { x: i32, y: i32 }
+struct Box2 { a: i32, b: i64, c: bool }
+static P: Pt = Pt { y: 4, x: 3 };
+const Q: Pt = Pt { x: 10, y: 20 };
+static B: Box2 = Box2 { a: 5, b: 7000000000, c: true };
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if P.x == 3 { m = m + 1; }
+    if P.y == 4 { m = m + 2; }
+    if Q.x + Q.y == 30 { m = m + 4; }
+    let q: Pt = P;
+    if q.x * 10 + q.y == 34 { m = m + 8; }
+    let r: Pt = Q;
+    if r.y == 20 { m = m + 16; }
+    if B.a == 5 { m = m + 32; }
+    if B.b == 7000000000 { m = m + 128; }
+    if B.c { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structstatics.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structstatics.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn struct_static_methods_rustc_parity() {
+    let src = r#"
+#[derive(Clone, Copy)]
+struct Pt { x: i32, y: i32 }
+impl Pt {
+    fn sum(&self) -> i32 { self.x + self.y }
+    fn scaled(&self, k: i32) -> i32 { self.x * k + self.y }
+    fn moved(self) -> i32 { self.x * 100 + self.y }
+}
+fn mag(p: Pt) -> i32 { p.x * 10 + p.y }
+static P: Pt = Pt { x: 3, y: 4 };
+const Q: Pt = Pt { x: 10, y: 20 };
+fn f(n: i32) -> i32 {
+    let a: i32 = P.sum();
+    let b: i32 = Q.scaled(2);
+    let c: i32 = P.moved();
+    let d: i32 = mag(Q);
+    let e: i32 = Q.sum() + mag(P);
+    a * 1000000 + b * 10000 + c * 100 + d + e + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structstaticmeth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structstaticmeth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "7430584 7430584",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn struct_statics_vec_new_rustc_parity() {
+    let src = r#"
+struct Bag { n: i32, items: Vec<i32> }
+impl Bag {
+    fn size(&self) -> i32 { self.n + self.items.len() as i32 }
+}
+struct Names { tag: i32, names: Vec<String> }
+impl Names { fn chars(&self) -> i32 { self.tag + self.names.len() as i32 } }
+static E: Bag = Bag { n: 5, items: Vec::new() };
+const F: Bag = Bag { n: 2, items: Vec::new() };
+static N: Names = Names { tag: 7, names: Vec::new() };
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if E.n == 5 { m = m + 1; }
+    if E.items.len() == 0 { m = m + 2; }
+    if E.items.is_empty() { m = m + 4; }
+    if E.size() == 5 { m = m + 8; }
+    if F.size() == 2 { m = m + 16; }
+    if N.chars() == 7 { m = m + 32; }
+    let mut s: i32 = 0;
+    for v in E.items.iter() { s = s + *v; }
+    if s == 0 { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structstaticvecnew.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structstaticvecnew.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn struct_statics_vec_extension() {
+    let src = r#"
+struct Bag { n: i32, items: Vec<i32> }
+impl Bag {
+    fn total(&self) -> i32 { self.n + self.items[0] + self.items[2] }
+    fn size(&self) -> i32 { self.items.len() as i32 }
+}
+struct Names { tag: i32, names: Vec<String> }
+impl Names {
+    fn chars(&self) -> i32 { self.names[0].len() as i32 + self.names[1].len() as i32 }
+}
+static B: Bag = Bag { n: 3, items: vec![7, 8, 9] };
+const C: Bag = Bag { n: 10, items: vec![1, 2, 3, 4] };
+static N: Names = Names { tag: 2, names: vec!["ab", "cde"] };
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if B.n == 3 { m = m + 1; }
+    if B.items[1] == 8 { m = m + 2; }
+    if B.items.len() == 3 { m = m + 4; }
+    if !B.items.is_empty() { m = m + 8; }
+    let mut s: i32 = 0;
+    for v in B.items.iter() { s = s * 10 + *v; }
+    if s == 789 { m = m + 16; }
+    let mut r: i32 = 0;
+    for v in C.items.iter().rev() { r = r * 10 + *v; }
+    if r == 4321 { m = m + 32; }
+    if B.total() == 19 { m = m + 64; }
+    if C.size() == 4 { m = m + 128; }
+    let t: String = N.names[1];
+    if t.len() == 3 && N.tag == 2 { m = m + 256; }
+    if N.chars() == 5 { m = m + 512; }
+    let mut q: i32 = 0;
+    for w in N.names.iter() { q = q + w.len() as i32; }
+    if q == 5 { m = m + 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structstaticvecext.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structstaticvecext.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_format_big_magnitude_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: f64 = 1.0e19;
+    if format!("{:.2}", a) == "10000000000000000000.00" { m = m + 1; }
+    let b: f64 = 9.3e18;
+    if format!("{:.2}", b) == "9300000000000000000.00" { m = m + 2; }
+    let c: f64 = 9007199254740992.0;
+    if format!("{:.2}", c) == "9007199254740992.00" { m = m + 4; }
+    let d: f64 = 1.2345678901234567e19;
+    if format!("{:.2}", d) == "12345678901234567168.00" { m = m + 8; }
+    let e: f64 = -1.5e19;
+    if format!("{:.2}", e) == "-15000000000000000000.00" { m = m + 16; }
+    let g: f64 = 1.0e20;
+    if format!("{:.0}", g) == "100000000000000000000" { m = m + 32; }
+    let h: f64 = 1.0e21;
+    if format!("{:.6}", h) == "999999999999999868928.000000" { m = m + 64; }
+    let i: f64 = 4.56e18;
+    if format!("{:.16}", i) == "4560000000000000000.0000000000000000" { m = m + 128; }
+    let j: f64 = 9.5e21;
+    if format!("{:.2}", j) == "9500000000000001048576.00" { m = m + 256; }
+    let k: f64 = 9.999999999999999e18;
+    if format!("{:.2}", k) == "10000000000000000000.00" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatbig.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatbig.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "959 959",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_zero_is_zero_rustc_parity() {
+    let src = r#"
+use std::time::Duration;
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let z: Duration = Duration::ZERO;
+    if z.is_zero() { m = m + 1; }
+    if z.as_secs() == 0 && z.as_millis() == 0 && z.as_nanos() == 0 { m = m + 2; }
+    let a: Duration = Duration::from_millis(1500);
+    if !a.is_zero() { m = m + 4; }
+    let b: Duration = Duration::from_micros(1234567);
+    if b.subsec_millis() == 234 && b.subsec_micros() == 234567 { m = m + 8; }
+    let s: Duration = a + b;
+    if s.as_millis() == 2734 { m = m + 16; }
+    if (a * 2).as_secs() == 3 { m = m + 32; }
+    if (Duration::from_secs(6) / 3).as_secs() == 2 { m = m + 64; }
+    let sa: Duration = z.saturating_add(a);
+    if sa.as_millis() == 1500 { m = m + 128; }
+    let mx: Duration = z.max(a);
+    if mx.as_millis() == 1500 { m = m + 256; }
+    let mn: Duration = a.min(z);
+    if mn.is_zero() { m = m + 512; }
+    if a != z && z == Duration::ZERO { m = m + 1024; }
+    let secs: f64 = a.as_secs_f64();
+    if (secs * 10.0) as i32 == 15 { m = m + 2048; }
+    let chk: Option<Duration> = a.checked_add(b);
+    if chk.is_some() { m = m + 4096; }
+    let f2: Duration = Duration::from_secs_f64(0.25);
+    if f2.as_millis() == 250 { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("durationzero.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("durationzero.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "24575 24575",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_capacity_extend_fill_rustc_parity() {
+    let src = r#"
+struct Bag { xs: Vec<i32>, names: Vec<String> }
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = Vec::with_capacity(8);
+    if v.capacity() == 8 { m = m + 1; }
+    if v.len() == 0 { m = m + 2; }
+    let mut w: Vec<i32> = vec![1, 2];
+    let u: Vec<i32> = vec![3, 4, 5];
+    w.extend_from_slice(&u);
+    if w.len() == 5 && w[4] == 5 { m = m + 4; }
+    if w.capacity() >= w.len() as usize { m = m + 8; }
+    let mut z: Vec<i32> = vec![0, 0, 0, 0];
+    z.fill(7);
+    if z[0] == 7 && z[3] == 7 { m = m + 16; }
+    let mut zs: Vec<String> = vec![String::from("a"), String::from("b")];
+    zs.fill(String::from("xy"));
+    if zs[0] == "xy" && zs[1] == "xy" { m = m + 32; }
+    let mut b: Bag = Bag { xs: vec![1, 2], names: vec![String::from("p")] };
+    b.xs.extend_from_slice(&u);
+    if b.xs.len() == 5 { m = m + 64; }
+    if b.xs.capacity() >= 5 { m = m + 128; }
+    b.names.fill(String::from("q"));
+    if b.names[0] == "q" { m = m + 256; }
+    let mut q: Vec<f64> = vec![0.0, 0.0];
+    q.fill(1.5);
+    if q[1] == 1.5 { m = m + 512; }
+    let mut c: Vec<i32> = vec![9, 9, 9];
+    c.clear();
+    if c.len() == 0 && c.capacity() >= 3 { m = m + 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veccapfill.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veccapfill.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn strings_splitn_collect_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c,d");
+    let p: Vec<&str> = s.splitn(2, ",").collect();
+    if p.len() == 2 && p[0] == "a" && p[1] == "b,c,d" { m = m + 1; }
+    let q: Vec<&str> = s.splitn(3, ",").collect();
+    if q.len() == 3 && q[2] == "c,d" { m = m + 2; }
+    let r: Vec<&str> = s.splitn(1, ",").collect();
+    if r.len() == 1 && r[0] == "a,b,c,d" { m = m + 4; }
+    let z: Vec<&str> = s.splitn(0, ",").collect();
+    if z.len() == 0 { m = m + 8; }
+    let t: String = String::from("abc");
+    let u: Vec<&str> = t.splitn(3, ",").collect();
+    if u.len() == 1 && u[0] == "abc" { m = m + 16; }
+    let e: String = String::new();
+    let v: Vec<&str> = e.splitn(4, ",").collect();
+    if v.len() == 1 && v[0] == "" { m = m + 32; }
+    let wsrc: String = String::from("a,,b");
+    let w: Vec<&str> = wsrc.splitn(3, ",").collect();
+    if w[1] == "" && w[2] == "b" { m = m + 64; }
+    let x: Vec<&str> = s.splitn(2, ",c,").collect();
+    if x.len() == 2 && x[1] == "d" { m = m + 128; }
+    let y: Vec<&str> = s.splitn(9, ",").collect();
+    if y.len() == 4 { m = m + 256; }
+    let sep: String = String::from(",");
+    let yy: Vec<&str> = s.splitn(2, &sep).collect();
+    if yy.len() == 2 && yy[1] == "b,c,d" { m = m + 512; }
+    let s2: String = String::from("a,b,");
+    let tr: Vec<&str> = s2.splitn(5, ",").collect();
+    if tr.len() == 3 && tr[2] == "" { m = m + 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitncollect.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitncollect.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_collect_from_chars_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let id: String = s.chars().collect();
+    if id == "abc" { m = m + 1; }
+    let rv: String = s.chars().rev().collect();
+    if rv == "cba" { m = m + 2; }
+    if rv.len() == 3 { m = m + 4; }
+    let v: Vec<char> = s.chars().collect();
+    let j1: String = v.iter().collect();
+    if j1 == "abc" { m = m + 8; }
+    let j2: String = v.into_iter().collect();
+    if j2 == "abc" { m = m + 16; }
+    let e: String = String::new();
+    let z: String = e.chars().collect();
+    if z.len() == 0 { m = m + 32; }
+    let zr: String = e.chars().rev().collect();
+    if zr.len() == 0 { m = m + 64; }
+    let mixed: Vec<char> = vec!['x', 'y', 'z'];
+    let mr: String = mixed.into_iter().collect();
+    if mr == "xyz" { m = m + 128; }
+    let hw: String = String::from("hello");
+    let dh: String = hw.chars().rev().collect();
+    if dh == "olleh" { m = m + 256; }
+    let one: String = String::from("q");
+    let one_r: String = one.chars().rev().collect();
+    if one_r == "q" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strcollectchars.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strcollectchars.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_collect_filter_chars_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let t: String = s.chars().filter(|c| *c != 'b').collect();
+    if t == "ac" { m = m + 1; }
+    if t.len() == 2 { m = m + 2; }
+    let d: String = s.chars().rev().filter(|c| *c != 'b').collect();
+    if d == "ca" { m = m + 4; }
+    let hw: String = String::from("hello");
+    let vw: String = hw.chars().filter(|c| *c == 'a' || *c == 'e' || *c == 'i' || *c == 'o' || *c == 'u').collect();
+    if vw == "eo" { m = m + 8; }
+    let none: String = hw.chars().filter(|c| *c == 'z').collect();
+    if none.len() == 0 { m = m + 16; }
+    let all: String = hw.chars().filter(|c| *c != 'z').collect();
+    if all == "hello" { m = m + 32; }
+    let digs: String = String::from("a1b2c3").chars().filter(|c| *c >= '0' && *c <= '9').collect();
+    if digs == "123" { m = m + 64; }
+    let e: String = String::new();
+    let ez: String = e.chars().filter(|c| *c != 'x').collect();
+    if ez.len() == 0 { m = m + 128; }
+    let one: String = String::from("q");
+    let keep_q: String = one.chars().filter(|c| *c == 'q').collect();
+    if keep_q == "q" { m = m + 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strcollectfilter.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strcollectfilter.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_collect_map_chars_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let x: String = s.chars().map(|c| if c == 'a' { 'x' } else { c }).collect();
+    if x == "xbc" { m = m + 1; }
+    let rv: String = s.chars().rev().map(|c| c).collect();
+    if rv == "cba" { m = m + 2; }
+    let up: String = String::from("hello1").chars().map(|c| c.to_ascii_uppercase()).collect();
+    if up == "HELLO1" { m = m + 4; }
+    let lo: String = String::from("HeLLo").chars().map(|c| c.to_ascii_lowercase()).collect();
+    if lo == "hello" { m = m + 8; }
+    let e: String = String::new();
+    let em: String = e.chars().map(|c| c).collect();
+    if em.len() == 0 { m = m + 16; }
+    let hey: String = String::from("hey").chars().rev().map(|c| c).collect();
+    if hey == "yeh" { m = m + 32; }
+    let one: String = String::from("z").chars().map(|c| if c == 'z' { 'y' } else { c }).collect();
+    if one == "y" { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strcollectmap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strcollectmap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_bytes_views_rustc_parity() {
+    let src = r#"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let v: Vec<u8> = s.bytes().collect();
+    if v.len() == 3 { m = m + 1; }
+    if v[0] == 97 && v[1] == 98 && v[2] == 99 { m = m + 2; }
+    let t: Vec<u8> = s.as_bytes().to_vec();
+    if t.len() == 3 { m = m + 4; }
+    let b: &[u8] = s.as_bytes();
+    if b[1] as i32 == 98 { m = m + 8; }
+    let mut sum: i32 = 0;
+    for x in s.bytes() { sum = sum + x as i32; }
+    if sum == 294 { m = m + 16; }
+    let mut rv: i32 = 0;
+    for x in s.bytes().rev() { rv = rv * 10 + x as i32; }
+    if rv == 10977 { m = m + 32; }
+    let e: String = String::from("");
+    let ev: Vec<u8> = e.bytes().collect();
+    if ev.len() == 0 { m = m + 64; }
+    m + n * 0
+}
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strbytesviews.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strbytesviews.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_bytes_map_collect_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let t: String = s.bytes().map(|b| if b == 97 { 'x' } else { b as char }).collect();
+    if t == "xbc" { m = m + 1; }
+    let rv: String = s.bytes().rev().map(|b| b as char).collect();
+    if rv == "cba" { m = m + 2; }
+    let up: String = s.bytes().map(|b| if b >= 97 && b <= 122 { (b - 32) as char } else { b as char }).collect();
+    if up == "ABC" { m = m + 4; }
+    let e: String = String::new();
+    let em: String = e.bytes().map(|b| b as char).collect();
+    if em.len() == 0 { m = m + 8; }
+    let call: String = String::from("hi").bytes().map(|b| (b + 1) as char).collect();
+    if call == "ij" { m = m + 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strbytesmap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strbytesmap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_absolute_join_extension_rustc_parity() {
+    let src = r#"
+use std::path::Path;
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if Path::new("/tmp/x").is_absolute() { m = m + 1; }
+    if !Path::new("/tmp/x").is_relative() { m = m + 2; }
+    if Path::new("rel/y").is_relative() { m = m + 4; }
+    if !Path::new("rel/y").is_absolute() { m = m + 8; }
+    let j: String = Path::new("rel/y").join("sub/f.txt").display().to_string();
+    if j == "rel/y/sub/f.txt" { m = m + 16; }
+    let w1: String = Path::new("a/b/c.txt").with_extension("md").display().to_string();
+    if w1 == "a/b/c.md" { m = m + 32; }
+    let w2: String = Path::new("a/b/c.txt").with_extension("").display().to_string();
+    if w2 == "a/b/c" { m = m + 64; }
+    let w3: String = Path::new("a/b/c").with_extension("rs").display().to_string();
+    if w3 == "a/b/c.rs" { m = m + 128; }
+    let d: String = Path::new("x/y").display().to_string();
+    if d == "x/y" { m = m + 256; }
+    if Path::new("q/w").to_str().unwrap_or("") == "q/w" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathwave.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathwave.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_parts_subset() {
+    let src = r#"
+use std::path::Path;
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let f: String = Path::new("a/b/c.txt").file_name().unwrap_or("");
+    if f == "c.txt" { m = m + 1; }
+    let e: String = Path::new("a/b/c.txt").extension().unwrap_or("");
+    if e == "txt" { m = m + 2; }
+    let p: String = Path::new("a/b/c.txt").parent().unwrap_or("");
+    if p == "a/b" { m = m + 4; }
+    let s: String = Path::new("a/b/c.txt").file_stem().unwrap_or("");
+    if s == "c" { m = m + 8; }
+    let miss: String = Path::new("a/b/c").extension().unwrap_or("");
+    if miss.len() == 0 { m = m + 16; }
+    let root: String = Path::new("x").parent().unwrap_or("");
+    if root.len() == 0 { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathparts.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathparts.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn bytes_vec_map_filter_rev_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    let v: Vec<u8> = s.bytes().map(|b| b + 1).collect();
+    if v.len() == 3 && v[0] == 98 && v[2] == 100 { m = m + 1; }
+    let w: Vec<u8> = s.bytes().filter(|b| *b != 98).collect();
+    if w.len() == 2 && w[0] == 97 && w[1] == 99 { m = m + 2; }
+    let r: Vec<u8> = s.bytes().rev().collect();
+    if r.len() == 3 && r[0] == 99 && r[1] == 98 && r[2] == 97 { m = m + 4; }
+    let e: String = String::new();
+    let ev: Vec<u8> = e.bytes().map(|b| b + 1).collect();
+    if ev.len() == 0 { m = m + 8; }
+    let c: Vec<u8> = String::from("hi").bytes().map(|b| b + 1).collect();
+    if c[0] == 105 && c[1] == 106 { m = m + 16; }
+    let f2: Vec<u8> = s.bytes().filter(|b| *b >= 98).collect();
+    if f2.len() == 2 && f2[0] == 98 { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("bytesvecops.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("bytesvecops.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_display_big_magnitude_rustc_parity() {
+    let src = r#"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: f64 = 1.0e19;
+    if format!("{}", a) == "10000000000000000000" { m = m + 1; }
+    let b: f64 = 9.3e18;
+    if format!("{}", b) == "9300000000000000000" { m = m + 2; }
+    let c: f64 = 1.2345678901234567e19;
+    if format!("{}", c) == "12345678901234567000" { m = m + 4; }
+    let d: f64 = 9.5e21;
+    if format!("{}", d) == "9500000000000000000000" { m = m + 8; }
+    let e: f64 = 9.999999999999999e18;
+    if format!("{}", e) == "10000000000000000000" { m = m + 16; }
+    let g: f64 = -1.5e19;
+    if format!("{}", g) == "-15000000000000000000" { m = m + 32; }
+    let h: f64 = 1.0e20;
+    if format!("{}", h) == "100000000000000000000" { m = m + 64; }
+    if format!("{:?}", a) == "1e19" { m = m + 128; }
+    if format!("{:?}", b) == "9.3e18" { m = m + 256; }
+    if format!("{:?}", c) == "1.2345678901234567e19" { m = m + 512; }
+    if format!("{:?}", d) == "9.5e21" { m = m + 1024; }
+    let q: f32 = 1.5e19;
+    if format!("{}", q) == "15000000000000000000" { m = m + 2048; }
+    if format!("{:?}", q) == "1.5e19" { m = m + 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatbigdisp.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatbigdisp.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+
+#[test]
+fn chars_bytes_adapter_chains_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let t1: String = s.chars().filter(|c| *c != 'b').map(|c| if c == 'a' { 'x' } else { c }).collect();
+    if t1 == "xcd" { m = m + 1; }
+    let t2: String = s.chars().map(|c| if c == 'a' { 'x' } else { c }).filter(|c| *c != 'b').collect();
+    if t2 == "xcd" { m = m + 2; }
+    let t3: String = s.chars().filter(|c| *c != 'a').filter(|c| *c != 'd').collect();
+    if t3 == "bc" { m = m + 4; }
+    let t4: String = s.chars().map(|c| c).map(|c| if c == 'a' { 'z' } else { c }).collect();
+    if t4 == "zbcd" { m = m + 8; }
+    let t5: String = s.chars().rev().filter(|c| *c != 'b').map(|c| if c == 'a' { 'x' } else { c }).collect();
+    if t5 == "dcx" { m = m + 16; }
+    let b1: Vec<u8> = s.bytes().filter(|b| *b != 98).map(|b| b + 1).collect();
+    if b1.len() == 3 && b1[0] == 98 && b1[2] == 101 { m = m + 32; }
+    let b2: Vec<u8> = s.bytes().map(|b| b + 1).filter(|b| *b != 99).collect();
+    if b2.len() == 3 && b2[0] == 98 { m = m + 64; }
+    let b3: Vec<u8> = s.bytes().rev().map(|b| b + 1).collect();
+    if b3[0] == 101 { m = m + 128; }
+    let b4: String = s.bytes().filter(|b| *b >= 98).map(|b| b as char).collect();
+    if b4 == "bcd" { m = m + 256; }
+    let e: String = String::new();
+    let t6: String = e.chars().filter(|c| *c != 'x').map(|c| c).collect();
+    if t6.len() == 0 { m = m + 512; }
+    let up: String = String::from("hello").chars().map(|c| c.to_ascii_uppercase()).filter(|c| *c != 'L').collect();
+    if up == "HEO" { m = m + 1024; }
+    let digs: String = String::from("a1b2").chars().filter(|c| *c >= '0' && *c <= '9').map(|c| if c == '1' { '#' } else { c }).collect();
+    if digs == "#2" { m = m + 2048; }
+    let wr: Vec<u8> = s.bytes().rev().filter(|b| *b != 98).collect();
+    if wr.len() == 3 && wr[0] == 100 && wr[2] == 97 { m = m + 4096; }
+    let xr: Vec<u8> = s.bytes().filter(|b| *b >= 99).map(|b| b - 1).collect();
+    if xr.len() == 2 && xr[0] == 98 && xr[1] == 99 { m = m + 8192; }
+    let call: String = String::from("xy").bytes().map(|b| (b + 1) as char).filter(|c| *c != 'z').collect();
+    if call == "y" { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chainadapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chainadapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_char_collect_chains_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let v1: Vec<char> = s.chars().collect();
+    if v1.len() == 4 && v1[1] == 'b' { m = m + 1; }
+    let v2: Vec<char> = s.chars().rev().collect();
+    if v2[0] == 'd' && v2[3] == 'a' { m = m + 2; }
+    let v3: Vec<char> = s.chars().map(|c| c.to_ascii_uppercase()).collect();
+    if v3[0] == 'A' && v3[3] == 'D' { m = m + 4; }
+    let v4: Vec<char> = s.chars().filter(|c| *c != 'b').collect();
+    if v4.len() == 3 && v4[1] == 'c' { m = m + 8; }
+    let v5: Vec<char> = s.chars().filter(|c| *c != 'b').map(|c| c.to_ascii_uppercase()).collect();
+    if v5.len() == 3 && v5[0] == 'A' && v5[2] == 'D' { m = m + 16; }
+    let v6: Vec<char> = s.chars().map(|c| if c == 'a' { 'x' } else { c }).filter(|c| *c != 'd').collect();
+    if v6.len() == 2 && v6[0] == 'x' && v6[1] == 'b' { m = m + 32; }
+    let e: String = String::new();
+    let v7: Vec<char> = e.chars().collect();
+    if v7.len() == 0 { m = m + 64; }
+    let v8: Vec<char> = e.chars().map(|c| c).collect();
+    if v8.len() == 0 { m = m + 128; }
+    let bv: Vec<char> = s.bytes().map(|b| b as char).collect();
+    if bv[0] == 'a' && bv[2] == 'c' { m = m + 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veccharchains.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veccharchains.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "479 479",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_exp_precision_big_magnitude_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: f64 = 1.0e19;
+    if format!("{:.0e}", a) == "1e19" { m = m + 1; }
+    if format!("{:.2e}", a) == "1.00e19" { m = m + 2; }
+    let b: f64 = 9.3e18;
+    if format!("{:.1e}", b) == "9.3e18" { m = m + 4; }
+    let c: f64 = 9.5e21;
+    if format!("{:.3e}", c) == "9.500e21" { m = m + 8; }
+    if format!("{:.0e}", c) == "1e22" { m = m + 16; }
+    if format!("{:.15e}", a) == "1.000000000000000e19" { m = m + 32; }
+    let d: f64 = -1.2345678901234567e19;
+    if format!("{:.2E}", d) == "-1.23E19" { m = m + 64; }
+    let e: f64 = 9.999999999999999e18;
+    if format!("{:.2e}", e) == "1.00e19" { m = m + 128; }
+    let q: f32 = 1.5e19;
+    if format!("{:.2e}", q) == "1.50e19" { m = m + 256; }
+    let g: f64 = 9.99e21;
+    if format!("{:.4e}", g) == "9.9900e21" { m = m + 512; }
+    let h: f64 = 9.99e20;
+    if format!("{:.1e}", h) == "1.0e21" { m = m + 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatexpprec.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatexpprec.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn adapter_chain_trailing_rev_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let t1: String = s.chars().filter(|c| *c != 'b').map(|c| c).rev().collect();
+    if t1 == "dca" { m = m + 1; }
+    let t2: String = s.chars().map(|c| c).rev().collect();
+    if t2 == "dcba" { m = m + 2; }
+    let t3: String = s.chars().rev().map(|c| c).rev().collect();
+    if t3 == "abcd" { m = m + 4; }
+    let v1: Vec<u8> = s.bytes().filter(|b| *b != 98).rev().collect();
+    if v1.len() == 3 && v1[0] == 100 && v1[2] == 97 { m = m + 8; }
+    let v2: Vec<char> = s.chars().map(|c| c).rev().collect();
+    if v2[0] == 'd' && v2[3] == 'a' { m = m + 16; }
+    let v3: Vec<u8> = s.bytes().filter(|b| *b != 98).map(|b| b + 1).rev().collect();
+    if v3.len() == 3 && v3[0] == 101 && v3[2] == 98 { m = m + 32; }
+    let t4: String = s.chars().filter(|c| *c != 'a').rev().collect();
+    if t4 == "dcb" { m = m + 64; }
+    let t5: String = s.chars().rev().filter(|c| *c != 'd').collect();
+    if t5 == "cba" { m = m + 128; }
+    let e: String = String::new();
+    let t6: String = e.chars().map(|c| c).rev().collect();
+    if t6.len() == 0 { m = m + 256; }
+    let t7: String = s.chars().map(|c| c.to_ascii_uppercase()).rev().collect();
+    if t7 == "DCBA" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chainrevtail.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chainrevtail.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_bytes_skip_take_chains_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let t1: String = s.chars().skip(1).collect();
+    if t1 == "bcd" { m = m + 1; }
+    let t2: String = s.chars().take(2).collect();
+    if t2 == "ab" { m = m + 2; }
+    let v1: Vec<char> = s.chars().skip(1).collect();
+    if v1.len() == 3 && v1[0] == 'b' { m = m + 4; }
+    let t3: String = s.chars().skip(1).map(|c| c.to_ascii_uppercase()).collect();
+    if t3 == "BCD" { m = m + 8; }
+    let v2: Vec<u8> = s.bytes().take(2).collect();
+    if v2.len() == 2 && v2[1] == 98 { m = m + 16; }
+    let t4: String = s.chars().rev().skip(1).collect();
+    if t4 == "cba" { m = m + 32; }
+    let t5: String = s.chars().take(3).filter(|c| *c != 'b').collect();
+    if t5 == "ac" { m = m + 64; }
+    let v3: Vec<u8> = s.bytes().skip(1).filter(|b| *b != 99).collect();
+    if v3.len() == 2 && v3[0] == 98 { m = m + 128; }
+    let t6: String = s.chars().take(0).collect();
+    if t6.len() == 0 { m = m + 256; }
+    let t7: String = s.chars().skip(9).collect();
+    if t7.len() == 0 { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charskiptake.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charskiptake.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_replacen_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aaaa");
+    if s.replacen("a", "b", 0) == "aaaa" { m = m + 1; }
+    if s.replacen("a", "b", 1) == "baaa" { m = m + 2; }
+    if s.replacen("a", "b", 2) == "bbaa" { m = m + 4; }
+    if s.replacen("a", "b", 9) == "bbbb" { m = m + 8; }
+    if s.replacen("aa", "x", 1) == "xaa" { m = m + 16; }
+    if s.replacen("aa", "x", 2) == "xx" { m = m + 32; }
+    let t: String = String::from("abc");
+    if t.replacen("b", "XY", 1) == "aXYc" { m = m + 64; }
+    let k: usize = 2;
+    if s.replacen("a", "z", k) == "zzaa" { m = m + 128; }
+    if t.replacen("q", "y", 3) == "abc" { m = m + 256; }
+    if s.replacen("a", "", 2) == "aa" { m = m + 512; }
+    let u: String = String::from("aaa");
+    if u.replacen("aa", "b", 1) == "ba" { m = m + 1024; }
+    if t.replace("b", "Q") == "aQc" { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strreplacen.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strreplacen.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_from_iter_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let t: String = String::from_iter(s.chars());
+    if t == "abcd" { m = m + 1; }
+    let u: String = String::from_iter(s.chars().map(|c| c.to_ascii_uppercase()));
+    if u == "ABCD" { m = m + 2; }
+    let v: String = String::from_iter(s.chars().rev());
+    if v == "dcba" { m = m + 4; }
+    let w: String = String::from_iter(s.chars().filter(|c| *c != 'b'));
+    if w == "acd" { m = m + 8; }
+    let x = String::from_iter(s.chars().skip(1));
+    if x == "bcd" { m = m + 16; }
+    let y: String = String::from_iter(s.bytes().map(|b| b as char));
+    if y == "abcd" { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strfromiter.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strfromiter.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_collect_rev_skip_take_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v0: Vec<i32> = vec![1, 2, 3, 4];
+    let w0: Vec<i32> = v0.into_iter().collect();
+    if w0.len() == 4 && w0[3] == 4 { m = m + 1; }
+    let v1: Vec<i32> = vec![1, 2, 3, 4];
+    let w1: Vec<i32> = v1.into_iter().rev().collect();
+    if w1[0] == 4 && w1[3] == 1 { m = m + 2; }
+    let v2: Vec<i32> = vec![1, 2, 3, 4];
+    let w2: Vec<i32> = v2.into_iter().skip(1).collect();
+    if w2.len() == 3 && w2[0] == 2 { m = m + 4; }
+    let v3: Vec<i32> = vec![1, 2, 3, 4];
+    let w3: Vec<i32> = v3.into_iter().take(2).collect();
+    if w3.len() == 2 && w3[1] == 2 { m = m + 8; }
+    let v4: Vec<i32> = vec![1, 2, 3, 4];
+    let w4: Vec<i32> = v4.into_iter().map(|x| x * 2).rev().collect();
+    if w4[0] == 8 && w4[3] == 2 { m = m + 16; }
+    let v5: Vec<i32> = vec![1, 2, 3, 4];
+    let w5: Vec<i32> = v5.into_iter().rev().map(|x| x * 2).collect();
+    if w5[0] == 8 && w5[3] == 2 { m = m + 32; }
+    let v6: Vec<i32> = vec![1, 2, 3, 4];
+    let w6: Vec<i32> = v6.into_iter().skip(1).map(|x| x * 2).collect();
+    if w6.len() == 3 && w6[0] == 4 { m = m + 64; }
+    let v7: Vec<i32> = vec![1, 2, 3, 4];
+    let w7: Vec<i32> = v7.into_iter().take(2).rev().collect();
+    if w7[0] == 2 && w7[1] == 1 { m = m + 128; }
+    let v8: Vec<i32> = vec![1, 2, 3, 4];
+    let w8: Vec<i32> = v8.into_iter().rev().skip(1).collect();
+    if w8.len() == 3 && w8[0] == 3 { m = m + 256; }
+    let v9: Vec<i32> = vec![1, 2, 3, 4];
+    let w9: Vec<i32> = v9.into_iter().filter(|x| *x != 2).rev().collect();
+    if w9.len() == 3 && w9[0] == 4 && w9[2] == 1 { m = m + 512; }
+    let v10: Vec<i32> = vec![1, 2, 3, 4];
+    let w10: Vec<i32> = v10.into_iter().rev().filter(|x| *x != 2).collect();
+    if w10.len() == 3 && w10[0] == 4 { m = m + 1024; }
+    let mut s1: Vec<String> = Vec::new();
+    s1.push(String::from("a"));
+    s1.push(String::from("b"));
+    s1.push(String::from("c"));
+    let t0: Vec<String> = s1.into_iter().rev().collect();
+    if t0[0] == "c" && t0[2] == "a" { m = m + 2048; }
+    let mut s2: Vec<String> = Vec::new();
+    s2.push(String::from("a"));
+    s2.push(String::from("b"));
+    s2.push(String::from("c"));
+    let t1: Vec<String> = s2.into_iter().skip(1).collect();
+    if t1.len() == 2 && t1[0] == "b" { m = m + 4096; }
+    let vi: Vec<i64> = vec![10i64, 20i64, 30i64];
+    let v1i: Vec<i64> = vi.into_iter().rev().collect();
+    if v1i[0] == 30i64 { m = m + 8192; }
+    let vf: Vec<f64> = vec![1.5, 2.5, 3.5];
+    let v2f: Vec<f64> = vf.into_iter().skip(1).collect();
+    if v2f[0] == 2.5 { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veciterchains.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veciterchains.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_lines_skip_take_collect_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a
+b
+c
+d");
+    let v1: Vec<&str> = s.lines().skip(1).collect();
+    if v1.len() == 3 && v1[0] == "b" && v1[2] == "d" { m = m + 1; }
+    let v2: Vec<&str> = s.lines().take(2).collect();
+    if v2.len() == 2 && v2[0] == "a" && v2[1] == "b" { m = m + 2; }
+    let t: String = String::from("a,b,c,d");
+    let v3: Vec<&str> = t.split(",").skip(2).collect();
+    if v3.len() == 2 && v3[0] == "c" && v3[1] == "d" { m = m + 4; }
+    let v4: Vec<&str> = t.split(",").take(2).collect();
+    if v4.len() == 2 && v4[1] == "b" { m = m + 8; }
+    let v5: Vec<&str> = t.split(",").skip(10).collect();
+    if v5.len() == 0 { m = m + 16; }
+    let v6: Vec<&str> = t.split(",").take(0).collect();
+    if v6.len() == 0 { m = m + 32; }
+    let v7: Vec<&str> = t.split_terminator(",").take(2).collect();
+    if v7.len() == 2 && v7[0] == "a" { m = m + 64; }
+    let k: usize = 2;
+    let v8: Vec<&str> = t.split(",").skip(k).collect();
+    if v8.len() == 2 && v8[0] == "c" { m = m + 128; }
+    let e: String = String::new();
+    let v9: Vec<&str> = e.split(",").skip(1).collect();
+    if v9.len() == 0 { m = m + 256; }
+    let v10: Vec<&str> = e.lines().take(1).collect();
+    if v10.len() == 0 { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strsplitlst.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strsplitlst.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn env_var_unwrap_or_unwrap_or_else_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: String = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").unwrap_or(String::from("dflt"));
+    if a == "dflt" { m = m + 1; }
+    let b = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").unwrap_or(String::from("eager"));
+    if b == "eager" { m = m + 2; }
+    let c: String = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").unwrap_or_else(|_| String::from("lazy"));
+    if c == "lazy" { m = m + 4; }
+    let d = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").unwrap_or_else(|_| String::from("lz2"));
+    if d == "lz2" { m = m + 8; }
+    let e: String = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").unwrap_or(format!("f{}", n));
+    if e == "f0" { m = m + 16; }
+    let g = std::env::var("WASMRUSTWASM_D4_ENV_ABSENT").is_ok();
+    if !g { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("envunwrap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("envunwrap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 47",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_char_indices_enumerate_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let mut a: i32 = 0;
+    for (i, c) in s.chars().enumerate() {
+        if c == 'a' { a = a + i as i32 + 1; }
+        if c == 'b' { a = a + i as i32 + 2; }
+        if c == 'c' { a = a + i as i32 + 4; }
+        if c == 'd' { a = a + i as i32 + 8; }
+    }
+    if a == 21 { m = m + 1; }
+    let mut b: i32 = 0;
+    for (i, c) in s.chars().enumerate() {
+        if c == 'b' { continue; }
+        b = b + i as i32;
+    }
+    if b == 5 { m = m + 2; }
+    let mut idx: i32 = 0;
+    for (i, _c) in s.char_indices() {
+        idx = idx * 10 + i as i32;
+    }
+    if idx == 123 { m = m + 4; }
+    let cnt: i32 = s.char_indices().count() as i32;
+    if cnt == 4 { m = m + 8; }
+    let cnt2: i32 = s.chars().enumerate().count() as i32;
+    if cnt2 == 4 { m = m + 16; }
+    let e: String = String::new();
+    let mut z: i32 = 0;
+    for (_i, _c) in e.char_indices() { z = z + 1; }
+    if z == 0 { m = m + 32; }
+    let mut br: i32 = 0;
+    for (_i, c) in s.char_indices() {
+        if c == 'c' { break; }
+        br = br + 1;
+    }
+    if br == 2 { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charsenum.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charsenum.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_to_ascii_case_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aBc-123");
+    let u: String = s.to_ascii_uppercase();
+    if u == "ABC-123" { m = m + 1; }
+    let l: String = s.to_ascii_lowercase();
+    if l == "abc-123" { m = m + 2; }
+    let x: String = String::from("Hello World").to_ascii_lowercase().to_ascii_uppercase();
+    if x == "HELLO WORLD" { m = m + 4; }
+    let e: String = String::new();
+    let eu: String = e.to_ascii_uppercase();
+    if eu.len() == 0 { m = m + 8; }
+    let combo: String = String::from("MiXeD").to_ascii_uppercase();
+    let back: String = combo.to_ascii_lowercase();
+    if back == "mixed" { m = m + 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strasciicase.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strasciicase.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_find_rfind_value_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.find(",").is_some() { m = m + 1; }
+    if s.find("x").is_none() { m = m + 2; }
+    let i: usize = s.find(",").unwrap_or(99);
+    if i == 1 { m = m + 4; }
+    let j: usize = s.rfind(",").unwrap_or(99);
+    if j == 3 { m = m + 8; }
+    let k: usize = s.find("x").unwrap_or(7);
+    if k == 7 { m = m + 16; }
+    let e: String = String::new();
+    let a0: usize = e.find("").unwrap_or(99);
+    if a0 == 0 { m = m + 32; }
+    let b0: usize = e.rfind("").unwrap_or(99);
+    if b0 == 0 { m = m + 64; }
+    let l: usize = String::from("xyz").find("y").unwrap_or(0);
+    if l == 1 { m = m + 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strfindvalue.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strfindvalue.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_rsplit_collect_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    let v: Vec<&str> = s.rsplit(",").collect();
+    if v.len() == 3 && v[0] == "c" && v[2] == "a" { m = m + 1; }
+    let q: String = String::from("x;y");
+    let w: Vec<&str> = q.rsplit(";").collect();
+    if w.len() == 2 && w[0] == "y" && w[1] == "x" { m = m + 2; }
+    let e: String = String::new();
+    let z: Vec<&str> = e.rsplit(",").collect();
+    if z.len() == 1 && z[0] == "" { m = m + 4; }
+    let t: String = String::from("a,,b");
+    let u: Vec<&str> = t.rsplit(",").collect();
+    if u.len() == 3 && u[1] == "" && u[2] == "a" { m = m + 8; }
+    let c: Vec<&str> = s.rsplit(',').collect();
+    if c[0] == "c" { m = m + 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strrsplit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strrsplit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_replacen_char_pattern_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    let t: String = s.replacen(',', ";", 1);
+    if t == "a;b,c" { m = m + 1; }
+    let u: String = s.replacen(',', ";", 2);
+    if u == "a;b;c" { m = m + 2; }
+    let a: String = String::from("aaa");
+    let v: String = a.replacen('a', "b", 2);
+    if v == "bba" { m = m + 4; }
+    let w: String = a.replacen('x', "y", 3);
+    if w == "aaa" { m = m + 8; }
+    let k: usize = 3;
+    let x: String = s.replacen(',', "", k);
+    if x == "abc" { m = m + 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strreplacenchar.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strreplacenchar.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_filter_count_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,,b,c");
+    let c1: i32 = s.split(",").filter(|p| p.len() > 0).count() as i32;
+    if c1 == 3 { m = m + 1; }
+    let c2: i32 = s.split(",").filter(|p| p.len() == 0).count() as i32;
+    if c2 == 1 { m = m + 2; }
+    let c3: i32 = s.split(",").filter(|p| p.starts_with("b")).count() as i32;
+    if c3 == 1 { m = m + 4; }
+    let t: String = String::from("a,b,");
+    let c4: i32 = t.split_terminator(",").filter(|p| p.len() > 0).count() as i32;
+    if c4 == 2 { m = m + 8; }
+    let c5: i32 = s.rsplit(",").filter(|p| p.len() > 1).count() as i32;
+    if c5 == 0 { m = m + 16; }
+    let e: String = String::new();
+    let c6: i32 = e.split(",").filter(|p| p.len() == 0).count() as i32;
+    if c6 == 1 { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitfiltercount.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitfiltercount.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_lines_map_count_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,bb,ccc");
+    let c1: i32 = s.split(",").map(|p| p.len()).count() as i32;
+    if c1 == 3 { m = m + 1; }
+    let c2: i32 = s.split(",").filter(|p| p.len() > 1).map(|p| p.len()).count() as i32;
+    if c2 == 2 { m = m + 2; }
+    let t: String = String::from("a
+bb
+ccc");
+    let c3: i32 = t.lines().map(|l| l.len()).count() as i32;
+    if c3 == 3 { m = m + 4; }
+    let c4: i32 = t.lines().filter(|l| l.len() > 1).map(|l| l.len()).count() as i32;
+    if c4 == 2 { m = m + 8; }
+    let u: String = String::from("a;bb;");
+    let c5: i32 = u.split_terminator(";").map(|p| p.len()).count() as i32;
+    if c5 == 2 { m = m + 16; }
+    let c6: i32 = s.rsplit(",").filter(|p| p.len() > 0).map(|p| p.len()).count() as i32;
+    if c6 == 3 { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitmapcount.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitmapcount.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn rev_enumerate_count_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    let c1: i32 = s.chars().rev().count() as i32;
+    if c1 == 4 { m = m + 1; }
+    let c2: i32 = s.bytes().rev().count() as i32;
+    if c2 == 4 { m = m + 2; }
+    let v: Vec<i32> = vec![5, 6, 7];
+    let c3: i32 = v.iter().enumerate().count() as i32;
+    if c3 == 3 { m = m + 4; }
+    let c4: i32 = v.iter().rev().count() as i32;
+    if c4 == 3 { m = m + 8; }
+    let e: String = String::new();
+    let c5: i32 = e.chars().rev().count() as i32;
+    if c5 == 0 { m = m + 16; }
+    let c6: i32 = v.into_iter().enumerate().count() as i32;
+    if c6 == 3 { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("revenumcount.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("revenumcount.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_last_option_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcd");
+    if s.chars().last() == Some('d') { m = m + 1; }
+    if s.chars().last() != Some('a') { m = m + 2; }
+    let v: String = String::from("xyz");
+    if v.chars().last() == Some('z') { m = m + 4; }
+    let e: String = String::new();
+    if e.chars().last() == None { m = m + 8; }
+    if s.chars().next() == Some('a') { m = m + 16; }
+    if s.chars().last() == Some('a') { m = m + 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charslast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charslast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn bytes_next_last_option_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    if s.bytes().next() == Some(97) { m = m + 1; }
+    if s.bytes().last() == Some(99) { m = m + 2; }
+    let e: String = String::new();
+    if e.bytes().next() == None { m = m + 4; }
+    if e.bytes().last() == None { m = m + 8; }
+    if s.bytes().last() != Some(97) { m = m + 16; }
+    if s.bytes().next() == Some(99) { m = m + 32; }
+    let t: String = String::from("z");
+    if t.bytes().next() == Some(122) { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("bytesnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("bytesnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "95 95",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_find_option_compare_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.find(",") == Some(1) { m = m + 1; }
+    if s.rfind(",") == Some(3) { m = m + 2; }
+    if s.find("x") == None { m = m + 4; }
+    if s.find(",") != Some(0) { m = m + 8; }
+    if s.rfind("x") == None { m = m + 16; }
+    let e: String = String::new();
+    if e.find("") == Some(0) { m = m + 32; }
+    if s.find("b") == Some(2) { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strfindopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strfindopt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_to_degrees_radians_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let x: f64 = 3.141592653589793;
+    let d: f64 = x.to_degrees();
+    if d == 180.0 { m = m + 1; }
+    let y: f64 = 180.0;
+    let r: f64 = y.to_radians();
+    if r == 3.141592653589793 { m = m + 2; }
+    let z: f64 = 0.0;
+    if z.to_degrees() == 0.0 { m = m + 4; }
+    if z.to_radians() == 0.0 { m = m + 8; }
+    let a: f64 = -90.0;
+    if a.to_radians() < -1.57 && a.to_radians() > -1.58 { m = m + 16; }
+    let b: f32 = 1.0f32;
+    let bd: f32 = b.to_degrees();
+    if bd > 57.29 && bd < 57.30 { m = m + 32; }
+    let c: f32 = 3.1415927f32;
+    let cr: f32 = c.to_radians();
+    if cr > 0.017 && cr < 0.018 { m = m + 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("todegrees.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("todegrees.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_bytes_next_last_is_some_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abc");
+    if s.chars().last().is_some() { m = m + 1; }
+    if s.chars().next().is_some() { m = m + 2; }
+    if !s.bytes().next().is_none() { m = m + 4; }
+    if !s.bytes().last().is_none() { m = m + 8; }
+    let e: String = String::new();
+    if e.chars().next().is_none() { m = m + 16; }
+    if e.chars().last().is_none() { m = m + 32; }
+    if e.bytes().next().is_none() { m = m + 64; }
+    if e.bytes().last().is_none() { m = m + 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("nextlastsome.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("nextlastsome.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn bytes_nth_option_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcdef");
+    if s.bytes().nth(0) == Some(97) { m = m + 1; }
+    if s.bytes().nth(3) == Some(100) { m = m + 2; }
+    if s.bytes().nth(6) == None { m = m + 4; }
+    if s.bytes().nth(99) == None { m = m + 8; }
+    if s.bytes().nth(2).is_some() { m = m + 16; }
+    if s.bytes().nth(9).is_none() { m = m + 32; }
+    let e: String = String::new();
+    if e.bytes().nth(0) == None { m = m + 64; }
+    let t: String = String::from("z");
+    if let Some(b) = t.bytes().nth(0) { if b == 122 { m = m + 128; } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("bytesnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("bytesnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_adapter_count_rev_skip_take_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    if v.iter().skip(2).count() == 2 { m = m + 1; }
+    if v.iter().rev().skip(2).count() == 2 { m = m + 2; }
+    if v.iter().skip(2).rev().count() == 2 { m = m + 4; }
+    if v.iter().take(2).rev().count() == 2 { m = m + 8; }
+    if v.iter().rev().take(2).count() == 2 { m = m + 16; }
+    if v.iter().enumerate().skip(1).count() == 3 { m = m + 32; }
+    let k: i32 = 3;
+    if v.iter().rev().skip(k).count() == 1 { m = m + 64; }
+    if v.iter().skip(9).count() == 0 { m = m + 128; }
+    if v.iter().take(9).count() == 4 { m = m + 256; }
+    let e: Vec<i32> = Vec::new();
+    if e.iter().rev().skip(1).count() == 0 { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("iteradaptercount.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("iteradaptercount.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_next_last_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aa,bb,cc");
+    if s.split(",").next() == Some("aa") { m = m + 1; }
+    if s.split(",").last() == Some("cc") { m = m + 2; }
+    if s.split(",").next() != Some("zz") { m = m + 4; }
+    if s.split(",").next().is_some() { m = m + 8; }
+    if !s.split(",").last().is_none() { m = m + 16; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.split(",").next() { r = x.len() as i32; }
+    if r == 2 { m = m + 32; }
+    let mut q: i32 = 0;
+    if let Some(x) = s.split(",").last() { q = x.len() as i32; }
+    if q == 2 { m = m + 64; }
+    let t: String = String::from("a,b,");
+    if t.split(",").last() == Some("") { m = m + 128; }
+    let e: String = String::new();
+    if e.split(",").next() == Some("") { m = m + 256; }
+    let u: String = String::from("only");
+    if u.split(",").last() == Some("only") { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strsplitnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strsplitnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_lines_next_last_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aa
+bb
+cc");
+    if s.lines().next() == Some("aa") { m = m + 1; }
+    if s.lines().last() == Some("cc") { m = m + 2; }
+    if s.lines().next() != Some("zz") { m = m + 4; }
+    if s.lines().next().is_some() { m = m + 8; }
+    if !s.lines().last().is_none() { m = m + 16; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.lines().last() { r = x.len() as i32; }
+    if r == 2 { m = m + 32; }
+    let t: String = String::from("a
+bb
+");
+    if t.lines().last() == Some("bb") { m = m + 64; }
+    if t.lines().next() == Some("a") { m = m + 128; }
+    let e: String = String::new();
+    if e.lines().next() == None { m = m + 256; }
+    if e.lines().last() == None { m = m + 512; }
+    let u: String = String::from("only");
+    if u.lines().last() == Some("only") { m = m + 1024; }
+    let v: String = String::from("a
+");
+    if v.lines().last() == Some("a") { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strlinesnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strlinesnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_whitespace_next_last_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("  aa bb  cc  ");
+    if s.split_whitespace().next() == Some("aa") { m = m + 1; }
+    if s.split_whitespace().last() == Some("cc") { m = m + 2; }
+    if s.split_whitespace().next() != Some("zz") { m = m + 4; }
+    if s.split_whitespace().next().is_some() { m = m + 8; }
+    if !s.split_whitespace().last().is_none() { m = m + 16; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.split_whitespace().next() { r = x.len() as i32; }
+    if r == 2 { m = m + 32; }
+    let mut q: i32 = 0;
+    if let Some(x) = s.split_whitespace().last() { q = x.len() as i32; }
+    if q == 2 { m = m + 64; }
+    let t: String = String::from("only");
+    if t.split_whitespace().next() == Some("only") { m = m + 128; }
+    if t.split_whitespace().last() == Some("only") { m = m + 256; }
+    let e: String = String::new();
+    if e.split_whitespace().next() == None { m = m + 512; }
+    if e.split_whitespace().last() == None { m = m + 1024; }
+    let w: String = String::from("   ");
+    if w.split_whitespace().next() == None { m = m + 2048; }
+    if w.split_whitespace().last() == None { m = m + 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitwsnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitwsnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );

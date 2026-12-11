@@ -16,6 +16,7 @@ pub enum Error {
         line: usize,
         col: usize,
         phase: String,
+        len: usize,
     },
     #[error("{0}")]
     Other(String),

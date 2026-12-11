@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wasmRUST — App-Galerie (statisch, ohne WebAssembly)</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  header { padding: 1.2rem 1.5rem; border-bottom: 1px solid #8884; }
+  header h1 { margin: 0 0 .35rem; font-size: 1.4rem; }
+  header p { margin: .2rem 0; opacity: .8; }
+  main { padding: 1rem 1.5rem 3rem; max-width: 70rem; }
+  .banner { margin: 1rem 0; padding: .8rem 1rem; border: 1px solid #d4c17a; background: #fff3cd; color: #221; border-radius: 6px; }
+  .caps { display: flex; gap: 1rem; flex-wrap: wrap; margin: .5rem 0 1rem; }
+  .caps span { padding: .25rem .55rem; border: 1px solid #8886; border-radius: 999px; }
+  .ok { background: #d7f5dd; } .no { background: #f8d7da; }
+  table { width: 100%; border-collapse: collapse; margin: .75rem 0 1.5rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8883; vertical-align: top; }
+  th { position: sticky; top: 0; background: Canvas; }
+  code { font: inherit; }
+  a { color: inherit; }
+  .small { font-size: .9em; opacity: .8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>wasmRUST — App-Galerie</h1>
+  <p>Statische Ansicht: funktioniert <strong>ohne WebAssembly, ohne WebGL und ohne JavaScript</strong>.</p>
+  <p class="small">Die interaktiven Demos (Builder, Runner) benötigen WebAssembly. <strong>WebGL wird von keiner wasmRUST-App benötigt.</strong></p>
+</header>
+<main>
+  <div class="banner">
+    Diese Umgebung zeigt die interaktiven Demos möglicherweise nicht an, weil
+    <strong>WebAssembly</strong> fehlt (z.&nbsp;B. eingebetteter Viewer, Sandbox,
+    deaktiviertes WASM). Die App-Übersicht unten ist rein statisch und bleibt sichtbar.
+  </div>
+
+  <div class="caps" id="caps">
+    <span>WebAssembly: <span id="wasm">wird geprüft …</span></span>
+    <span>WebGL: <span id="webgl">wird geprüft …</span></span>
+    <span>JavaScript: <span id="js">wird geprüft …</span></span>
+  </div>
+
+  <h2>Interaktive Demos (benötigen WebAssembly)</h2>
+  <ul>
+    <li><a href="../builder_web/">Browser-Builder</a> — Rust-Teilmenge im Browser kompilieren (WebAssembly).</li>
+    <li><a href="../web_runner/">Browser-Runner</a> — Snippet kompilieren und ausführen (WebAssembly).</li>
+    <li><a href="../builder/">Builder mit lokalem Build-Server</a> — benötigt <code>scripts/build_server.mjs</code>.</li>
+  </ul>
+  <p class="small">Start über HTTP, nicht per <code>file://</code>:
+  <code>python3 -m http.server 8000</code> im Repo-Root, dann
+  <code>http://localhost:8000/examples/fallback/</code>.</p>
+
+  <h2>Apps (50)</h2>
+  <p class="small">Alle Apps sind deterministische Rust-Programme mit dem Export
+  <code>run(n: i32) -&gt; i32</code>; rustc 1.100 (wasm32) und wasmRUST liefern
+  identische Checksummen. Keine App verwendet WebGL.</p>
+  <table>
+    <thead><tr><th>Datei</th><th>Inhalt</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td><code>app_json.rs</code></td><td>JSON subset: objects/arrays/strings/numbers/bool/null, escapes, depth</td><td>green</td></tr>
+      <tr><td><code>app_ini.rs</code></td><td>INI parser: sections, comments, duplicates (last-wins), defaults</td><td>green</td></tr>
+      <tr><td><code>app_text_report.rs</code></td><td>Lines/words/characters/vowels, BTreeMap frequency, top-N, punctuation</td><td>green</td></tr>
+      <tr><td><code>app_calculator.rs</code></td><td>Tokenizer + recursive descent (`+ - * / %`, parentheses, unary)</td><td>green</td></tr>
+      <tr><td><code>app_csv.rs</code></td><td>CSV: header, split/trim, numbers, filter, sums, sorting</td><td>green</td></tr>
+      <tr><td><code>app_matrix.rs</code></td><td>Matrix row-major (`Vec&lt;i32&gt;`): multiplication/transpose/trace</td><td>green</td></tr>
+      <tr><td><code>app_matrix_nested.rs</code></td><td>Same app with `Vec&lt;Vec&lt;i32&gt;&gt;` parameters</td><td>green (since v2.607)</td></tr>
+      <tr><td><code>app_inventory.rs</code></td><td>Structs/enums/HashMap, groups/sums (existing)</td><td>green</td></tr>
+      <tr><td><code>app_text_stats.rs</code></td><td>Words/characters/vowels + frequency (existing)</td><td>green</td></tr>
+      <tr><td><code>app_ops.rs</code></td><td>Index/IndexMut/Deref/Display (existing)</td><td>green</td></tr>
+      <tr><td><code>app_state_machine.rs</code></td><td>State machine with events, transitions, history/energy</td><td>green</td></tr>
+      <tr><td><code>app_bank.rs</code></td><td>Bank simulation: accounts, deposit/withdraw/transfer, error paths</td><td>green</td></tr>
+      <tr><td><code>app_config_merge.rs</code></td><td>Parse/merge two configs, remove, defaults, BTreeMap</td><td>green</td></tr>
+      <tr><td><code>app_json_pretty.rs</code></td><td>Tokenize JSON and pretty-print with indentation</td><td>green</td></tr>
+      <tr><td><code>app_csv_group.rs</code></td><td>Group CSV by category (sum/count/max, sorting)</td><td>green</td></tr>
+      <tr><td><code>app_ledger.rs</code></td><td>Ledger: accounts, postings, transfers, fees, journal/top-3</td><td>green</td></tr>
+      <tr><td><code>app_scheduler.rs</code></td><td>Scheduler: priorities, deadlines, status, sorting/simulation</td><td>green</td></tr>
+      <tr><td><code>app_template.rs</code></td><td>Template engine: `{{placeholder}}`, BTreeMap, missing values</td><td>green</td></tr>
+      <tr><td><code>app_orders.rs</code></td><td>Orders: CSV groups, discount tiers, min/max, error lines</td><td>green</td></tr>
+      <tr><td><code>app_diff.rs</code></td><td>Diff: line/word prefixes, word sets, character difference</td><td>green</td></tr>
+      <tr><td><code>app_logmerge.rs</code></td><td>Merge two sorted log streams, filter levels, histogram</td><td>green</td></tr>
+      <tr><td><code>app_quiz.rs</code></td><td>Quiz: questions/topics, points, answers, BTreeMap evaluation</td><td>green</td></tr>
+      <tr><td><code>app_route.rs</code></td><td>Routing: adjacency matrix, BFS distances, reachable nodes</td><td>green</td></tr>
+      <tr><td><code>app_pricing.rs</code></td><td>Tiered prices, volume discount, tax, rounding, receipt format</td><td>green</td></tr>
+      <tr><td><code>app_report.rs</code></td><td>Sales report: grouping, top-N, percentages, sorting</td><td>green</td></tr>
+      <tr><td><code>app_maze.rs</code></td><td>Grid maze: walls, BFS distances, shortest path</td><td>green</td></tr>
+      <tr><td><code>app_roster.rs</code></td><td>Staff roster: roles, hours, score, BTreeMap sorting</td><td>green</td></tr>
+      <tr><td><code>app_audit.rs</code></td><td>Audit rules: event log, violations, user/action map</td><td>green</td></tr>
+      <tr><td><code>app_markdown.rs</code></td><td>Mini-Markdown → HTML (`#`, lists, `**bold**`, `` `code` ``)</td><td>green</td></tr>
+      <tr><td><code>app_invoice.rs</code></td><td>Invoice: line items, tax rates, discount, shipping, rounding</td><td>green</td></tr>
+      <tr><td><code>app_sudoku.rs</code></td><td>Sudoku: validate rows/columns/boxes, candidates/signature</td><td>green</td></tr>
+      <tr><td><code>app_chat.rs</code></td><td>Chat: classify messages, words/characters/mentions/tags</td><td>green</td></tr>
+      <tr><td><code>app_wiki.rs</code></td><td>Wiki: `[[links]]`, backlinks, orphans, missing targets</td><td>green</td></tr>
+      <tr><td><code>app_game.rs</code></td><td>Tic-tac-toe simulation plus bounded minimax</td><td>green</td></tr>
+      <tr><td><code>app_metrics.rs</code></td><td>Measurement series: median/percentiles/histogram; `stress(size)`</td><td>green</td></tr>
+      <tr><td><code>app_calendar.rs</code></td><td>Calendar: leap years, month lengths, weekdays, date addition, business days</td><td>green</td></tr>
+      <tr><td><code>app_graph_metrics.rs</code></td><td>Graph: degree, density, BFS, components, diameter, weights</td><td>green</td></tr>
+      <tr><td><code>app_payroll.rs</code></td><td>Payroll: overtime, tax brackets, bonus, sorting/sums</td><td>green</td></tr>
+      <tr><td><code>app_search.rs</code></td><td>Search: tokenization, inverted index, prefix/substring score, ranking</td><td>green</td></tr>
+      <tr><td><code>app_pipeline.rs</code></td><td>Event pipeline: parsing, validation, filters, scoring, aggregation</td><td>green</td></tr>
+      <tr><td><code>app_budget.rs</code></td><td>Budget: categories, plan/actual, overruns, savings rate, top deviation</td><td>green</td></tr>
+      <tr><td><code>app_survey.rs</code></td><td>Survey: Likert 1..5, frequencies/per-mille, mode, NPS, label lengths</td><td>green</td></tr>
+      <tr><td><code>app_timesheet.rs</code></td><td>Timesheet: minutes, 15-minute rounding, overtime, project/daily sums</td><td>green</td></tr>
+      <tr><td><code>app_catalog.rs</code></td><td>Catalog: prices/stock, sorting, substring search, median/range</td><td>green</td></tr>
+      <tr><td><code>app_checklist.rs</code></td><td>Checklist: status automaton, weighted progress, priorities, reopen</td><td>green</td></tr>
+      <tr><td><code>app_contacts.rs</code></td><td>Contact book: groups, duplicates, score, bulk import (entry/`push_str` patterns)</td><td>green</td></tr>
+      <tr><td><code>app_gradebook.rs</code></td><td>Gradebook: students/subjects, letter grades, pass rate, subject ranking</td><td>green</td></tr>
+      <tr><td><code>app_leaderboard.rs</code></td><td>Leaderboard: players/games, point buckets, ranking, entry binding form</td><td>green</td></tr>
+      <tr><td><code>app_recipe.rs</code></td><td>Recipe: ingredient/step parsing, scaling, shopping list (String entry with `and_modify`)</td><td>green</td></tr>
+      <tr><td><code>app_ticket.rs</code></td><td>Ticket system: queues, priorities, status automaton, SLA, assignees</td><td>green</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Wenn WebAssembly verfügbar ist</h2>
+  <p>Der Browser-Builder lädt <code>dist/compiler.wasm</code> und kompiliert
+  Projekte direkt im Tab; die App-Galerie bleibt als statische Referenz nutzbar.</p>
+</main>
+<script>
+(function () {
+  var js = document.getElementById('js');
+  if (js) { js.textContent = 'verfügbar'; js.className = 'ok'; }
+  var wa = document.getElementById('wasm');
+  var ok = (typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function');
+  if (wa) { wa.textContent = ok ? 'verfügbar' : 'nicht verfügbar'; wa.className = ok ? 'ok' : 'no'; }
+  var wg = document.getElementById('webgl');
+  var gl = false;
+  try {
+    var c = document.createElement('canvas');
+    gl = !!(c.getContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+  } catch (e) { gl = false; }
+  if (wg) { wg.textContent = gl ? 'verfügbar' : 'nicht verfügbar (nicht erforderlich)'; wg.className = gl ? 'ok' : 'no'; }
+})();
+</script>
+</body>
+</html>

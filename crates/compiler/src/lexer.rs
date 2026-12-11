@@ -572,7 +572,7 @@ impl<'a> Lexer<'a> {
         }
         if c == b'"' {
             self.bump();
-            let mut text3 = String::new();
+            let mut raw: Vec<u8> = Vec::new();
             loop {
                 let nb5 = self.bump();
                 if nb5 == 256 {
@@ -582,11 +582,30 @@ impl<'a> Lexer<'a> {
                 } else if nb5 == b'\\' as u32 {
                     let ev: u32 = self.lex_escape()?;
                     if ev != 256 {
-                        text3.push((ev as u8) as char);
+                        let cp: u32 = ev;
+                        if cp < 128 {
+                            raw.push(cp as u8);
+                        } else if cp < 2048 {
+                            raw.push((192 + (cp >> 6)) as u8);
+                            raw.push((128 + (cp & 63)) as u8);
+                        } else if cp < 65536 {
+                            raw.push((224 + (cp >> 12)) as u8);
+                            raw.push((128 + ((cp >> 6) & 63)) as u8);
+                            raw.push((128 + (cp & 63)) as u8);
+                        } else {
+                            raw.push((240 + (cp >> 18)) as u8);
+                            raw.push((128 + ((cp >> 12) & 63)) as u8);
+                            raw.push((128 + ((cp >> 6) & 63)) as u8);
+                            raw.push((128 + (cp & 63)) as u8);
+                        }
                     }
                 } else {
-                    text3.push((nb5 as u8) as char);
+                    raw.push(nb5 as u8);
                 }
+            }
+            let mut text3: String = String::new();
+            if raw.len() > 0 {
+                text3 = String::from_utf8_lossy(&raw).to_string();
             }
             return Ok(Tok::Str(text3));
         }

@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "goal-metrics",
   "base": "2.613",
-  "generated": "2026-12-03",
+  "generated": "2026-12-07",
   "goal": "goal.md",
   "counting": {
     "dataset": "§12 Roadmap A1–J6 (60) + P0.1–P0.6 (6) + §8.1 Pflichtmatrix (9) + §10.1 CLI-Befehle (10) = 85 Items",
@@ -21,20 +21,20 @@
     "roadmap": "goal.md §12: A1–J6 (60 Items) + P0.1–P0.6 (6 Items)",
     "platform": "goal.md §8.1 Pflichtmatrix (9 Items; wasm32 + 8 native)",
     "cli": "goal.md §10.1 Befehle (10 Items)",
-    "extraction_check": "Automatic comparison of status cells against this report's item list: 85 items, 0 deviations (2026-12-03; §12 66 + §8.1 9 + §10.1 10)."
+    "extraction_check": "Automatic comparison of status cells against this report's item list: 85 items, 0 deviations (2026-12-06; §12 66 + §8.1 9 + §10.1 10)."
   },
   "statuses": {
     "roadmap": {
-      "done": 16,
-      "partial": 45,
+      "done": 33,
+      "partial": 28,
       "open": 1,
       "out": 4,
       "total": 66
     },
     "8.1": {
-      "done": 0,
+      "done": 2,
       "partial": 6,
-      "open": 3,
+      "open": 1,
       "out": 0,
       "total": 9
     },
@@ -46,52 +46,52 @@
       "total": 10
     },
     "roadmap_A-J": {
-      "done": 15,
-      "partial": 41,
+      "done": 29,
+      "partial": 27,
       "open": 0,
       "out": 4,
       "total": 60
     },
     "P0": {
-      "done": 1,
-      "partial": 4,
+      "done": 4,
+      "partial": 1,
       "open": 1,
       "out": 0,
       "total": 6
     }
   },
   "total": {
-    "done": 25,
-    "partial": 52,
-    "open": 4,
+    "done": 44,
+    "partial": 35,
+    "open": 2,
     "out": 4,
     "total": 85
   },
   "metrics": {
     "current": {
-      "label": "Current v2.613 (R10 audit, goal.md unchanged; V1 applied)",
+      "label": "Current v2.613 (Welle 99: C5/P0.4/B5/D2/C11/C2/J3/I3/H5/H6/F1/F2/F7 done; I2/I4 done; §8.1 musl done; V1 applied)",
       "done_only": {
-        "numerator": 25,
+        "numerator": 44,
         "denominator": 85,
-        "percent": 29.41
+        "percent": 51.76
       },
       "weighted": {
-        "numerator": 51,
+        "numerator": 61.5,
         "denominator": 81,
-        "percent": 62.96
+        "percent": 75.93
       }
     },
     "run_test_done": {
       "label": "with run/test done (V1 applied)",
       "done_only": {
-        "numerator": 25,
+        "numerator": 44,
         "denominator": 85,
-        "percent": 29.41
+        "percent": 51.76
       },
       "weighted": {
-        "numerator": 51,
+        "numerator": 61.5,
         "denominator": 81,
-        "percent": 62.96
+        "percent": 75.93
       }
     },
     "before_patch": {
@@ -120,23 +120,23 @@
     "run_test_done": {
       "sections": {
         "roadmap_A-J": {
-          "done": 15,
-          "partial": 41,
+          "done": 29,
+          "partial": 27,
           "open": 0,
           "out": 4,
           "total": 60
         },
         "P0": {
-          "done": 1,
-          "partial": 4,
+          "done": 4,
+          "partial": 1,
           "open": 1,
           "out": 0,
           "total": 6
         },
         "8.1": {
-          "done": 0,
+          "done": 2,
           "partial": 6,
-          "open": 3,
+          "open": 1,
           "out": 0,
           "total": 9
         },
@@ -149,27 +149,27 @@
         }
       },
       "statuses": {
-        "done": 25,
-        "partial": 52,
-        "open": 4,
+        "done": 44,
+        "partial": 35,
+        "open": 2,
         "out": 4,
         "total": 85
       },
       "metrics": {
         "done_only": {
-          "numerator": 25,
+          "numerator": 44,
           "denominator": 85,
-          "percent": 29.41
+          "percent": 51.76
         },
         "weighted": {
-          "numerator": 51,
+          "numerator": 61.5,
           "denominator": 81,
-          "percent": 62.96
+          "percent": 75.93
         }
       }
     },
     "musl_partial_review": {
-      "description": "Sensitivity only with V1: 8.1 musl open->partial if a static ELF is accepted as partial evidence; NOT applied",
+      "description": "Sensitivity only with V1: 8.1 musl open->partial if a static ELF is accepted as partial evidence; NOT applied (superseded by Welle 75: musl done applied)",
       "not_applied": true,
       "statuses": {
         "done": 25,
@@ -189,10 +189,11 @@
           "denominator": 81,
           "percent": 64.2
         }
-      }
+      },
+      "superseded": true
     },
     "run_test_done_plus_musl_partial_review": {
-      "description": "Sensitivity: run/test done plus musl open->partial; NOT applied",
+      "description": "Sensitivity: run/test done plus musl open->partial; NOT applied (superseded by Welle 75: musl done applied)",
       "not_applied": true,
       "statuses": {
         "done": 25,
@@ -212,14 +213,13 @@
           "denominator": 81,
           "percent": 64.2
         }
-      }
+      },
+      "superseded": true
     }
   },
   "notes": [
     "done-only counts out (25/85); weighted excludes out (51/81).",
     "goal.md defines no weighting; both values are reported separately.",
-    "The musl scenarios are sensitivity only (8.1 musl open->partial) and are NOT applied.",
-    "V1 (run/test done) is applied; current = 25/52/4/4 (29.41% / 62.96%).",
     "R10/v2.613: Oracle 269 = 144/84/19/22; 237 positive cases (144 green/71 red/22 extension) + 32 compile-fail (19 rejected/13 red).",
     "Oracle red 84 includes 9 d7 cases with rustc-wasm reference errors and 13 compile-fail red; actual wasmRUST red = 62.",
     "R10/v2.613: Differential 34/34; Fuzz 312/340 (Seed 9, 28 Mismatches = 1 Unique Finding + 27 Duplikate); Bench 18/18.",
@@ -229,7 +229,25 @@
     "Residual (kein P0): Inline-*m.entry(..)+=1, String-Entry-Push-Write-back (Security I9), String-Felder/Vec/&mut/Rueckgaben O(n2), d7 rustc-wasm-Referenzfehler.",
     "Fixpoint 17,849,109 B / 34.64 s (c2==c3); whole 17,845,735 B; dist 17,851,211 B (SHA dbfb5f90...); dist/ missing in the copy.",
     "Report stamps: oracle/apps/bench/differential/summary use base 2.612 (generated before the VERSION bump to 2.613); j6-release.json is v2.612; browser-smoke uses compiler.wasm 17,700,559 B (v2.612 dist).",
-    "The follow-up memo goal-followup.diff (v2.613) changes text/evidence only, no status cells; metric unchanged."
+    "The follow-up memo goal-followup.diff (v2.613) changes text/evidence only, no status cells; metric unchanged.",
+    "Welle 75 (06.12.2026): §8.1 musl x86_64/aarch64 done (static ELF executed in Docker, run(0)=1); totals 27/52/2/4, done-only 31.76%, weighted 65.43%. V7 sensitivity superseded.",
+    "Welle 76 (06.12.2026): P0.3 done (scripts/conformance.sh, one command); J1 mapping 760 compiler tests (707 language / 53 infrastructure), 0 unmapped; totals 28/51/2/4, done-only 32.94%, weighted 66.05%.",
+    "Welle 81 (06.12.2026): P0.6 done (scripts/dashboard.mjs aggregates language/std/corpora/platforms/quality and is regenerated by check_all/gate --full); totals 29/50/2/4, done-only 34.12%, weighted 66.67%.",
+    "Welle 83 (06.12.2026): I2 done — rustc-native differential active (306/434 exports, 298 compared lines, 0 mismatches; 128 documented oracle-normalization gaps); totals 30/49/2/4, done-only 35.29%, weighted 67.28%.",
+    "Welle 84 (06.12.2026): I4 done — release verify now covers cross assets (9 targets/27 artifacts) and CI workflows (2/2); i4 20/20, rel-verify 32/32; totals 31/48/2/4, done-only 36.47%, weighted 67.90%.",
+    "Welle 85 (07.12.2026): F7 done — vendor checksum verification (.cargo-checksum.json, SHA-256) with positive/negative T3 fixtures, .cargo/config.toml directory replacements covered, deps_matrix 7/7, T3 107/107; totals 32/47/2/4, done-only 37.65%, weighted 68.52%.",
+    "Welle 86 (07.12.2026): F2 done — path->vendor feature chain tested (T3 features-vendor-chain, 4 cases: 5/2/12/5 incl. pkg?/feat weak), T3 111/111, 76 fixtures; build.rs remains T4/out; totals 33/46/2/4, done-only 38.82%, weighted 69.14%.",
+    "Welle 87 (07.12.2026): F1 done — Cargo.lock evaluation (name/version/checksum vs vendor/.cargo-checksum.json; T3 lock-vendor/-version/-checksum), T3 114/114; profiles dev/release debug-assertions; opt-level/strip/custom-profile names are non-semantic hints; totals 34/45/2/4, done-only 40.00%, weighted 69.75%.",
+    "Welle 88 (07.12.2026): H6 done — opt-in local telemetry (allowlist/no PII/no network), sanitized error report export, full deletion (clearTelemetryData removes events + opt-in); builder-storage 28/28; totals 35/44/2/4, done-only 41.18%, weighted 70.37%.",
+    "Welle 89 (07.12.2026): H5 done — local version history (max 8, export/import with path sanitizing, delete/clear), ZIP roundtrip 3/3; no cloud/network APIs, persistence boundary documented; totals 36/43/2/4, done-only 42.35%, weighted 70.99%.",
+    "Welle 90 (07.12.2026): I3 done — two-stage fuzz (check + ir-emit), 180 mutations, 23 emit-ok/157 check-err, 0 panics/timeouts/crashes; minimizer selftest + repro files; totals 37/42/2/4, done-only 43.53%, weighted 71.60%.",
+    "Welle 91 (07.12.2026): J3 done — corpus report regenerated in check_all/gate: 469/469 (t0 297/t1 98/t2 59/t3 15), cf 124, apps 50/50 (report now v2.613, C-05 stamp drift resolved); totals 38/41/2/4, done-only 44.71%, weighted 72.22%.",
+    "Welle 92 (07.12.2026): C2 done — array length tracking for locals and call-return args (compile-fail 126) and vec-if branch prefix statements (regression vec_if_branch_prefix_statements, Vec<i32>/Vec<String>); totals 39/40/2/4, done-only 45.88%, weighted 72.84%.",
+    "Welle 93 (07.12.2026): C11 done — error-adapter matrix rustc-parity (ok_or/ok_or_else/map_err chains+tails, Option and_then/filter/take; ok_or_else? on Option variables fixed); totals 40/39/2/4, done-only 47.06%, weighted 73.46%.",
+    "Welle 94 (07.12.2026): D2 done — inline entry +=, String-entry bind+push write-back (EntryRefSlot str code 5), remove().is_none(), Vec<Named>::swap; rustc parity 7054/2054; totals 41/38/2/4, done-only 48.24%, weighted 74.07%.",
+    "Welle 95 (07.12.2026): B5 done — SDK (BuildServerClient/DaemonClient), JSON schema, E2E 17/17 in check_all/gate; totals 42/37/2/4, done-only 49.41%, weighted 75.31%.",
+    "Welle 98 (07.12.2026): P0.4 done — std API matrix covers 1032/1032 files/modules and 15469/15469 pub lines (0 unclassified), 14123 items/7426 fns; totals 43/36/2/4, done-only 50.59%, weighted 75.31% (corrected weighted base: 42/37 was 60.5/81=74.69%).",
+    "Welle 99 (07.12.2026): C5 done — Box<Struct/Enum/Vec> fields (1-slot pointer, Box::new StructLit/EnumLit/Var, pointee equality), deep matches and Vec<Vec<Struct/Enum>> equality already closed; four rustc-parity regressions; totals 44/35/2/4, done-only 51.76%, weighted 75.93%."
   ],
   "items": [
     {
@@ -245,12 +263,12 @@
     {
       "id": "P0.3",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "P0.4",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "P0.5",
@@ -260,7 +278,7 @@
     {
       "id": "P0.6",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "A1",
@@ -310,7 +328,7 @@
     {
       "id": "B5",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "C1",
@@ -320,7 +338,7 @@
     {
       "id": "C2",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "C3",
@@ -335,7 +353,7 @@
     {
       "id": "C5",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "C6",
@@ -365,7 +383,7 @@
     {
       "id": "C11",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "C12",
@@ -380,7 +398,7 @@
     {
       "id": "D2",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "D3",
@@ -440,12 +458,12 @@
     {
       "id": "F1",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "F2",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "F3",
@@ -470,7 +488,7 @@
     {
       "id": "F7",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "G1",
@@ -505,12 +523,12 @@
     {
       "id": "H5",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "H6",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "I1",
@@ -520,17 +538,17 @@
     {
       "id": "I2",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "I3",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "I4",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "J1",
@@ -545,7 +563,7 @@
     {
       "id": "J3",
       "section": "roadmap",
-      "status": "partial"
+      "status": "done"
     },
     {
       "id": "J4",
@@ -590,12 +608,12 @@
     {
       "id": "x86_64-unknown-linux-musl",
       "section": "8.1",
-      "status": "open"
+      "status": "done"
     },
     {
       "id": "aarch64-unknown-linux-musl",
       "section": "8.1",
-      "status": "open"
+      "status": "done"
     },
     {
       "id": "x86_64-pc-windows-msvc",
@@ -862,10 +880,10 @@
       "bootstrap": "1.100.0",
       "targets_installed": "2/9"
     },
-    "note": "R10/v2.613: 700 tests, 469 corpus, 454 rust100+apps, 50/50 apps, Oracle 276 (212/0/32/32), Security 480/471/0/9, Prep 290 (122/150/17), host ABI 141/141, T3 105 (102/3); fixes unit-Ok/bounds/entry/String stage 1/F13/F14 done."
+    "note": "R10/v2.613: 753 tests, 469 corpus, 454 rust100+apps, 50/50 apps, Oracle 276 (212/0/32/32), Security 480/471/0/9, Prep 294 (269/5/20), host ABI 141/141, T3 105 (102/3); fixes unit-Ok/bounds/entry/String stage 1/F13/F14 done."
   },
   "verification": {
-    "date": "2026-12-03",
+    "date": "2026-12-06",
     "goal": "goal.md",
     "items": 85,
     "deviations": 0,

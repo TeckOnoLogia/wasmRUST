@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "kind": "rel-sbom",
-  "version": "2.613",
-  "sourceDigest": "d1b7daa1118e05228a1dcf6e30d33b4db1a2e29e176dfdff28de446942494d6c",
-  "sourceFiles": 98,
+  "version": "2.614",
+  "sourceDigest": "7a32cd85cf14cf62b280df5ee1b88a86574ee33dee25038b0d57932fee028a03",
+  "sourceFiles": 99,
   "sourceDateEpoch": 1796083200,
   "format": "CycloneDX 1.5",
-  "serialNumber": "urn:uuid:d1b7daa1-118e-5522-8a1d-cf6e30d33b4d",
+  "serialNumber": "urn:uuid:7a32cd85-cf14-5f62-8280-df5ee1b88a86",
   "components": 55,
   "workspaceComponents": 7,
   "thirdPartyComponents": 47,
@@ -33,7 +33,7 @@
     "Zlib"
   ],
   "unknownLicenses": [],
-  "releaseFiles": 65,
+  "releaseFiles": 64,
   "ok": true,
   "problems": [],
   "files": {

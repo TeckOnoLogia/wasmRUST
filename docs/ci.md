@@ -1,6 +1,7 @@
 # CI and Release — Matrix, Reproducibility, SBOM, Signing
 
-As of: 2026-12-04 (**v2.613**, release round 2, helper rounds 13/14).
+As of: 2026-12-10 (**v2.704**, release round 2, split_whitespace next/last + lines next/last option + split next/last option + rev/enumerate+skip/take count + bytes nth option + next/last is_some/is_none + to_degrees/to_radians + find/rfind option compare + bytes next/last option + chars last option + rev/enumerate count + map/filter-map count + split filter count + replacen char patterns + rsplit collect + find/rfind values + to_ascii_case aliases + chars enumerate/char_indices + env result methods + lines/split skip/take collect + Vec iter collect chains + String::from_iter + String::replacen + skip/take chain adapters + trailing rev after adapters + {:e} precision < 1e22 + Vec<char> chains + filter/map adapter chains + float display/debug magnitudes < 1e22 + Vec<u8> from bytes chains + the Path subset + bytes map collect + bytes views + bytes iteration + chars map collect + chars filter collect + string collect from chars + splitn collect + Vec capacity/extend_from_slice/fill + Duration foundations + float magnitudes >= 9.2e18 + struct statics with Vec fields + methods on struct statics + struct statics + iterator adapters over array statics + for/iter over array statics + const/static arrays + `{:.16}` float precision + literal receivers for parse + `?` on parse + str::parse as Result locals + documented J2 boundaries (proc-macros/build.rs) + flat_map with field/call closures + flat_map with Vec-variable closures + flat_map collect + flat_map-lite sum/count + fold over Vec<String> + min_by/max_by for Vec<String> with rustc tie semantics + min/max for Vec<String> + split_at tuple variables + match-split_at guards + match split_at value form + split-match guards + match split_first/split_last + Vec::split_last + Vec::split_first + Vec::split_at + filter().map().step_by() + filter().map().count() + rev().filter().map() + step_by().filter()/filter().step_by() sum/count/collect + step_by().sum()/collect() + step_by adapter + chars().rev(), Vec::binary_search + String::chars().nth, Option::map_or + String::matches, trait-object vtables for heterogeneous layouts, Rc/Arc refcount with Drop, return-before-drop ordering, all-field String layout +
+FnCx frame reduction + audit wave + prep messages + cross-call string growth).
 This document describes the release infrastructure. The compiler core and the native scripts
 (`scripts/release.sh`, `scripts/release_verify.mjs`, `scripts/native_sign.mjs`)
 remain unchanged; the release scripts only call them.
@@ -217,10 +218,10 @@ node security/run_security.mjs --strict     # exit 1 on findings/harness errors
 node security/run_security.mjs --area cli --filter <id> --keep
 ```
 
-Status v2.613: **480 cases · 471 PASS · 0 FINDING · 9 INFO**,
+Status v2.626: **480 cases · 474 PASS · 0 FINDING · 6 INFO**,
 `--strict` green. Areas: ZIP/path 25, limits 9, manifest/vendor 28,
 parser 6, build server 7, CLI 42, bounds 33, new paths 30, fuzz 250,
-apps 50. The 9 INFO are hardening observations, not findings.
+apps 50. The 6 INFO are hardening observations, not findings.
 
 **F12 (`[glue] name`) is fixed:** The central validation in
 `crates/backend/src/config.rs` accepts only `[A-Za-z0-9_-]`, max. 128

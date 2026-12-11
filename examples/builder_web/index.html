@@ -40,6 +40,12 @@
 </style>
 </head>
 <body>
+<div class="caps-fallback" style="padding:.6rem 1rem;background:#fff3cd;color:#221;border-bottom:1px solid #d4c17a;font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;">
+Keine Anzeige? Diese Demo benötigt <strong>WebAssembly</strong> (WebGL wird nicht benötigt).
+<a href="../fallback/">Statische App-Übersicht (ohne WASM) öffnen</a>.
+</div>
+<noscript><p style="padding:.6rem 1rem;background:#f8d7da;color:#221;margin:0;">JavaScript ist deaktiviert. Die interaktive Demo benötigt JavaScript und WebAssembly. <a href="../fallback/">Statische App-Übersicht</a>.</p></noscript>
+
 <div id="update" class="banner" hidden>
     Neue Version verfügbar.
     <button id="reload">Neu laden</button>
@@ -104,7 +110,9 @@
             </div>
             <div class="row">
                 <button id="telemetryExport">Exportieren</button>
-                <button id="telemetryClear">Löschen</button>
+                <button id="telemetryErrorExport">Fehlerbericht</button>
+                <button id="telemetryClear">Ereignisse löschen</button>
+                <button id="telemetryClearAll">Alles löschen</button>
             </div>
             <p id="telemetryStatus" class="hint">aus (opt-in, keine PII)</p>
         </details>

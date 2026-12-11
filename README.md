@@ -1,6 +1,6 @@
 # wasmRUST
 
-> **Status: Early Preview (version 2.613).** This is a defined Rust
+> **Status: Early Preview (version 2.704).** This is a defined Rust
 > subset (T0–T3), not full Rust. T0/T1 are production-usable; T2/T3,
 > C9/C10/C3/D4, and native signing are still being expanded.
 > Independent project — not affiliated with the Rust project or the Rust
@@ -16,7 +16,7 @@ It accepts a ZIP/Rust project and returns a store-only ZIP containing
 There is also a **serverless browser builder** (project → Wasm directly in the
 page) and a native C backend path.
 
-**Version:** 2.613 · snapshot/Wasm hash: `dist/BUILD-INFO.txt`
+**Version:** 2.704 · snapshot/Wasm hash: `dist/BUILD-INFO.txt`
 
 ## Weekly upload
 
@@ -27,21 +27,41 @@ the public reference. Some weeks may be skipped. Until the 1.0 release, uploads
 are marked as **pre-release**. The public weekly plan is in
 [`NEXT-WEEK.md`](NEXT-WEEK.md).
 
-**Status v2.613 (2026-12-04, including unit-Ok, kernel P0 fixes, and
-helper rounds 13/14):** **701** compiler tests, rust100+apps **454/454**
+**Status v2.704 (2026-12-11, including split_whitespace next/last, lines next/last option, split next/last option, rev/enumerate+skip/take count, bytes nth option, next/last is_some/is_none, to_degrees/to_radians, find/rfind option compare, bytes next/last option, chars last option, rev/enumerate count, map/filter-map count, split filter count, replacen char patterns, rsplit collect, find/rfind as values, to_ascii_case string aliases, chars enumerate/char_indices, env result methods, lines/split skip/take collect, Vec iter collect chains, String::from_iter, String::replacen, skip/take chain adapters, trailing rev after adapters, {:e} precision < 1e22, Vec<char> chains, filter/map adapter chains, float display/debug magnitudes < 1e22, Vec<u8> from bytes chains, the Path subset, bytes map collect, bytes views and bytes iteration, chars map collect, chars filter collect, string collect from chars, splitn collect, Vec::capacity/extend_from_slice/fill, Duration foundations, float magnitudes >= 9.2e18, struct statics with Vec fields, methods on struct statics, struct statics, iterator adapters over array statics, for/iter over array statics, const/static arrays `[T; N]`, `{:.16}` float precision, literal receivers for parse, `?` on parse, str::parse as Result locals, documented J2 boundaries for proc-macros/build.rs, flat_map with field/call closures, flat_map with Vec-variable closures, flat_map collect, flat_map-lite sum/count, fold over Vec<String>, min_by/max_by for Vec<String> with rustc tie semantics, min/max for Vec<String>, split_at tuple variables, match-split_at guards, match split_at value form, split-match guards, match split_first/split_last, Vec::split_last, Vec::split_first, Vec::split_at, filter().map().step_by() for sum/count/collect, filter().map().count() and rev().filter().map(), step_by().filter() and filter().step_by() for sum/count/collect, step_by().sum()/collect(), the step_by iterator adapter and chars().rev() loops, Vec::binary_search and String::chars().nth, Option::map_or/map_or_else and String::matches(pat).count, trait-object vtables for heterogeneous layouts via pointer/thunk ABI, Rc/Arc refcount with Drop, rustc-compatible return-before-drop ordering, the rustc-style ptr,len,cap layout for all String struct fields and Vec<String> elements, gate --extended, and prep message harmonization):** **942** compiler tests, rust100+apps **454/454**
 (405 + 49), corpus **469/469**
-(297/98/59/15), cf **124**, CLI E2E **56/56**, 61 C differential examples,
-oracle **276** (212/0/32/32) with differential **36/36**, fuzz
-**335/360** (seed 10), and bench **20/20**, security **480 cases / 471 PASS /
-0 FINDING / 9 INFO** (strict green),
-apps runner **50/50**, Prep **290 expected** (122/150/17), T3 vendor
-**105 cases** (102/3). Fixpoint **19,568,935 B** (c2==c3), selfhost `whole`
-**19,565,493 B**; guest **716/985 MiB** (2 GiB budget); dist
-**19,571,032 B** (SHA `5c866f60…`). Toolchain: managed
+(297/98/59/15), cf **158**, CLI E2E **56/56**, 61 C differential examples,
+oracle **276** (212/0/32/32) with differential **327/434**, fuzz
+**360/360** (seed 10), and bench **20/20**, security **480 cases / 474 PASS /
+0 FINDING / 6 INFO** (strict green),
+apps runner **50/50**, Prep **294 expected** (269/5/20), T3 vendor
+**114 cases** (114/114). Fixpoint **26,172,995 B** (c2==c3), selfhost `whole`
+**26,167,988 B**; guest **972/1301 MiB** (2 GiB budget); dist
+**26,173,645 B** (SHA `7bb7234a…`). Toolchain: managed
 Zig **0.13.0**, platform matrix **7/9 shared+link** (2 MSVC skips),
-release self-test **21/21**.
+release self-test **21/21**; goal **44/35/2/4** (51.8 % done-only / 75.9 % weighted).
 
-## What v2.613 can do
+## What v2.704 can do
+
+- **String layout:** String **struct fields** (incl. generic/`@vtup`),
+  **`Vec<String>` elements** (12 bytes), **String locals**, **String
+  parameters and returns**, and **`Option<String>`/`Result<String,_>`
+  payloads** use rustc-style `ptr,len,cap` records; callers pass the cap (or
+  0) and functions return it. To keep the selfhost browser stack margin, the
+  compiler receiver `FnCx` was reduced by 20 slots by bundling parallel
+  metadata tables, and the numeric method-dispatch block of
+  `infer_methodcall` now lives in a separate helper (browser big stack
+  minimum 0.70 MB). The global 512–768 cap table was removed in v2.626:
+  every String local grows through its own cap slot (`base+2`); string
+  assignments reset the cap to 0, and non-3-slot payload binds fall back to
+  an always-reallocating append. Vec<String> element cap slots (bytes 8–11
+  of each 12-byte record) are written explicitly (0 on push/store/collect/
+  insert/get_mut) and moved as a third word by swap/sort/dedup/retain;
+  in-place growth on elements (`v[i].push_str(..)`/`v[i].push(..)`) loads the
+  element record, grows via its cap slot (bounds-checked) and writes
+  ptr/len/cap back.
+- **Restricted viewers:** `examples/fallback/index.html` is a fully static
+  app gallery (no WebAssembly, no WebGL, no external scripts); the browser
+  demos link to it. The project uses no WebGL; only WebAssembly is required.
 
 - **Result payloads:** Result locals with scalar, String, and named
   payloads; `match res`, `if let Ok/Err`, and `?` chains with
@@ -62,7 +82,7 @@ release self-test **21/21**.
   `[A-Za-z0-9_-]{1,128}` (no path/newline/quote); this closes path
   traversal, ZIP slip, and JS/HTML injection through the name (F12).
 - **Stability:** oracle R13/R14 (**276** cases: 212/0/32/32), security
-  **480/471/0/9**; the String-store fix closes `v[i] = s` on
+  **480/473/0/7**; the String-store fix closes `v[i] = s` on
   `Vec<String>` (OOB traps).
 - **Host-ABI prototype (D4, internal):** the mainline repository contains a
   `hostabi/` prototype with VFS/OPFS/Node, path/time/env/IO, capabilities,
@@ -263,7 +283,7 @@ dist/          ready-to-use package (compiler.wasm + wasmrust.js + hashes)
 
 ## Security
 
-- Security suite: **480 cases / 471 PASS / 0 FINDING / 9 INFO**
+- Security suite: **480 cases / 474 PASS / 0 FINDING / 6 INFO**
   (`compat/security-report.json`, strict green).
 - Reporting, supported versions, and known INFO cases:
   [`docs/security.md`](docs/security.md) and [`SECURITY.md`](SECURITY.md).

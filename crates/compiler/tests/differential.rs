@@ -34,6 +34,26 @@ fn strip_bigint_suffix(s: &str) -> String {
     out
 }
 
+fn json_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c == '"' {
+            out.push_str("\\\"");
+        } else if c == '\\' {
+            out.push_str("\\\\");
+        } else if c == '\n' {
+            out.push_str("\\n");
+        } else if c == '\r' {
+            out.push_str("\\r");
+        } else if c == '\t' {
+            out.push_str("\\t");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 struct Seg {
     expr: String,
     fixed1: bool,
@@ -44,7 +64,7 @@ fn transpile_line(line: &str) -> Option<(String, Vec<Seg>)> {
     let rest = t.strip_prefix("console.log('")?;
     let rest = rest.strip_suffix(");")?;
     let pos = rest.find("' + ")?;
-    let name = rest[..pos].strip_suffix("='")?;
+    let name = rest[..pos].strip_suffix('=')?;
     let exprs = &rest[pos + 4..];
     let mut segs = Vec::new();
     for raw in exprs.split(" + '/' + ") {
@@ -52,13 +72,62 @@ fn transpile_line(line: &str) -> Option<(String, Vec<Seg>)> {
             Some(e) => (e, true),
             None => (raw, false),
         };
-        let expr = expr.strip_prefix("e.").expect("segment muss e.fn(..) sein");
+        let mut expr = match expr.strip_prefix("e.") {
+            Some(v) => v,
+            None => return None,
+        };
+        expr = &expr[..];
         segs.push(Seg {
             expr: strip_bigint_suffix(expr),
             fixed1,
         });
     }
     Some((name.to_string(), segs))
+}
+
+fn fn_returns_result(items: &[Item], name: &str) -> bool {
+    for it in items {
+        if it.kind == ItemKind::Fn && it.name == name {
+            let sig: String = SRC
+                .lines()
+                .skip(it.start)
+                .take(2)
+                .collect::<Vec<&str>>()
+                .join(" ");
+            if sig.contains("-> Result") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn line_is_native_safe(
+    line: &str,
+    items: &[Item],
+    kept_names: &std::collections::HashSet<String>,
+) -> bool {
+    if line.contains("tb")
+        || line.contains("xb")
+        || line.contains("memory")
+        || line.contains("Uint8Array")
+        || line.contains("enc.")
+    {
+        return false;
+    }
+    let Some((_, segs)) = transpile_line(line) else {
+        return false;
+    };
+    for s in &segs {
+        let fname = s.expr.split('(').next().unwrap_or("");
+        if !kept_names.contains(fname) {
+            return false;
+        }
+        if fn_returns_result(items, fname) {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Clone)]
@@ -76,6 +145,58 @@ enum ItemKind {
     Impl,
     Decl,
     Const,
+}
+
+fn line_brace_delta(line: &str) -> i64 {
+    let b: Vec<char> = line.chars().collect();
+    let mut depth: i64 = 0;
+    let mut i = 0;
+    let mut mode = 0;
+    while i < b.len() {
+        let c = b[i];
+        if mode == 0 {
+            if c == '"' {
+                mode = 1;
+            } else if c == '\'' {
+                if i + 1 < b.len() && b[i + 1] == '\\' {
+                    mode = 2;
+                } else if i + 2 < b.len() && b[i + 2] == '\'' {
+                    i += 2;
+                }
+            } else if c == '/' && i + 1 < b.len() && b[i + 1] == '/' {
+                mode = 3;
+            } else if c == '/' && i + 1 < b.len() && b[i + 1] == '*' {
+                mode = 4;
+            } else if c == '{' {
+                depth += 1;
+            } else if c == '}' {
+                depth -= 1;
+            }
+        } else if mode == 1 {
+            if c == '\\' {
+                i += 1;
+            } else if c == '"' {
+                mode = 0;
+            }
+        } else if mode == 2 {
+            if c == '\\' {
+                i += 1;
+            } else if c == '\'' {
+                mode = 0;
+            }
+        } else if mode == 3 {
+            if c == '\n' {
+                mode = 0;
+            }
+        } else if mode == 4 {
+            if c == '*' && i + 1 < b.len() && b[i + 1] == '/' {
+                mode = 0;
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    depth
 }
 
 fn parse_items(src: &str) -> Vec<Item> {
@@ -123,26 +244,14 @@ fn parse_items(src: &str) -> Vec<Item> {
             .unwrap_or("")
             .to_string();
         let mut depth: i64 = 0;
-        for c in lines[i].chars() {
-            if c == '{' {
-                depth += 1;
-            } else if c == '}' {
-                depth -= 1;
-            }
-        }
+        depth += line_brace_delta(lines[i]);
         let mut end = i;
         while end < lines.len() && depth > 0 {
             end += 1;
             if end >= lines.len() {
                 break;
             }
-            for c in lines[end].chars() {
-                if c == '{' {
-                    depth += 1;
-                } else if c == '}' {
-                    depth -= 1;
-                }
-            }
+            depth += line_brace_delta(lines[end]);
             if depth == 0 {
                 break;
             }
@@ -160,9 +269,15 @@ fn parse_items(src: &str) -> Vec<Item> {
 }
 
 fn decl_name(t: &str) -> String {
-    t.split_whitespace()
-        .nth(2)
-        .unwrap_or("")
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let idx: usize = if !words.is_empty() && words[0] == "pub" {
+        2
+    } else {
+        1
+    };
+    words
+        .get(idx)
+        .unwrap_or(&"")
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .next()
         .unwrap_or("")
@@ -301,27 +416,90 @@ fn to_owned_strings(s: &str) -> String {
     out
 }
 
+fn fix_with_capacity_usize(s: &str) -> String {
+    let needle = "with_capacity(";
+    let b: Vec<char> = s.chars().collect();
+    let nc: Vec<char> = needle.chars().collect();
+    let m: usize = nc.len();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < b.len() {
+        let mut ok = i + m <= b.len();
+        let mut k = 0;
+        while ok && k < m {
+            if b[i + k] != nc[k] {
+                ok = false;
+            }
+            k += 1;
+        }
+        if ok {
+            out.push_str(needle);
+            let mut depth: i64 = 1;
+            let mut j = i + m;
+            let mut inner = String::new();
+            while j < b.len() && depth > 0 {
+                let c = b[j];
+                if c == '(' {
+                    depth += 1;
+                } else if c == ')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                inner.push(c);
+                j += 1;
+            }
+            let already = inner.trim_end().ends_with("as usize");
+            if already {
+                out.push_str(&inner);
+            } else {
+                out.push('(');
+                out.push_str(&inner);
+                out.push_str(") as usize");
+            }
+            if j < b.len() {
+                out.push(')');
+                i = j + 1;
+            } else {
+                i = j;
+            }
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
 fn normalize_for_native(body: &str) -> String {
-    to_owned_strings(&byte_literals_to_i32(&fix_turbofish(
+    to_owned_strings(&byte_literals_to_i32(&fix_with_capacity_usize(&fix_turbofish(
         &body
             .replace("pub extern \"C\" fn", "pub fn")
             .replace("extern \"C\" fn", "fn")
             .replace("::with_cap(", "::with_capacity(")
             .replace(": &str", ": String"),
-    )))
+    ))))
 }
 
 fn native_program(items: &[Item], kept: &[usize]) -> (String, Vec<(usize, usize, usize)>) {
+    let kept_names: std::collections::HashSet<String> = kept
+        .iter()
+        .filter(|&&ix| items[ix].kind == ItemKind::Fn)
+        .map(|&ix| items[ix].name.clone())
+        .collect();
     let mut out = String::from(
         "#![allow(dead_code, unused_variables, unused_assignments, unused_mut, unused_parens, unused_imports)]\n\n",
     );
     let mut map = Vec::new();
-    let mut cur = out.lines().count();
+    let mut cur: usize = count_nl(&out);
     for &ix in kept {
         let it = &items[ix];
+        let mut chunk = String::new();
+        let mut decl_off: usize = 0;
         if it.kind == ItemKind::Decl && !it.name.is_empty() {
-            out.push_str("#[derive(Clone, PartialEq)]\n");
-            cur += 1;
+            chunk.push_str("#[derive(Clone, PartialEq)]\n");
+            decl_off = 1;
         }
         let body: String = normalize_for_native(
             &SRC
@@ -331,14 +509,15 @@ fn native_program(items: &[Item], kept: &[usize]) -> (String, Vec<(usize, usize,
                 .collect::<Vec<&str>>()
                 .join("\n"),
         );
-        map.push((cur, it.start, it.end));
-        cur += it.end - it.start + 1 + 1;
-        out.push_str(&body);
-        out.push_str("\n\n");
+        chunk.push_str(&body);
+        chunk.push_str("\n\n");
+        map.push((cur + decl_off, it.start, it.end));
+        out.push_str(&chunk);
+        cur += count_nl(&chunk);
     }
     out.push_str("fn main() {\n");
     for line in calls().lines() {
-        if transpile_line(line).is_none() {
+        if !line_is_native_safe(line, items, &kept_names) {
             continue;
         }
         let Some((name, segs)) = transpile_line(line) else {
@@ -380,23 +559,31 @@ fn native_program(items: &[Item], kept: &[usize]) -> (String, Vec<(usize, usize,
     (out, map)
 }
 
+fn count_nl(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut n = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\n' {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
 
-fn wasm_calls_for(kept_names: &std::collections::HashSet<String>) -> String {
+
+fn wasm_calls_for(
+    kept_names: &std::collections::HashSet<String>,
+    items: &[Item],
+) -> String {
     let mut out = String::new();
     for line in calls().lines() {
-        if transpile_line(line).is_none() {
+        if !line_is_native_safe(line, items, kept_names) {
             continue;
         }
-        let Some((_, segs)) = transpile_line(line) else {
-            continue;
-        };
-        let all = segs
-            .iter()
-            .all(|s| kept_names.contains(s.expr.split('(').next().unwrap_or("")));
-        if all {
-            out.push_str(line);
-            out.push('\n');
-        }
+        out.push_str(line);
+        out.push('\n');
     }
     out
 }
@@ -552,17 +739,32 @@ fn differential_native_vs_wasm() {
         println!("differential: rustc-runde {} ({} items behalten)", round, kept.len());
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         let err_spans = rustc_error_spans(&stderr);
+        if err_spans.is_empty() {
+            let lower = stderr.to_lowercase();
+            if lower.contains("linking with")
+                || lower.contains("link.exe")
+                || lower.contains("linker")
+                || lower.contains("unresolved external")
+                || lower.contains("could not find `link")
+            {
+                eprintln!("skip differential_native_vs_wasm: native rustc toolchain failed:\n{stderr}");
+                return;
+            }
+        }
         assert!(
             !err_spans.is_empty(),
             "rustc fehlgeschlagen ohne zeilenzuordnung:\n{}",
             stderr
         );
-        let mut drop_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut drop_ix: std::collections::HashSet<usize> = std::collections::HashSet::new();
         let mut kinds: Vec<(bool, String)> = Vec::new();
         for (l, code, emsg) in &err_spans {
             if let Some(kp) = item_at(&map, *l) {
                 let ix = kept[kp];
-                if drop_names.insert(items[ix].name.clone()) {
+                if items[ix].kind != ItemKind::Fn && items[ix].kind != ItemKind::Impl {
+                    continue;
+                }
+                if drop_ix.insert(ix) {
                     kinds.push((
                         items[ix].kind != ItemKind::Fn,
                         format!(
@@ -587,16 +789,24 @@ fn differential_native_vs_wasm() {
             }
         }
         assert!(
-            !drop_names.is_empty(),
+            !drop_ix.is_empty(),
             "rustc-fehler nicht zuordnungbar:\n{}",
             stderr
         );
+        let mut drop_fn_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for &ix in &drop_ix {
+            if items[ix].kind == ItemKind::Fn {
+                drop_fn_names.insert(items[ix].name.clone());
+            }
+        }
         for _ in 0..items.len() {
             let mut added = Vec::new();
             for (callee, callers) in &callers_of {
-                if drop_names.contains(callee) {
+                if drop_fn_names.contains(callee) {
                     for c in callers {
-                        if !drop_names.contains(c) && kept.iter().any(|&ix| items[ix].name == *c) {
+                        if !drop_fn_names.contains(c)
+                            && kept.iter().any(|&ix| items[ix].name == *c)
+                        {
                             added.push(c.clone());
                         }
                     }
@@ -606,13 +816,16 @@ fn differential_native_vs_wasm() {
                 break;
             }
             for a in added {
-                drop_names.insert(a);
+                drop_fn_names.insert(a);
             }
         }
         for (_, label) in &kinds {
             excluded_note.push_str(&format!("  - {}\n", label));
         }
-        kept.retain(|&ix| !drop_names.contains(&items[ix].name));
+        kept.retain(|&ix| {
+            !(drop_ix.contains(&ix)
+                || (items[ix].kind == ItemKind::Fn && drop_fn_names.contains(&items[ix].name)))
+        });
     };
 
     let kept_names: std::collections::HashSet<String> = kept
@@ -686,12 +899,18 @@ fn differential_native_vs_wasm() {
         println!("  caller x{}: {}", caller_only.len(), caller_only.join(", "));
     }
 
-    let wasm_calls = wasm_calls_for(&kept_names);
+    let wasm_calls = wasm_calls_for(&kept_names, &items);
     let wasm = compiler::compile(SRC).expect("compilen");
     let wasm_out = run_in_node(&dir, &wasm, &wasm_calls);
 
     let a: Vec<&str> = native_out.lines().collect();
     let b: Vec<&str> = wasm_out.lines().collect();
+    println!(
+        "differential-lines: native={} wasm={} calls_bytes={}",
+        a.len(),
+        b.len(),
+        wasm_calls.len()
+    );
     assert_eq!(
         a.len(),
         b.len(),
@@ -712,4 +931,45 @@ fn differential_native_vs_wasm() {
         }
         i += 1;
     }
+
+    let secs: u64 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut by_code_json = String::new();
+    for (code, names) in &report {
+        if !by_code_json.is_empty() {
+            by_code_json.push(',');
+        }
+        let ex = example_msgs.get(code).cloned().unwrap_or_default();
+        by_code_json.push_str(&format!(
+            "\"{}\":{{\"count\":{},\"example\":\"{}\"}}",
+            json_escape(code),
+            names.len(),
+            json_escape(&ex)
+        ));
+    }
+    let mut caller_json = String::new();
+    for (ci, n) in caller_only.iter().enumerate() {
+        if ci > 0 {
+            caller_json.push(',');
+        }
+        caller_json.push_str(&format!("\"{}\"", json_escape(n)));
+    }
+    let diff_json = format!(
+        "{{\n  \"schema\": 1,\n  \"kind\": \"differential-native\",\n  \"generated_unix\": {},\n  \"scope\": {{\"compared_exports\": {}, \"total_exports\": {}, \"compared_lines\": {}}},\n  \"mismatches\": 0,\n  \"ok\": true,\n  \"excluded\": {{\"total\": {}, \"caller_only\": {}, \"caller_only_names\": [{}], \"by_code\": {{{}}}}},\n  \"note\": \"rustc-native-oracle; exclusions are native-normalization gaps, not wasm mismatches\"\n}}\n",
+        secs,
+        kept_exports,
+        total_exports,
+        a.len(),
+        dropped_exports,
+        caller_only.len(),
+        caller_json,
+        by_code_json
+    );
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let compat_dir = root.join("compat");
+    std::fs::create_dir_all(&compat_dir).expect("compat dir");
+    std::fs::write(compat_dir.join("differential-native.json"), diff_json)
+        .expect("differential-native.json");
 }

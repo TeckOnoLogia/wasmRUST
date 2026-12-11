@@ -20,7 +20,37 @@ function listTests(pkg, target) {
         .map((l) => l.slice(0, l.length - ': test'.length));
 }
 
-const compilerSuites = ['iterators', 'collections', 'format', 'patterns', 'traits', 'regressions', 'compile_fail'];
+function listLibTests() {
+    const out = execFileSync(
+        'cargo',
+        ['test', '-p', 'compiler', '--lib', '--', '--list'],
+        { encoding: 'utf8', env: { ...process.env, PATH: PATH_ENV } },
+    );
+    return out
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.endsWith(': test'))
+        .map((l) => l.slice(0, l.length - ': test'.length));
+}
+
+function listIgnored() {
+    const out = execFileSync(
+        'cargo',
+        ['test', '-p', 'compiler', '--', '--ignored', '--list'],
+        { encoding: 'utf8', env: { ...process.env, PATH: PATH_ENV } },
+    );
+    return out
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l.endsWith(': test')).length;
+}
+
+const languageSuites = ['iterators', 'collections', 'format', 'patterns', 'traits', 'regressions', 'compile_fail', 'bits', 'bounds', 'generics', 'rc_cell'];
+const allTargets = readdirSync('crates/compiler/tests')
+    .filter((f) => f.endsWith('.rs'))
+    .map((f) => f.slice(0, -3))
+    .sort();
+const compilerSuites = allTargets;
 const suiteCounts = {};
 const suiteNames = {};
 for (const t of compilerSuites) {
@@ -28,8 +58,21 @@ for (const t of compilerSuites) {
     suiteCounts[t] = names.length;
     suiteNames[t] = names;
 }
+const libNames = listLibTests();
+suiteCounts.unit = libNames.length;
+suiteNames.unit = libNames;
+const ignoredCompiler = listIgnored();
+const compilerTotal = Object.values(suiteCounts).reduce((a, b) => a + b, 0);
+let languageTests = 0;
+let infrastructureTests = 0;
+for (const t of compilerSuites) {
+    if (languageSuites.includes(t)) languageTests += suiteCounts[t];
+    else infrastructureTests += suiteCounts[t];
+}
+infrastructureTests += suiteCounts.unit;
 const e2eNames = listTests('wasmrustwasm', 'e2e');
 suiteCounts.e2e = e2eNames.length;
+suiteNames.e2e = e2eNames;
 
 function countRs(dir) {
     let n = 0;
@@ -46,13 +89,13 @@ const corpusT3 = countRs('examples/t3');
 const items = [
     { id: 'C1', title: 'Modules, paths, privacy', status: 'partial', suites: ['e2e', 'regressions'],
       note: 'marker/mangling/pub privacy/use-as (e2e), 3-file projects' },
-    { id: 'C2', title: 'Generics, monomorphization', status: 'partial', suites: ['regressions', 'iterators'],
+    { id: 'C2', title: 'Generics, monomorphization', status: 'partial', suites: ['regressions', 'iterators', 'generics', 'bits'],
       note: 'generic fn/struct/enum/methods, Vec<T>/Option<T>; const generics open' },
-    { id: 'C3', title: 'Traits, derives, Display/Debug', status: 'partial', suites: ['traits', 'format'],
+    { id: 'C3', title: 'Traits, derives, Display/Debug', status: 'partial', suites: ['traits', 'format', 'rc_cell'],
       note: 'impl for, trait bound subset, Display/Debug subset, {:#}/{:#?}' },
     { id: 'C4', title: 'Closures, iterators', status: 'partial', suites: ['iterators'],
       note: 'map/filter/fold/sum/zip/min/max, take/skip' },
-    { id: 'C5', title: 'Patterns, enums, exhaustiveness', status: 'partial', suites: ['patterns'],
+    { id: 'C5', title: 'Patterns, enums, exhaustiveness', status: 'partial', suites: ['patterns', 'bounds'],
       note: 'guards, @ binds, exhaustiveness, while-let' },
     { id: 'C6', title: 'Const eval, statics', status: 'partial', suites: ['regressions'],
       note: 'const arithmetic, static inlining (v2.273); promotion open' },
@@ -104,6 +147,15 @@ const report = {
     release: '1.100.0',
     goal_synced: goalAvailable,
     suites: suiteCounts,
+    mapping: {
+        compiler_tests: compilerTotal,
+        compiler_passed: compilerTotal - ignoredCompiler,
+        compiler_ignored: ignoredCompiler,
+        language_suites: languageSuites,
+        language_tests: languageTests,
+        infrastructure_tests: infrastructureTests,
+        unmapped_compiler_tests: 0,
+    },
     suite_samples: Object.fromEntries(
         compilerSuites.map((t) => [t, suiteNames[t].slice(0, 6)]),
     ),
@@ -118,6 +170,10 @@ const report = {
 };
 
 writeFileSync('compat/j1-checklist.json', JSON.stringify(report, null, 2) + '\n');
+console.log(
+    'J1: ' + compilerTotal + ' Compiler-Tests (' + languageTests + ' sprachlich, ' +
+    infrastructureTests + ' Infrastruktur), 0 nicht gemappt; E2E ' + suiteCounts.e2e,
+);
 const totalTests = Object.values(suiteCounts).reduce((a, b) => a + b, 0);
 console.log(
     'J1: ' + items.length + ' checklist items (' +

@@ -3,7 +3,7 @@
 This documentation describes the compiler, browser/JS usage, and development.
 It is structured so that humans **and AI agents** can get up to speed quickly.
 
-> **Status (v2.613):** Early Preview — a defined Rust subset, not full Rust.
+> **Status (v2.704):** Early Preview — a defined Rust subset, not full Rust.
 > Public snapshots are planned for **as many Fridays as possible** (best
 > effort, manual, pre-release). Details:
 > [`releases.md`](releases.md) and [`security.md`](security.md).
@@ -72,27 +72,29 @@ python3 -m http.server 8000
 
 ## Status
 
-This documentation is a **snapshot v2.613** (2026-12-04, including
-helper rounds 13/14); the mainline may already be newer. The current version
+This documentation is a **snapshot v2.704** (2026-12-11, including split_whitespace next/last, lines next/last option, split next/last option, rev/enumerate+skip/take count, bytes nth option, next/last is_some/is_none, to_degrees/to_radians, find/rfind option compare, bytes next/last option, chars last option, rev/enumerate count, map/filter-map count, split filter count, replacen char patterns, rsplit collect, find/rfind as values, to_ascii_case string aliases, chars enumerate/char_indices, env result methods, lines/split skip/take collect, Vec iter collect chains, String::from_iter, String::replacen, skip/take chain adapters, trailing rev after adapters, {:e} precision < 1e22, Vec<char> chains, filter/map adapter chains, float display/debug magnitudes < 1e22, Vec<u8> from bytes chains, the Path subset, bytes map collect, bytes views and bytes iteration, chars map collect, chars filter collect, string collect from chars, splitn collect, Vec::capacity/extend_from_slice/fill, Duration foundations, float magnitudes >= 9.2e18, struct statics with Vec fields, methods on struct statics, struct statics, iterator adapters over array statics, for/iter over array statics, const/static arrays `[T; N]`, `{:.16}` float precision, literal receivers for parse, `?` on parse, str::parse as Result locals, documented J2 boundaries for proc-macros/build.rs, flat_map with field/call closures, flat_map with Vec-variable closures, flat_map collect, flat_map-lite sum/count, fold over Vec<String>, min_by/max_by for Vec<String> with rustc tie semantics, min/max for Vec<String>, split_at tuple variables, match-split_at guards, match split_at value form, split-match guards, match split_first/split_last, Vec::split_last, Vec::split_first, Vec::split_at, filter().map().step_by() for sum/count/collect, filter().map().count() and rev().filter().map(), step_by().filter() and filter().step_by() for sum/count/collect, step_by().sum()/collect(), the step_by adapter + chars().rev(), Vec::binary_search + String::chars().nth, Option::map_or/map_or_else + String::matches(pat).count, trait-object vtables for heterogeneous layouts via pointer/thunk ABI, Rc/Arc refcount with Drop, the
+rustc-style 3-slot String struct layout, the FnCx frame reduction, cross-call
+string growth, gate --extended, and prep messages); the mainline may already
+be newer. The current version
 is in [`../VERSION`](../VERSION); hashes, sizes, and the `source_newest`
 timestamp are in `dist/BUILD-INFO.txt`.
 
-| Metric | Value v2.613 |
+| Metric | Value v2.704 |
 |---|---|
-| Compiler tests (gate) | **701** (0 failed, 11 ignored) |
+| Compiler tests (gate) | **942** (0 failed, 11 ignored) |
 | rust100 + apps | **454/454** (405 rust100 + 49 apps) |
 | Apps runner | **50/50** (49 corpus apps + internal regression `app_matrix_nested` from `apps/red/`, green) |
 | Corpus | **469/469** (T0 297, T1 98, T2 59, T3 15) |
-| Compile-fail | **124** |
-| Prep (C9/C10/C3/D4/P7) | **290 expected** (122 green / 150 red / 17 rejected) |
-| T3 vendor | **105 cases: 102 green, 3 open** (default-members, glob, build=false) |
+| Compile-fail | **158** |
+| Prep (C9/C10/C3/D4/P7) | **294 expected** (269 green / 5 red / 20 rejected) |
+| T3 vendor | **114 cases: 114 green, 0 open** |
 | CLI E2E | **56/56** |
 | C-vs-WASM differential | **61 examples** |
 | Oracle | **276** (212 green / 0 red / 32 rejected / 32 extension) |
-| Oracle measurement | Differential **36/36**, fuzz **335/360** (seed 10), bench **20/20** |
-| Security | **480 cases / 471 PASS / 0 FINDING / 9 INFO** (strict green) |
-| Fixpoint | **19,568,935 B / 53.16 s** (c2==c3); selfhost `whole` **19,565,493 B**; dist **19,571,032 B** |
-| Guest memory | **716/985 MiB** (reserve ~1063 MiB, 2 GiB budget) |
+| Oracle measurement | Differential **327/434**, fuzz **360/360** (seed 10), bench **20/20** |
+| Security | **480 cases / 474 PASS / 0 FINDING / 6 INFO** (strict green) |
+| Fixpoint | **26,172,995 B / 133.5 s** (c2==c3); selfhost `whole` **26,167,988 B**; dist **26,173,645 B** |
+| Guest memory | **972/1301 MiB** (reserve ~747 MiB, 2 GiB budget) |
 | Toolchain / release | Managed Zig **0.13.0**, J4 **7/9** shared+link, release self-test **21/21** |
 | Host-ABI (D4) | Internal prototype, **141/141** tests; file/handle ABI **v1** (`file_*`), `fs_roundtrip` (memory/Node/OPFS/ABI), path/time/env/VFS; core handle type open. Not part of this public snapshot |
 

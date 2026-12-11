@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 
 use backend::{BuildOptions, CompileBackend, CompileOutput, Error, GlueMode, Project, Result};
 
+mod sha256;
+
 pub struct CompilerBackend;
 
 impl CompilerBackend {
@@ -20,6 +22,7 @@ impl Default for CompilerBackend {
 struct DepInfo {
     name: String,
     package: String,
+    version: String,
     path: String,
     optional: bool,
     target: String,
@@ -36,6 +39,7 @@ struct FeatDef {
 #[derive(Default)]
 struct ManifestInfo {
     members: Vec<String>,
+    default_members: Vec<String>,
     deps: Vec<DepInfo>,
     features: Vec<FeatDef>,
     package_name: String,
@@ -72,6 +76,57 @@ fn parse_members(text: &str, out: &mut Vec<String>) {
     for m in quoted_list(text) {
         out.push(m);
     }
+}
+
+pub fn expand_members(project: &Project, members: &Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in members.iter() {
+        let pat: &str = m;
+        if !pat.contains('*') {
+            if !out.iter().any(|x| x == pat) {
+                out.push(pat.to_string());
+            }
+            continue;
+        }
+        let mut prefix: String = String::new();
+        if let Some(pos) = pat.rfind('/') {
+            prefix = pat[..pos].to_string();
+        }
+        let mut hits: BTreeSet<String> = BTreeSet::new();
+        for (k, _) in project.iter() {
+            if !k.ends_with("/Cargo.toml") {
+                continue;
+            }
+            let dir: &str = &k[..k.len() - "/Cargo.toml".len()];
+            if dir.is_empty() || dir.contains('*') {
+                continue;
+            }
+            if prefix.is_empty() {
+                if dir.contains('/') {
+                    continue;
+                }
+            } else {
+                if !dir.starts_with(&prefix) || dir.len() == prefix.len() {
+                    continue;
+                }
+                let rest: &str = &dir[prefix.len()..];
+                if !rest.starts_with('/') {
+                    continue;
+                }
+                let tail: &str = &rest[1..];
+                if tail.is_empty() || tail.contains('/') {
+                    continue;
+                }
+            }
+            hits.insert(dir.to_string());
+        }
+        for h in hits.into_iter() {
+            if !out.iter().any(|x| *x == h) {
+                out.push(h);
+            }
+        }
+    }
+    out
 }
 
 fn value_balanced(s: &str) -> bool {
@@ -136,6 +191,16 @@ fn parse_dep_line(line: &str, name: &str, target: &str, deps: &mut Vec<DepInfo>)
     if let Some(p) = quoted_after(line, "package") {
         d.package = p;
     }
+    if let Some(v) = quoted_after(line, "version") {
+        d.version = v;
+    } else if let Some(eq) = line.find('=') {
+        let rest: &str = line[eq + 1..].trim();
+        if rest.starts_with('"') {
+            if let Some(end) = rest[1..].find('"') {
+                d.version = rest[1..1 + end].to_string();
+            }
+        }
+    }
     if line.contains("optional = true") {
         d.optional = true;
     }
@@ -170,6 +235,7 @@ fn manifest_info(text: &str) -> ManifestInfo {
     let mut section = String::new();
     let mut buf = String::new();
     let mut in_array = false;
+    let mut ws_key = String::new();
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -180,7 +246,11 @@ fn manifest_info(text: &str) -> ManifestInfo {
             buf.push_str(line);
             if line.contains(']') {
                 if section == "workspace" {
-                    parse_members(&buf, &mut info.members);
+                    if ws_key == "default-members" {
+                        parse_members(&buf, &mut info.default_members);
+                    } else {
+                        parse_members(&buf, &mut info.members);
+                    }
                 } else if section == "features" {
                     parse_feat_line(&buf, &mut info.features);
                 }
@@ -226,12 +296,20 @@ fn manifest_info(text: &str) -> ManifestInfo {
             }
             continue;
         }
-        if section == "workspace" && line.starts_with("members") {
+        if section == "workspace"
+            && (line.starts_with("members") || line.starts_with("default-members"))
+        {
             if let Some(eq) = line.find('=') {
+                let key = line[..eq].trim().to_string();
+                ws_key = key;
                 let value = line[eq + 1..].trim();
                 buf = value.to_string();
                 if value.contains(']') {
-                    parse_members(value, &mut info.members);
+                    if ws_key == "default-members" {
+                        parse_members(value, &mut info.default_members);
+                    } else {
+                        parse_members(value, &mut info.members);
+                    }
                 } else {
                     in_array = true;
                 }
@@ -683,6 +761,236 @@ pub fn config_vendor_dirs(project: &Project) -> Vec<String> {
     out
 }
 
+fn read_checksum_string(bytes: &[u8], i: &mut usize) -> Option<String> {
+    if bytes.get(*i) != Some(&b'"') {
+        return None;
+    }
+    *i += 1;
+    let mut out: String = String::new();
+    while *i < bytes.len() {
+        let c: u8 = bytes[*i];
+        *i += 1;
+        if c == b'"' {
+            return Some(out);
+        }
+        if c == b'\\' {
+            let e: u8 = *bytes.get(*i)?;
+            *i += 1;
+            let ch: char = match e {
+                b'"' => '"',
+                b'\\' => '\\',
+                b'n' => '\n',
+                b'r' => '\r',
+                b't' => '\t',
+                _ => e as char,
+            };
+            out.push(ch);
+        } else {
+            out.push(c as char);
+        }
+    }
+    None
+}
+
+fn checksum_entries(text: &str) -> Vec<(String, String)> {
+    let bytes: &[u8] = text.as_bytes();
+    let mut out: Vec<(String, String)> = Vec::new();
+    let files_pos: usize = match text.find("\"files\"") {
+        Some(p) => p + 7,
+        None => return out,
+    };
+    let mut i: usize = files_pos;
+    while i < bytes.len() && bytes[i] != b'{' {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return out;
+    }
+    i += 1;
+    loop {
+        while i < bytes.len()
+            && (bytes[i] == b' '
+                || bytes[i] == b'\n'
+                || bytes[i] == b'\r'
+                || bytes[i] == b'\t'
+                || bytes[i] == b',')
+        {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'}' {
+            break;
+        }
+        let key: String = match read_checksum_string(bytes, &mut i) {
+            Some(s) => s,
+            None => break,
+        };
+        while i < bytes.len() && bytes[i] != b':' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i] != b'"' {
+            i += 1;
+        }
+        let val: String = match read_checksum_string(bytes, &mut i) {
+            Some(s) => s,
+            None => break,
+        };
+        out.push((key, val));
+    }
+    out
+}
+
+#[derive(Clone, Default)]
+struct LockPkg {
+    name: String,
+    version: String,
+    checksum: String,
+}
+
+fn lock_packages(project: &Project) -> Result<Vec<LockPkg>> {
+    let bytes = match project.get("Cargo.lock") {
+        Some(b) => b,
+        None => return Ok(Vec::new()),
+    };
+    let text: String = String::from_utf8_lossy(bytes).to_string();
+    let value: toml::Value = toml::from_str(&text)
+        .map_err(|e| Error::Other(format!("lockfile: Cargo.lock: {e}")))?;
+    let list = match value.get("package").and_then(|p| p.as_array()) {
+        Some(a) => a,
+        None => return Ok(Vec::new()),
+    };
+    let mut out: Vec<LockPkg> = Vec::new();
+    for p in list {
+        let mut lk: LockPkg = LockPkg::default();
+        if let Some(n) = p.get("name").and_then(|v| v.as_str()) {
+            lk.name = n.to_string();
+        }
+        if let Some(v) = p.get("version").and_then(|v| v.as_str()) {
+            lk.version = v.to_string();
+        }
+        if let Some(c) = p.get("checksum").and_then(|v| v.as_str()) {
+            lk.checksum = c.to_string();
+        }
+        if !lk.name.is_empty() {
+            out.push(lk);
+        }
+    }
+    Ok(out)
+}
+
+fn vendor_package_version(project: &Project, dir: &str) -> Option<String> {
+    let key: String = format!("{dir}/Cargo.toml");
+    let bytes = project.get(&key)?;
+    let text: String = String::from_utf8_lossy(bytes).to_string();
+    let value: toml::Value = toml::from_str(&text).ok()?;
+    value
+        .get("package")?
+        .get("version")?
+        .as_str()
+        .map(|s| s.to_string())
+}
+
+fn vendor_package_checksum(project: &Project, dir: &str) -> Option<String> {
+    let key: String = format!("{dir}/.cargo-checksum.json");
+    let bytes = project.get(&key)?;
+    let text: String = String::from_utf8_lossy(bytes).to_string();
+    let bytes2: &[u8] = text.as_bytes();
+    let pos: usize = text.find("\"package\"")? + 9;
+    let mut i: usize = pos;
+    while i < bytes2.len() && bytes2[i] != b':' {
+        i += 1;
+    }
+    if i >= bytes2.len() {
+        return None;
+    }
+    i += 1;
+    while i < bytes2.len() && bytes2[i] != b'"' {
+        i += 1;
+    }
+    read_checksum_string(bytes2, &mut i)
+}
+
+fn verify_vendor_dir(project: &Project, dir: &str, d: &DepInfo) -> Result<()> {
+    let key: String = format!("{dir}/.cargo-checksum.json");
+    let bytes = match project.get(&key) {
+        Some(b) => b,
+        None => return Ok(()),
+    };
+    let text: String = String::from_utf8_lossy(bytes).to_string();
+    let entries: Vec<(String, String)> = checksum_entries(&text);
+    if entries.is_empty() {
+        return Err(Error::Other(format!(
+            "vendor-checksum: '{key}' enthaelt keine files"
+        )));
+    }
+    for (rel, want) in entries {
+        let path: String = format!("{dir}/{rel}");
+        let data = match project.get(&path) {
+            Some(b) => b,
+            None => {
+                return Err(Error::Other(format!(
+                    "vendor-checksum: '{path}' fehlt (in '{key}')"
+                )))
+            }
+        };
+        let got: String = sha256::hex(data);
+        if !got.eq_ignore_ascii_case(&want) {
+            return Err(Error::Other(format!(
+                "vendor-checksum: '{path}' stimmt nicht (erwartet {want}, erhalten {got})"
+            )));
+        }
+    }
+    let pkg_name: String = if d.package.is_empty() {
+        d.name.clone()
+    } else {
+        d.package.clone()
+    };
+    let locks: Vec<LockPkg> = lock_packages(project)?;
+    let mut li: usize = 0;
+    while li < locks.len() {
+        if locks[li].name == pkg_name {
+            if let Some(vv) = vendor_package_version(project, dir) {
+                if !locks[li].version.is_empty() && vv != locks[li].version {
+                    return Err(Error::Other(format!(
+                        "lockfile: '{pkg_name}' version {vv} != Cargo.lock {} (in '{dir}')",
+                        locks[li].version
+                    )));
+                }
+            }
+            if !locks[li].checksum.is_empty() {
+                if let Some(vc) = vendor_package_checksum(project, dir) {
+                    if !vc.eq_ignore_ascii_case(&locks[li].checksum) {
+                        return Err(Error::Other(format!(
+                            "lockfile: '{pkg_name}' checksum {} != Cargo.lock {} (in '{dir}')",
+                            vc, locks[li].checksum
+                        )));
+                    }
+                }
+            }
+            break;
+        }
+        li += 1;
+    }
+    Ok(())
+}
+
+fn vendor_candidate(
+    project: &Project,
+    dir: &str,
+    d: &DepInfo,
+    out: &mut Vec<String>,
+) -> Result<bool> {
+    if project.contains_key(&format!("{dir}/Cargo.toml")) {
+        verify_vendor_dir(project, dir, d)?;
+        out.push(dir.to_string());
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn dep_dir_candidates(
     project: &Project,
     dir: &str,
@@ -703,20 +1011,17 @@ fn dep_dir_candidates(
     while vi < vendor_dirs.len() {
         let cand: String = join_dir(&vendor_dirs[vi], dep_name);
         vi += 1;
-        if project.contains_key(&format!("{cand}/Cargo.toml")) {
-            out.push(cand);
+        if vendor_candidate(project, &cand, d, &mut out)? {
             return Ok(out);
         }
     }
     let root_vendor: String = join_dir("vendor", dep_name);
-    if project.contains_key(&format!("{root_vendor}/Cargo.toml")) {
-        out.push(root_vendor);
+    if vendor_candidate(project, &root_vendor, d, &mut out)? {
         return Ok(out);
     }
     if !dir.is_empty() {
         let local: String = join_dir(&join_dir(dir, "vendor"), dep_name);
-        if project.contains_key(&format!("{local}/Cargo.toml")) {
-            out.push(local);
+        if vendor_candidate(project, &local, d, &mut out)? {
             return Ok(out);
         }
     }
@@ -1503,7 +1808,7 @@ pub fn project_source_opts_profile(
     for e in extra.iter() {
         root_wanted.push(e.clone());
     }
-    if root_info.members.is_empty() {
+    if root_info.members.is_empty() && root_info.default_members.is_empty() {
         crate_source(
             project,
             "",
@@ -1516,7 +1821,12 @@ pub fn project_source_opts_profile(
             &vendor_dirs,
         )?;
     } else {
-        for m in root_info.members.iter() {
+        let mut want_members: Vec<String> = root_info.members.clone();
+        if !root_info.default_members.is_empty() {
+            want_members = root_info.default_members.clone();
+        }
+        let member_list: Vec<String> = expand_members(project, &want_members);
+        for m in member_list.iter() {
             let dir = join_rel("", m)?;
             let mmanifest = join_dir(&dir, "Cargo.toml");
             let minfo = project
@@ -1645,6 +1955,7 @@ pub fn compile_project_opts_profile(
         line: e.line,
         col: e.col,
         phase: compiler::phase_name(e.phase).to_string(),
+        len: e.len,
     })
 }
 

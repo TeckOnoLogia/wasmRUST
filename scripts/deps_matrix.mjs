@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { writeZipStore } from './selfhost_zip.mjs';
+import { createHash } from 'node:crypto';
 
 const TMP = join(tmpdir(), 'wasmrustwasm_f2f7');
 rmSync(TMP, { recursive: true, force: true });
@@ -56,6 +57,15 @@ pub extern "C" fn run(n: i32) -> i32 {
     'vendor/libv/src/lib.rs': 'pub fn libv_value() -> i32 {\n    11\n}\n',
 };
 
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+files['vendor/libv/.cargo-checksum.json'] = JSON.stringify({
+    files: {
+        'Cargo.toml': sha256(files['vendor/libv/Cargo.toml']),
+        'src/lib.rs': sha256(files['vendor/libv/src/lib.rs']),
+    },
+    package: '0'.repeat(64),
+});
+
 const zip = join(TMP, 'deps.zip');
 writeFileSync(
     zip,
@@ -104,6 +114,32 @@ try {
     unixErr = String(e.stderr ?? '');
 }
 
+const badFiles = {
+    ...files,
+    'vendor/libv/.cargo-checksum.json': JSON.stringify({
+        files: {
+            'Cargo.toml': sha256(files['vendor/libv/Cargo.toml']),
+            'src/lib.rs': '0'.repeat(64),
+        },
+        package: '0'.repeat(64),
+    }),
+};
+const badZip = join(TMP, 'deps_bad.zip');
+writeFileSync(
+    badZip,
+    writeZipStore(
+        Object.entries(badFiles).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })),
+    ),
+);
+let checksumErr = '';
+try {
+    execFileSync('target/debug/wasmrustwasm', ['build', badZip, '-o', join(TMP, 'bad_out.zip')], {
+        stdio: 'pipe',
+    });
+} catch (e) {
+    checksumErr = String(e.stderr ?? '');
+}
+
 const off = build('off', []);
 const on = build('on', ['--features', 'bonus']);
 const valueOff = await runValue(off.wasm, 10);
@@ -115,6 +151,8 @@ const checks = {
     target_wasm32_dep_aktiv: valueOff === 24,
     unix_dep_inaktiv: unixErr.includes('unix_value'),
     vendor_fallback: valueOff === 24,
+    checksum_ok: valueOff === 24,
+    checksum_mismatch_rejected: checksumErr.includes('vendor-checksum'),
 };
 const report = {
     schema: 1,
@@ -122,7 +160,12 @@ const report = {
     generated: new Date().toISOString(),
     project: files,
     checks,
-    values: { ohne_features: valueOff, mit_bonus: valueOn, unix_dep_fehlermeldung: unixErr.trim().slice(0, 200) },
+    values: {
+        ohne_features: valueOff,
+        mit_bonus: valueOn,
+        unix_dep_fehlermeldung: unixErr.trim().slice(0, 200),
+        checksum_fehlermeldung: checksumErr.trim().slice(0, 200),
+    },
     expected: { ohne_features: 24, mit_bonus: 31 },
     ok: Object.values(checks).every(Boolean),
 };

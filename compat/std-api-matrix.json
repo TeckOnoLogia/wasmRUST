@@ -2,15 +2,25 @@
   "schema": 1,
   "release": "1.100.0",
   "source": "rust-src",
-  "rustSrcPath": "<rust-src>",
+  "rustSrcPath": "~/.rustup/toolchains/1.100.0-aarch64-apple-darwin/lib/rustlib/src/rust/library",
   "crates": {
     "core": {
       "files": 291,
-      "items": 3761,
-      "fn_count": 2601,
+      "items": 3832,
+      "fn_count": 2602,
       "const_count": 291,
       "static_count": 1,
       "use_count": 293,
+      "pub_lines": 3994,
+      "fields": 65,
+      "macros": 65,
+      "safe_fns": 0,
+      "auto_traits": 7,
+      "impls": 11,
+      "extern_crates": 0,
+      "macro_generated": 14,
+      "unclassified": 0,
+      "unclassified_samples": [],
       "modules": 291
     },
     "alloc": {
@@ -20,6 +30,16 @@
       "const_count": 1,
       "static_count": 0,
       "use_count": 93,
+      "pub_lines": 1056,
+      "fields": 6,
+      "macros": 0,
+      "safe_fns": 0,
+      "auto_traits": 0,
+      "impls": 1,
+      "extern_crates": 0,
+      "macro_generated": 0,
+      "unclassified": 0,
+      "unclassified_samples": [],
       "modules": 95
     },
     "std": {
@@ -29,16 +49,45 @@
       "const_count": 3089,
       "static_count": 5,
       "use_count": 657,
+      "pub_lines": 10419,
+      "fields": 1070,
+      "macros": 8,
+      "safe_fns": 56,
+      "auto_traits": 0,
+      "impls": 32,
+      "extern_crates": 1,
+      "macro_generated": 10,
+      "unclassified": 0,
+      "unclassified_samples": [],
       "modules": 646
     }
   },
   "totals": {
     "modules": 1032,
-    "items": 14052,
-    "fn_count": 7425,
+    "items": 14123,
+    "fn_count": 7426,
     "const_count": 3381,
     "static_count": 6,
     "use_count": 1043
+  },
+  "coverage": {
+    "files": 1032,
+    "module_entries": 1032,
+    "file_module_ratio": 100,
+    "pub_lines": 15469,
+    "classified_lines": 15469,
+    "unclassified_lines": 0,
+    "unclassified_samples": [],
+    "categories": {
+      "items": 14123,
+      "fields": 1141,
+      "macros": 73,
+      "safe_fns": 56,
+      "auto_traits": 7,
+      "impls": 44,
+      "extern_crates": 1,
+      "macro_generated": 24
+    }
   },
   "modules": {
     "alloc": {
@@ -1455,6 +1504,7 @@
       ],
       "enums": [],
       "traits": [
+        "Allocator",
         "AllocatorClone",
         "GlobalAllocator",
         "StaticAllocator"
@@ -1720,7 +1770,10 @@
     "core::borrow": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Borrow",
+        "BorrowMut"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -1888,8 +1941,10 @@
       ],
       "enums": [],
       "traits": [
+        "Clone",
         "CloneToUninit",
         "Share",
+        "TrivialClone",
         "UseCloned"
       ],
       "types": [],
@@ -1920,7 +1975,12 @@
       "enums": [
         "Ordering"
       ],
-      "traits": [],
+      "traits": [
+        "Eq",
+        "Ord",
+        "PartialEq",
+        "PartialOrd"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 20,
@@ -1944,7 +2004,9 @@
     "core::cmp::clamp": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "ClampBounds"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -1968,7 +2030,14 @@
     "core::convert": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "AsMut",
+        "AsRef",
+        "From",
+        "Into",
+        "TryFrom",
+        "TryInto"
+      ],
       "types": [
         "Infallible"
       ],
@@ -1994,7 +2063,9 @@
     "core::default": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Default"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -2255,7 +2326,7 @@
       ],
       "types": [],
       "unions": [],
-      "fn_count": 0,
+      "fn_count": 1,
       "const_count": 0,
       "static_count": 0,
       "mods": [],
@@ -2444,7 +2515,8 @@
       "traits": [
         "BuiltinDeref",
         "ChangePointee",
-        "FloatPrimitive"
+        "FloatPrimitive",
+        "IntegerPrimitive"
       ],
       "types": [],
       "unions": [],
@@ -2457,7 +2529,12 @@
     "core::intrinsics::fallback": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "CarryingMulAdd",
+        "CarrylessMul",
+        "DisjointBitOr",
+        "FunnelShift"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -3192,7 +3269,9 @@
     "core::iter::range": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Step"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -3366,7 +3445,10 @@
     "core::iter::traits::accum": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Product",
+        "Sum"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -3380,7 +3462,8 @@
       "enums": [],
       "traits": [
         "Extend",
-        "FromIterator"
+        "FromIterator",
+        "IntoIterator"
       ],
       "types": [],
       "unions": [],
@@ -3393,7 +3476,9 @@
     "core::iter::traits::double_ended": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "DoubleEndedIterator"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -3419,7 +3504,9 @@
     "core::iter::traits::iterator": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Iterator"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -3434,7 +3521,9 @@
       "traits": [
         "FusedIterator",
         "InPlaceIterable",
-        "TrustedFused"
+        "TrustedFused",
+        "TrustedLen",
+        "TrustedStep"
       ],
       "types": [],
       "unions": [],
@@ -3492,6 +3581,7 @@
         "CoerceShared",
         "ConstParamTy_",
         "Copy",
+        "Destruct",
         "DiscriminantKind",
         "MetaSized",
         "PointeeSized",
@@ -4367,7 +4457,19 @@
     "core::ops::arith": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Add",
+        "AddAssign",
+        "Div",
+        "DivAssign",
+        "Mul",
+        "MulAssign",
+        "Neg",
+        "Rem",
+        "RemAssign",
+        "Sub",
+        "SubAssign"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -4395,7 +4497,19 @@
     "core::ops::bit": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "BitAnd",
+        "BitAndAssign",
+        "BitOr",
+        "BitOrAssign",
+        "BitXor",
+        "BitXorAssign",
+        "Not",
+        "Shl",
+        "ShlAssign",
+        "Shr",
+        "ShrAssign"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -4438,6 +4552,8 @@
       "structs": [],
       "enums": [],
       "traits": [
+        "Deref",
+        "DerefMut",
         "DerefPure",
         "LegacyReceiver",
         "Receiver"
@@ -4453,7 +4569,9 @@
     "core::ops::drop": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Drop"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -4466,6 +4584,9 @@
       "structs": [],
       "enums": [],
       "traits": [
+        "Fn",
+        "FnMut",
+        "FnOnce",
         "FnPtr"
       ],
       "types": [
@@ -4481,7 +4602,10 @@
     "core::ops::index": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "Index",
+        "IndexMut"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -4515,7 +4639,11 @@
         "Bound",
         "OneSidedRangeBound"
       ],
-      "traits": [],
+      "traits": [
+        "IntoBounds",
+        "OneSidedRange",
+        "RangeBounds"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 16,
@@ -4529,7 +4657,11 @@
         "Yeet"
       ],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "FromResidual",
+        "Residual",
+        "Try"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 2,
@@ -4692,7 +4824,9 @@
     "core::pat": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "RangePattern"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,
@@ -4709,6 +4843,7 @@
       ],
       "enums": [],
       "traits": [
+        "PinDerefMutHelper",
         "PinSafePointer"
       ],
       "types": [],
@@ -5415,7 +5550,9 @@
     "core::str::traits": {
       "structs": [],
       "enums": [],
-      "traits": [],
+      "traits": [
+        "FromStr"
+      ],
       "types": [],
       "unions": [],
       "fn_count": 0,

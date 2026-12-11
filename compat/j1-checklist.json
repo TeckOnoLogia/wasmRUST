@@ -1,27 +1,70 @@
 {
   "schema": 1,
   "kind": "j1-checklist",
-  "generated": "2026-12-04T21:14:45.108Z",
+  "generated": "2026-12-11T19:38:37.865Z",
   "release": "1.100.0",
   "goal_synced": true,
   "suites": {
-    "iterators": 22,
+    "bits": 1,
+    "bounds": 5,
+    "codegen_run": 2,
     "collections": 44,
-    "format": 33,
+    "compile_fail": 158,
+    "cow": 3,
+    "differential": 1,
+    "format": 34,
+    "generics": 17,
+    "ir_arena": 5,
+    "ir_emit": 15,
+    "iterators": 22,
     "patterns": 11,
+    "rc_cell": 9,
+    "regressions": 582,
+    "rust100_compare": 1,
+    "self_translation": 3,
+    "selfhost": 10,
+    "size_report": 1,
+    "t3_corpus": 1,
     "traits": 17,
-    "regressions": 380,
-    "compile_fail": 124,
+    "wasmenc": 6,
+    "unit": 5,
     "e2e": 56
   },
+  "mapping": {
+    "compiler_tests": 953,
+    "compiler_passed": 942,
+    "compiler_ignored": 11,
+    "language_suites": [
+      "iterators",
+      "collections",
+      "format",
+      "patterns",
+      "traits",
+      "regressions",
+      "compile_fail",
+      "bits",
+      "bounds",
+      "generics",
+      "rc_cell"
+    ],
+    "language_tests": 900,
+    "infrastructure_tests": 53,
+    "unmapped_compiler_tests": 0
+  },
   "suite_samples": {
-    "iterators": [
-      "for_split_continue",
-      "for_split_iterator",
-      "iter_fold_i64_f64_und_capture",
-      "iter_fold_lehnt_falsche_closure_ab",
-      "iter_fold_summe_und_maximum",
-      "iter_map_fold_sum_kette"
+    "bits": [
+      "float_bits_intrinsics"
+    ],
+    "bounds": [
+      "str_slice_bounds",
+      "vec_capacity_overflow_traps",
+      "vec_elem_len_bounds",
+      "vec_read_bounds_named_vvec_bytes",
+      "vec_store_bounds_skalar_byte_named_vvec"
+    ],
+    "codegen_run": [
+      "compiles_and_executes_in_wasm",
+      "lehnt_nicht_teilmenge_ab"
     ],
     "collections": [
       "binaryheap_pop_peek_max",
@@ -31,6 +74,22 @@
       "btreemap_string_werte",
       "btreeset_builtins"
     ],
+    "compile_fail": [
+      "array_argument_laenge_mismatch_lehnt_ab",
+      "array_call_rueckgabe_laenge_mismatch_lehnt_ab",
+      "array_call_variable_laenge_mismatch_lehnt_ab",
+      "array_laenge_division_durch_null_lehnt_ab",
+      "array_laenge_negativ_lehnt_ab",
+      "array_laenge_nicht_literal_lehnt_ab"
+    ],
+    "cow": [
+      "cow_borrowed_owned_into_owned",
+      "cow_funktion_mit_lifetime",
+      "cow_slice_typfehler_lehnt_ab"
+    ],
+    "differential": [
+      "differential_native_vs_wasm"
+    ],
     "format": [
       "debug_container_vec_option",
       "debug_container_weitere_elemtypen",
@@ -38,6 +97,37 @@
       "debug_float_und_i64",
       "debug_format_derive_struct_enum",
       "debug_ohne_derive_lehnt_ab"
+    ],
+    "generics": [
+      "generics_enum_zwei_typparameter",
+      "generics_funktionen_mit_vec_und_option_parametern",
+      "generics_generische_methoden_enum",
+      "generics_generische_methoden_struct",
+      "generics_generischer_struct_pair",
+      "generics_generisches_enum_wrap"
+    ],
+    "ir_arena": [
+      "lower_alle_beispiele_mit_id_check",
+      "lower_bin_baum_auf_ids",
+      "lower_call_und_fieldids",
+      "lower_if_mit_bloecken",
+      "lower_while_statement"
+    ],
+    "ir_emit": [
+      "check_with_ir_leert_tstmt_baume",
+      "ir_emitter_boxed_parameter",
+      "ir_emitter_boxed_return",
+      "ir_emitter_casts_und_bool",
+      "ir_emitter_enums_und_match",
+      "ir_emitter_fib_und_schleife"
+    ],
+    "iterators": [
+      "for_split_continue",
+      "for_split_iterator",
+      "iter_fold_i64_f64_und_capture",
+      "iter_fold_lehnt_falsche_closure_ab",
+      "iter_fold_summe_und_maximum",
+      "iter_map_fold_sum_kette"
     ],
     "patterns": [
       "at_bind_name_at_wildcard",
@@ -47,6 +137,44 @@
       "match_guard_im_ersten_arm",
       "match_guard_zaehlt_nicht_als_abdeckung"
     ],
+    "rc_cell": [
+      "arc_refcount_match_if_tail",
+      "cell_get_set_replace",
+      "rc_arc_clone_deref_strong_count",
+      "rc_arc_refcount_after_clone",
+      "rc_cell_verschachtelt_lehnt_ab",
+      "rc_refcount_grenzen_lehnen_ab"
+    ],
+    "regressions": [
+      "adapter_chain_trailing_rev_rustc_parity",
+      "addr_cast_chain_writeback",
+      "alloc_grows_memory",
+      "app_findings_enum_init_call_and_chained_len",
+      "array_als_param_und_rueckgabe",
+      "array_const_ausdruck_laenge"
+    ],
+    "rust100_compare": [
+      "rust100_examples_vs_rustc"
+    ],
+    "self_translation": [
+      "lexer_mit_ty_stub",
+      "self_translation_gaps",
+      "typecheck_mit_ty_stub"
+    ],
+    "selfhost": [
+      "native_rust_build_agent",
+      "selfhost_bootstrap_smoke",
+      "selfhost_build_server",
+      "selfhost_cli_compile",
+      "selfhost_core_wall",
+      "selfhost_fixpoint"
+    ],
+    "size_report": [
+      "ir_groessen_budget"
+    ],
+    "t3_corpus": [
+      "t3_korpus_vfs"
+    ],
     "traits": [
       "display_fehlt_lehnt_ab",
       "display_trait_fmt_write_str",
@@ -55,24 +183,16 @@
       "traits_bound_ord_pruefung",
       "traits_bound_unbekannter_trait"
     ],
-    "regressions": [
-      "alloc_grows_memory",
-      "app_findings_enum_init_call_and_chained_len",
-      "array_als_param_und_rueckgabe",
-      "array_const_ausdruck_laenge",
-      "array_if_match_rueckgabe_und_zwei_const_parameter",
-      "array_laenge_null"
-    ],
-    "compile_fail": [
-      "array_argument_laenge_mismatch_lehnt_ab",
-      "array_laenge_division_durch_null_lehnt_ab",
-      "array_laenge_negativ_lehnt_ab",
-      "array_laenge_nicht_literal_lehnt_ab",
-      "array_laenge_ohne_const_parameter_lehnt_ab",
-      "array_literal_laenge_passt_nicht_lehnt_ab"
+    "wasmenc": [
+      "header_bytes",
+      "instructions_match_wasm_encoder",
+      "leb_encodings",
+      "mini_module_runs_in_node",
+      "saturating_trunc_encodings",
+      "section_bytes"
     ]
   },
-  "compile_fail": 124,
+  "compile_fail": 158,
   "corpus": {
     "rust100": 405,
     "apps": 49,
@@ -94,13 +214,15 @@
     {
       "id": "C2",
       "title": "Generics, monomorphization",
-      "status": "partial",
+      "status": "done",
       "suites": [
         "regressions",
-        "iterators"
+        "iterators",
+        "generics",
+        "bits"
       ],
       "note": "generic fn/struct/enum/methods, Vec<T>/Option<T>; const generics open",
-      "goal_status": "partial"
+      "goal_status": "done"
     },
     {
       "id": "C3",
@@ -108,7 +230,8 @@
       "status": "partial",
       "suites": [
         "traits",
-        "format"
+        "format",
+        "rc_cell"
       ],
       "note": "impl for, trait bound subset, Display/Debug subset, {:#}/{:#?}",
       "goal_status": "partial"
@@ -126,12 +249,13 @@
     {
       "id": "C5",
       "title": "Patterns, enums, exhaustiveness",
-      "status": "partial",
+      "status": "done",
       "suites": [
-        "patterns"
+        "patterns",
+        "bounds"
       ],
       "note": "guards, @ binds, exhaustiveness, while-let",
-      "goal_status": "partial"
+      "goal_status": "done"
     },
     {
       "id": "C6",
@@ -185,13 +309,13 @@
     {
       "id": "C11",
       "title": "Error handling, ? chains",
-      "status": "partial",
+      "status": "done",
       "suites": [
         "regressions",
         "compile_fail"
       ],
       "note": "From/Into/TryFrom, From in ? chains, if let Ok/Err (v2.276/277)",
-      "goal_status": "partial"
+      "goal_status": "done"
     },
     {
       "id": "C12",

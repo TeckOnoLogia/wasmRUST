@@ -323,15 +323,6 @@ mod tests {
         assert!(p.contains_key("src/lib.rs"));
     }
 
-    #[test]
-    fn dbg_dup_laenge() {
-        let b = std::fs::read("/tmp/dup.zip").unwrap();
-        let z = zip::ZipArchive::new(std::io::Cursor::new(b)).unwrap();
-        println!("archiv-len={}", z.len());
-        let names: Vec<String> = z.file_names().filter_map(|s| s.ok().map(|c| c.to_string())).collect();
-        println!("names={:?}", names);
-    }
-
     fn put16(v: &mut Vec<u8>, x: u16) {
         v.push(x as u8);
         v.push((x >> 8) as u8);

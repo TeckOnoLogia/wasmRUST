@@ -1225,6 +1225,567 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
+fn partial_ord_vec_option_enum_ohne_derive_lehnt_ab() {
+    let src = r#"enum K { A, B }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Option<K>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    x.xs.push(Some(K::A));
+    y.xs.push(Some(K::B));
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "enum 'K' erfordert derive(PartialOrd)");
+}
+
+#[test]
+fn slice_deref_mut_compound_ohne_vec_lehnt_ab() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct W { a: i32 }
+impl Deref for W {
+    type Target = i32;
+    fn deref(&self) -> &i32 { &self.a }
+}
+impl DerefMut for W {
+    fn deref_mut(&mut self) -> &mut i32 { &mut self.a }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut w: W = W { a: n };
+    (*w)[0] += 1;
+    w.a
+}
+"#;
+    fails(src, "typ hat kein slice-DerefMut auf ein Vec-feld");
+}
+
+#[test]
+fn dyn_ref_struct_field_ohne_impl_lehnt_ab() {
+    let src = r#"trait Shape { fn area(&self) -> i32; }
+struct Sq { s: i32 }
+impl Shape for Sq { fn area(&self) -> i32 { self.s * self.s } }
+struct Foo { q: i32 }
+struct Holder<'a> { sh: &'a dyn Shape, z: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let f: Foo = Foo { q: n };
+    let h: Holder = Holder { sh: &f, z: 1 };
+    h.sh.area() + h.z
+}
+"#;
+    fails(src, "dyn 'Shape': 'Foo' implementiert den trait nicht");
+}
+
+#[test]
+fn typecheck_fehler_span_position() {
+    let src = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    let x: i32 = foo;\n    x\n}\n";
+    let e = compiler::compile(src).err().expect("muss scheitern");
+    assert_eq!(e.phase, compiler::PHASE_TYPECHECK, "{}", e.msg);
+    assert_eq!(e.line, 2, "funktions-position ({}:{}: {})", e.line, e.col, e.msg);
+    assert_eq!(e.col, 19, "funktions-name 'run' ({}:{}: {})", e.line, e.col, e.msg);
+    assert_eq!(e.len, 3, "span-laenge 'run' ({}:{}: {})", e.line, e.col, e.msg);
+    let src2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    let b: bool = n;\n    0\n}\n";
+    let e2 = compiler::compile(src2).err().expect("muss scheitern");
+    assert_eq!(e2.phase, compiler::PHASE_TYPECHECK, "{}", e2.msg);
+    assert_eq!(e2.line, 2, "funktions-position fuer let-fehler: {}", e2.msg);
+    assert_eq!(e2.col, 19);
+    assert_eq!(e2.len, 3);
+    let src3 = "struct D { v: i32 }\nimpl Drop for D {\n    fn drop(&mut self) {\n    }\n}\n#[derive(Clone, Copy)]\nstruct C { v: i32 }\nimpl Drop for C {\n    fn drop(&mut self) {\n    }\n}\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    n\n}\n";
+    let e3 = compiler::compile(src3).err().expect("muss scheitern");
+    assert_eq!(e3.phase, compiler::PHASE_TYPECHECK, "{}", e3.msg);
+    assert_eq!(e3.line, 7, "typdeklaration C: {}", e3.msg);
+    assert_eq!(e3.col, 8);
+    assert_eq!(e3.len, 1);
+}
+
+#[test]
+fn parse_fehler_span_laenge() {
+    let src = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { if n == { 1 } else { 2 } }\n";
+    let e = compiler::compile(src).err().expect("muss scheitern");
+    assert_eq!(e.phase, compiler::PHASE_PARSE, "{}", e.msg);
+    assert_eq!(e.len, 4, "keyword 'else' ({}:{}: {})", e.line, e.col, e.msg);
+    let src2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let x: i32 = == n; x }\n";
+    let e2 = compiler::compile(src2).err().expect("muss scheitern");
+    assert_eq!(e2.phase, compiler::PHASE_PARSE, "{}", e2.msg);
+    assert_eq!(e2.len, 2, "operator '==' ({}:{}: {})", e2.line, e2.col, e2.msg);
+    let src3 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { n + }\n";
+    let e3 = compiler::compile(src3).err().expect("muss scheitern");
+    assert_eq!(e3.phase, compiler::PHASE_PARSE, "{}", e3.msg);
+    assert_eq!(e3.len, 1, "'}}' ({}:{}: {})", e3.line, e3.col, e3.msg);
+}
+
+#[test]
+fn variablenname_suggestion_meinten_sie() {
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let name: i32 = n;
+    let x: i32 = naem + 1;
+    x
+}
+"#;
+    fails(src, "meinten Sie 'name'?");
+    fails(src, "in fn 'run'");
+}
+
+#[test]
+fn funktionsname_suggestion_meinten_sie() {
+    let src = r#"fn helper(a: i32) -> i32 {
+    a + 1
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    helpr(n)
+}
+"#;
+    fails(src, "meinten Sie 'helper'?");
+    fails(src, "in fn 'run'");
+}
+
+#[test]
+fn variablenname_suggestion_bei_keinem_treffer() {
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    zzz + n
+}
+"#;
+    fails(src, "unbekannte variable 'zzz' (in fn 'run'");
+    assert!(!format!("{:?}", compiler::compile(src).err()).contains("meinten Sie"));
+}
+
+#[test]
+fn feldname_suggestion_meinten_sie() {
+    let src = r#"struct P { v: i32, name: String }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p: P = P { v: n, name: String::from("a") };
+    p.nmae.len() as i32
+}
+"#;
+    fails(src, "meinten Sie 'name'?");
+}
+
+#[test]
+fn feldname_suggestion_bei_keinem_treffer() {
+    let src = r#"struct P { v: i32, name: String }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let p: P = P { v: n, name: String::from("a") };
+    p.zzz.len() as i32
+}
+"#;
+    fails(src, "unbekanntes feld 'zzz' (fn");
+}
+
+#[test]
+fn mut_ref_nicht_dyn_feld_lehnt_ab() {
+    let src = r#"struct V { a: &mut i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    n
+}
+"#;
+    fails(src, "&mut feld nur für dyn unterstützt");
+}
+
+#[test]
+fn dyn_struct_field_ohne_impl_lehnt_ab() {
+    let src = r#"trait Shape { fn area(&self) -> i32; }
+struct Sq { s: i32 }
+impl Shape for Sq { fn area(&self) -> i32 { self.s * self.s } }
+struct Foo { q: i32 }
+struct Box2 { sh: Box<dyn Shape> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let b: Box2 = Box2 { sh: Box::new(Foo { q: n }) };
+    b.sh.area()
+}
+"#;
+    fails(src, "dyn 'Shape': 'Foo' implementiert den trait nicht");
+}
+
+#[test]
+fn dyn_struct_field_quelle_lehnt_ab() {
+    let src = r#"trait Shape { fn area(&self) -> i32; }
+struct Sq { s: i32 }
+impl Shape for Sq { fn area(&self) -> i32 { self.s * self.s } }
+struct Box2 { sh: Box<dyn Shape> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut b: Box2 = Box2 { sh: Box::new(Sq { s: n }) };
+    b.sh = Box::new(n);
+    b.sh.area()
+}
+"#;
+    fails(src, "dyn-feld-quelle ist keine struct-variable");
+}
+
+#[test]
+fn slice_deref_mut_range_string_typ_lehnt_ab() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct S { ss: Vec<String> }
+impl Deref for S {
+    type Target = [String];
+    fn deref(&self) -> &[String] { &self.ss }
+}
+impl DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [String] { &mut self.ss[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { ss: Vec::new() };
+    s.ss.push(String::from("a"));
+    s.ss.push(String::from("b"));
+    s.ss.push(String::from("c"));
+    (*s)[0] = 5;
+    s.ss[1].len() as i32
+}
+"#;
+    fails(src, "string-operand nötig");
+}
+
+#[test]
+fn dyn_dispatch_argumentanzahl_lehnt_ab() {
+    let src = r#"trait Shape { fn scaled(&self, k: i32) -> i32; }
+struct Sq { s: i32 }
+impl Shape for Sq { fn scaled(&self, k: i32) -> i32 { self.s * k } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let sq: Sq = Sq { s: n };
+    let a: &dyn Shape = &sq;
+    a.scaled()
+}
+"#;
+    fails(src, "dyn-dispatch: 'scaled' erwartet 1 argument(e), 0 gegeben");
+}
+
+#[test]
+fn dyn_dispatch_argumenttyp_lehnt_ab() {
+    let src = r#"trait Shape { fn scaled(&self, k: i32) -> i32; }
+struct Sq { s: i32 }
+impl Shape for Sq { fn scaled(&self, k: i32) -> i32 { self.s * k } }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let sq: Sq = Sq { s: n };
+    let a: &dyn Shape = &sq;
+    a.scaled(1.5)
+}
+"#;
+    fails(src, "dyn-dispatch: argument 1 ist 'f64', 'i32' erwartet");
+}
+
+#[test]
+fn slice_deref_mut_subslice_vecvec_typ_lehnt_ab() {
+    let src = r#"struct S { vs: Vec<Vec<i32>> }
+impl std::ops::Deref for S {
+    type Target = [Vec<i32>];
+    fn deref(&self) -> &[Vec<i32>] { &self.vs }
+}
+impl std::ops::DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [Vec<i32>] { &mut self.vs[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { vs: Vec::new() };
+    let mut a: Vec<i32> = Vec::new();
+    a.push(n);
+    s.vs.push(a);
+    (*s)[0] = 5;
+    s.vs[1][0]
+}
+"#;
+    fails(src, "struct-literal oder struct-variable als vec-element nötig");
+}
+
+#[test]
+fn slice_deref_mut_subslice_named_typ_lehnt_ab() {
+    let src = r#"struct P { v: i32 }
+struct S { ps: Vec<P> }
+impl std::ops::Deref for S {
+    type Target = [P];
+    fn deref(&self) -> &[P] { &self.ps }
+}
+impl std::ops::DerefMut for S {
+    fn deref_mut(&mut self) -> &mut [P] { &mut self.ps[1..3] }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut s: S = S { ps: Vec::new() };
+    s.ps.push(P { v: n });
+    s.ps.push(P { v: n + 1 });
+    s.ps.push(P { v: n + 2 });
+    (*s)[0] = 5;
+    s.ps[1].v
+}
+"#;
+    fails(src, "struct-literal oder struct-variable als vec-element nötig");
+}
+
+#[test]
+fn slice_deref_mut_ohne_impl_lehnt_ab() {
+    let src = r#"struct V { xs: Vec<i32> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: V = V { xs: Vec::new() };
+    v.xs.push(n);
+    (*v)[0] = 5;
+    v.xs[0]
+}
+"#;
+    fails(src, "typ hat kein slice-DerefMut auf ein Vec-feld (impl fehlt");
+}
+
+#[test]
+fn slice_deref_mut_auf_nicht_vec_lehnt_ab() {
+    let src = r#"use std::ops::{Deref, DerefMut};
+struct V { a: i32 }
+impl Deref for V {
+    type Target = i32;
+    fn deref(&self) -> &i32 { &self.a }
+}
+impl DerefMut for V {
+    fn deref_mut(&mut self) -> &mut i32 { &mut self.a }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut v: V = V { a: n };
+    (*v)[0] = 5;
+    v.a
+}
+"#;
+    fails(src, "typ hat kein slice-DerefMut auf ein Vec-feld (impl fehlt oder ziel ist kein Vec");
+}
+
+#[test]
+fn partial_ord_struct_vec_vec_feld_lehnt_ab() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Vec<i32>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    let mut x1: Vec<i32> = Vec::new();
+    x1.push(n);
+    let mut y1: Vec<i32> = Vec::new();
+    y1.push(n + 1);
+    x.xs.push(x1);
+    y.xs.push(y1);
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "'<' auf Vec<@vvec(i32)>-feldern nicht unterstützt");
+}
+
+#[test]
+fn partial_ord_vec_struct_ohne_derive_lehnt_ab() {
+    let src = r#"struct P { a: i32 }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<P> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    x.xs.push(P { a: n });
+    y.xs.push(P { a: n + 1 });
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "vergleich erfordert derive(PartialOrd)");
+}
+
+#[test]
+fn partial_ord_vec_option_struct_mit_vec_feld_lehnt_ab() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, ys: Vec<i32> }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Option<P>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    x.xs.push(Some(P { a: n, ys: Vec::new() }));
+    y.xs.push(Some(P { a: n + 1, ys: Vec::new() }));
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "Vec-Feld in Vec<Struct> nicht '<'-fähig");
+}
+
+#[test]
+fn partial_ord_vec_struct_mit_vec_feld_lehnt_ab() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct P { a: i32, xs: Vec<i32> }
+#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<P> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    x.xs.push(P { a: n, xs: Vec::new() });
+    y.xs.push(P { a: n + 1, xs: Vec::new() });
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "Vec-Feld in Vec<Struct> nicht '<'-fähig");
+}
+
+#[test]
+fn partial_ord_vec_vec_feld_lehnt_ab() {
+    let src = r#"#[derive(PartialEq, PartialOrd)]
+struct V { xs: Vec<Vec<i32>> }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut x: V = V { xs: Vec::new() };
+    let mut y: V = V { xs: Vec::new() };
+    x.xs.push(vec![n]);
+    y.xs.push(vec![n + 1]);
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "'<' auf Vec<@vvec(i32)>-feldern nicht unterstützt");
+}
+
+#[test]
+fn partial_ord_enum_option_vec_payload_lehnt_ab() {
+    let src = r#"enum K2 { A, B(i32) }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B(Vec<Vec<K2>>) }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Option<Vec<K>>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut i1: Vec<K2> = Vec::new();
+    i1.push(K2::B(n));
+    let mut i2: Vec<K2> = Vec::new();
+    i2.push(K2::B(n + 1));
+    let mut xs: Vec<K> = Vec::new();
+    xs.push(K::B(vec![i1]));
+    let mut ys: Vec<K> = Vec::new();
+    ys.push(K::B(vec![i2]));
+    let x: E = E::B(Some(xs));
+    let y: E = E::B(Some(ys));
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "typ 'K2': vergleich erfordert derive(PartialOrd)");
+}
+
+#[test]
+fn partial_ord_enum_vec_payload_lehnt_ab() {
+    let src = r#"enum K2 { A, B(i32) }
+#[derive(PartialEq, PartialOrd)]
+enum K { A, B(Vec<Vec<K2>>) }
+#[derive(PartialEq, PartialOrd)]
+enum E { A, B(Vec<K>) }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut i1: Vec<K2> = Vec::new();
+    i1.push(K2::B(n));
+    let mut i2: Vec<K2> = Vec::new();
+    i2.push(K2::B(n + 1));
+    let mut xs: Vec<K> = Vec::new();
+    xs.push(K::B(vec![i1]));
+    let mut ys: Vec<K> = Vec::new();
+    ys.push(K::B(vec![i2]));
+    let x: E = E::B(xs);
+    let y: E = E::B(ys);
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "typ 'K2': vergleich erfordert derive(PartialOrd)");
+}
+
+#[test]
+fn partial_ord_ohne_derive_lehnt_ab() {
+    let src = r#"struct P { a: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let x: P = P { a: n };
+    let y: P = P { a: n + 1 };
+    if x < y { 1 } else { 0 }
+}
+"#;
+    fails(src, "typ 'P': vergleich erfordert derive(PartialOrd)");
+}
+
+#[test]
+fn bound_clone_ohne_derive_lehnt_ab() {
+    let src = r#"struct NC { x: i32 }
+fn f<T: Clone>(x: T) -> i32 { 1 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(NC { x: n }) }
+"#;
+    fails(src, "typ 'NC' implementiert 'Clone' nicht");
+}
+
+#[test]
+fn bound_partial_eq_ohne_derive_lehnt_ab() {
+    let src = r#"struct P { x: i32 }
+fn same<T: PartialEq>(a: T, b: T) -> bool { a == b }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    if same(P { x: n }, P { x: n }) { 1 } else { 0 }
+}
+"#;
+    fails(src, "typ 'P' implementiert 'PartialEq' nicht");
+}
+
+#[test]
+fn bound_partial_ord_ohne_derive_lehnt_ab() {
+    let src = r#"struct P { x: i32 }
+fn f<T: PartialOrd>(x: T) -> i32 { 1 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(P { x: n }) }
+"#;
+    fails(src, "typ 'P' implementiert 'PartialOrd' nicht");
+}
+
+#[test]
+fn bound_copy_ohne_derive_lehnt_ab() {
+    let src = r#"struct P { x: i32 }
+fn f<T: Copy>(x: T) -> T { x }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { let p = f(P { x: n }); p.x }
+"#;
+    fails(src, "typ 'P' implementiert 'Copy' nicht");
+}
+
+#[test]
+fn array_call_variable_laenge_mismatch_lehnt_ab() {
+    let src = r#"fn take3(a: [i32; 3]) -> i32 {
+    a[0]
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let a: [i32; 2] = [n, 1];
+    take3(a)
+}
+"#;
+    fails(src, "argument 0: variable 'a' hat array-länge 2, 3 erwartet");
+}
+
+#[test]
+fn array_call_rueckgabe_laenge_mismatch_lehnt_ab() {
+    let src = r#"fn make2(n: i32) -> [i32; 2] {
+    [n, 1]
+}
+
+fn take3(a: [i32; 3]) -> i32 {
+    a[0]
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    take3(make2(n))
+}
+"#;
+    fails(src, "argument 0: rückgabe-array-länge 3 erwartet, fn 'make2' liefert 2");
+}
+
+#[test]
 fn array_laenge_division_durch_null_lehnt_ab() {
     let src = r#"const K: usize = 6;
 
@@ -1490,9 +2051,13 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
-fn generisches_struct_argument_muss_variable_sein() {
+fn generisches_struct_argument_aus_aufruf() {
     let src = r#"struct P {
     x: i32,
+}
+
+fn mk(n: i32) -> P {
+    P { x: n }
 }
 
 fn idp<T>(v: T) -> T {
@@ -1501,11 +2066,11 @@ fn idp<T>(v: T) -> T {
 
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
-    let b: P = idp(P { x: n });
+    let b: P = idp(mk(n));
     b.x
 }
 "#;
-    fails(src, "generisches argument muss eine struct/enum-variable sein");
+    compiler::compile(src).expect("generisches argument aus aufruf");
 }
 
 #[test]
@@ -2391,7 +2956,7 @@ fn lint_attr_unbekannt_lehnt_ab() {
 }
 
 #[test]
-fn matches_nested_wildcard_lehnt_ab() {
+fn matches_nested_bind_payload_erlaubt() {
     let src = r#"#[derive(Clone, PartialEq)]
 enum Inner { U, W, M(i32) }
 #[derive(Clone, PartialEq)]
@@ -2403,12 +2968,7 @@ pub extern "C" fn run(n: i32) -> i32 {
     n
 }
 "#;
-    let e = compiler::compile(src).expect_err("nested wildcard-muster muss abgelehnt werden");
-    assert!(
-        e.msg.contains("verschachteltes matches!-muster"),
-        "meldung: {}",
-        e.msg
-    );
+    compiler::compile(src).expect("nested bind-payload ist in matches! ein wildcard");
 }
 
 #[test]

@@ -8,10 +8,10 @@ production path). It can compile itself (fixpoint).
 
 ## Is this already 1.0?
 
-No. The current state is an **Early Preview** (v2.613). T0/T1 are
+No. The current state is an **Early Preview** (v2.704). T0/T1 are
 production-usable; T2/T3 and native signing are being expanded. The
-goal.md metric is at **29.4% "done" / 63.0% weighted** (as of
-v2.613); this is deliberately counted conservatively (whole work packages).
+goal.md metric is at **51.8% "done" / 75.9% weighted** (as of
+v2.704); this is deliberately counted conservatively (whole work packages).
 (`goal.md` is internal and not part of this public snapshot.)
 
 ## When is the next public snapshot?
@@ -45,6 +45,10 @@ wasmrustwasm build project.zip -o out.zip
 `build.rs`, proc macros, native link dependencies, and similar
 build-time dependencies. They are **rejected** in the 1.0 contract;
 `--allow-unsupported` forces the attempt but is not a support promise.
+Since v2.654 the J2 report lists `proc-macros` and `build.rs` explicitly as
+**documented boundaries** (not open work): they require rustc/cargo-side
+expansion, while the selfhost path is deliberately cargo-free and the T4
+gate rejects them by design.
 
 ## Why is the WASM file so large?
 

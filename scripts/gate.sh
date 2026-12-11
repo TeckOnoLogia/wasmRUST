@@ -2,6 +2,7 @@
 # Gate-Stufen für Batches (siehe docs/testing.md).
 #   scripts/gate.sh --quick [test-datei ...]   Build + gezielte Tests + compiler + rust100 + Selfhost-Smoke/Whole
 #   scripts/gate.sh --full                      zusätzlich ./scripts/check_all.sh
+#   scripts/gate.sh --extended                  --full + regressions_oracle_audit.mjs (rustc-Gegenprobe)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
@@ -11,6 +12,7 @@ tests=()
 for a in "$@"; do
   case "$a" in
     --full) mode="full" ;;
+    --extended) mode="extended" ;;
     --quick) mode="quick" ;;
     *) tests+=("$a") ;;
   esac
@@ -52,10 +54,20 @@ echo "== selfhost whole =="
 if $CARGO test -p compiler --test selfhost selfhost_whole_wall -- --ignored --nocapture >/tmp/gate_whole.log 2>&1; then ok "selfhost_whole_wall"; else bad "selfhost_whole_wall"; fi
 grep -E '^whole: ' /tmp/gate_whole.log | head -1 | sed 's/^/     /'
 
-if [ "$mode" = "full" ]; then
+if [ "$mode" = "full" ] || [ "$mode" = "extended" ]; then
   echo "== check_all =="
   if ./scripts/check_all.sh >/tmp/gate_all.log 2>&1; then ok "check_all"; else bad "check_all"; fi
   grep -E 'stage_|Browser-Smoke|ALL GREEN|FAILED' /tmp/gate_all.log | tail -6 | sed 's/^/     /'
+fi
+
+if [ "$mode" = "extended" ]; then
+  echo "== regressions oracle audit (rustc) =="
+  if node scripts/regressions_oracle_audit.mjs --quiet >/tmp/gate_audit.log 2>&1; then
+    ok "regressions_oracle_audit"
+  else
+    bad "regressions_oracle_audit"
+  fi
+  tail -1 /tmp/gate_audit.log | sed 's/^/     /'
 fi
 
 if [ "$fail" != "0" ]; then echo; echo "GATE FAIL"; exit 1; fi

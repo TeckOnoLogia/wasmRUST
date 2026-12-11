@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasmrustwasm.dev/schema/b5-protocol.json",
+  "title": "wasmRUSTwasm build server and daemon protocol",
+  "description": "Build server HTTP endpoints and the line-delimited JSON-RPC daemon.",
+  "oneOf": [
+    { "$ref": "#/$defs/BuildServerHealth" },
+    { "$ref": "#/$defs/BuildServerCapabilities" },
+    { "$ref": "#/$defs/ProbeResult" },
+    { "$ref": "#/$defs/DaemonRequest" },
+    { "$ref": "#/$defs/DaemonResponse" }
+  ],
+  "$defs": {
+    "BuildServerHealth": {
+      "type": "object",
+      "required": ["ok", "service", "workers", "active", "queued", "cache", "builds"],
+      "properties": {
+        "ok": { "const": true },
+        "service": { "const": "wasmrustwasm-build-server" },
+        "workers": { "type": "integer", "minimum": 1 },
+        "active": { "type": "integer", "minimum": 0 },
+        "queued": { "type": "integer", "minimum": 0 },
+        "cache": { "type": "integer", "minimum": 0 },
+        "cacheDir": { "type": "string" },
+        "diskCache": { "type": "boolean" },
+        "diskFiles": { "type": "integer", "minimum": 0 },
+        "cacheMaxFiles": { "type": "integer", "minimum": 0 },
+        "builds": { "type": "integer", "minimum": 0 },
+        "quota": {},
+        "rateLimit": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "BuildServerCapabilities": {
+      "type": "object",
+      "required": ["service", "targets", "outputs", "backend", "maxBody", "workers", "native"],
+      "properties": {
+        "service": { "const": "wasmrustwasm-build-server" },
+        "targets": { "type": "array", "items": { "type": "string" }, "contains": { "const": "wasm32-unknown-unknown" } },
+        "outputs": { "type": "array", "items": { "type": "string" } },
+        "backend": { "const": "wasmrustwasm" },
+        "maxBody": { "type": "integer", "minimum": 1024 },
+        "workers": { "type": "integer", "minimum": 1 },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "cacheLimit": { "type": "integer", "minimum": 0 },
+        "rateLimit": { "type": "integer", "minimum": 0 },
+        "diskCache": { "type": "boolean" },
+        "diskFiles": { "type": "integer", "minimum": 0 },
+        "cacheMaxFiles": { "type": "integer", "minimum": 0 },
+        "native": { "type": "boolean" },
+        "host": {
+          "type": "object",
+          "required": ["platform", "arch"],
+          "properties": { "platform": { "type": "string" }, "arch": { "type": "string" } }
+        },
+        "toolchains": { "type": "object" },
+        "nativeTargets": { "type": "object" }
+      }
+    },
+    "ProbeResult": {
+      "type": "object",
+      "required": ["tier", "manifest"],
+      "properties": {
+        "tier": { "type": "string" },
+        "manifest": { "type": "string" },
+        "name": { "type": "string" },
+        "dependencies": { "type": "array" },
+        "buildScript": { "type": "boolean" },
+        "lockfile": { "type": "boolean" }
+      }
+    },
+    "DaemonRequest": {
+      "type": "object",
+      "required": ["id", "method"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "method": { "enum": ["ping", "check", "probe", "build", "native"] },
+        "params": { "type": "object" }
+      }
+    },
+    "DaemonResponse": {
+      "type": "object",
+      "required": ["id", "ok"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "ok": { "type": "boolean" },
+        "result": {},
+        "wasm_bytes": { "type": "integer", "minimum": 0 },
+        "out": { "type": "string" },
+        "files": { "type": "integer", "minimum": 0 },
+        "error": { "type": "string" },
+        "diagnostics": { "type": "array" }
+      }
+    }
+  }
+}

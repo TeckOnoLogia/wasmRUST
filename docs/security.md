@@ -1,6 +1,6 @@
 # Security and reporting
 
-**As of:** v2.613 (2026-12-04) · **Status:** Early Preview
+**As of:** v2.704 (2026-12-10) · **Status:** Early Preview
 
 wasmRUST is a compiler for a defined Rust subset. This document describes the
 security status, the reporting process, and the intentionally accepted limits.
@@ -18,9 +18,9 @@ Support covers the latest public Friday snapshot
 
 ## Current status
 
-- Security suite: **480 cases / 471 PASS / 0 FINDING / 9 INFO**
+- Security suite: **480 cases / 474 PASS / 0 FINDING / 6 INFO**
   (`compat/security-report.json`, strict green).
-- The 9 INFO cases are documented limits (including sandbox/toolchain
+- The 6 INFO cases are documented limits (including sandbox/toolchain
   assumptions), not open findings.
 - Native binaries are **unsigned**; checksums are in
   `dist/SHA256SUMS`. macOS/Windows may therefore show warnings.

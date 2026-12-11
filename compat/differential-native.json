@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "kind": "differential-native",
+  "generated_unix": 1797017585,
+  "scope": {"compared_exports": 327, "total_exports": 434, "compared_lines": 319},
+  "mismatches": 0,
+  "ok": true,
+  "excluded": {"total": 107, "caller_only": 5, "caller_only_names": ["mutenum","mutf","muts2","vprm","y_mutstr"], "by_code": {"E0308":{"count":58,"example":": mismatched types @ konst2"},"E0277":{"count":56,"example":": cannot subtract `i32` from `i64` @ konst2"},"E0507":{"count":14,"example":": cannot move out of index of `Vec<String>` @ svfield"},"E0382":{"count":3,"example":": use of moved value: `a` @ st"},"E0599":{"count":2,"example":": no method named `is_ascii_digit` found for type `i32` in the current scope @ ascii"},"E0433":{"count":1,"example":": cannot find type `Math` in this scope @ mix2"},"E0604":{"count":1,"example":": only `u8` can be cast as `char`, not `i32` @ ascii"},"E0606":{"count":1,"example":": casting `&i64` as `i32` is invalid @ x_vecsum"}}},
+  "note": "rustc-native-oracle; exclusions are native-normalization gaps, not wasm mismatches"
+}

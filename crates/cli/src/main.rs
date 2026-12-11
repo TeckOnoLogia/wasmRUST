@@ -205,6 +205,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
             line,
             col,
             phase,
+            len,
         }) => {
             let diag = Diag {
                 code: phase_code_of(&phase).to_string(),
@@ -212,6 +213,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
                 msg,
                 line,
                 col,
+                len,
             };
             if json {
                 println!("{{\"ok\":false,\"diagnostics\":[{}]}}", diag.json());
@@ -227,6 +229,7 @@ fn run_build(args: &[String]) -> Result<(), String> {
                     msg: format!("{e}"),
                     line: 0,
                     col: 0,
+                    len: 0,
                 };
                 println!("{{\"ok\":false,\"diagnostics\":[{}]}}", diag.json());
                 return Err(String::new());
@@ -405,6 +408,7 @@ pub(crate) struct Diag {
     pub(crate) msg: String,
     pub(crate) line: usize,
     pub(crate) col: usize,
+    pub(crate) len: usize,
 }
 
 pub(crate) fn phase_code_of(name: &str) -> &'static str {
@@ -421,12 +425,13 @@ pub(crate) fn phase_code_of(name: &str) -> &'static str {
 impl Diag {
     fn json(&self) -> String {
         format!(
-            "{{\"code\":{},\"phase\":{},\"message\":{},\"line\":{},\"col\":{}}}",
+            "{{\"code\":{},\"phase\":{},\"message\":{},\"line\":{},\"col\":{},\"len\":{}}}",
             json_str(&self.code),
             json_str(&self.phase),
             json_str(&self.msg),
             self.line,
-            self.col
+            self.col,
+            self.len
         )
     }
 
@@ -451,6 +456,7 @@ fn compile_source(src: &str) -> Result<usize, Diag> {
             msg: e.msg,
             line: e.line,
             col: e.col,
+            len: e.len,
         }),
     }
 }
@@ -532,6 +538,7 @@ fn cli_expand_includes(input: &str, text: &str) -> Result<String, Diag> {
         msg: m,
         line: 0,
         col: 0,
+        len: 0,
     })
 }
 
@@ -543,6 +550,7 @@ pub(crate) fn project_source(input: &str) -> Result<String, Diag> {
             msg: format!("{input} lesen: {e}"),
             line: 0,
             col: 0,
+            len: 0,
         })?;
         return cli_expand_includes(input, &text);
     }
@@ -552,6 +560,7 @@ pub(crate) fn project_source(input: &str) -> Result<String, Diag> {
         msg,
         line: 0,
         col: 0,
+        len: 0,
     })?;
     backend_wasmrustwasm::project_source(&project).map_err(|e| Diag {
         code: String::from("E001"),
@@ -559,6 +568,7 @@ pub(crate) fn project_source(input: &str) -> Result<String, Diag> {
         msg: format!("{e}"),
         line: 0,
         col: 0,
+        len: 0,
     })
 }
 
@@ -586,8 +596,8 @@ fn probe_cargo(text: &str, label: &str, build_script: bool, lockfile: bool) -> R
                 build_decl_path = bs.to_string();
             }
         } else if let Some(bb) = bv.as_bool() {
+            build_script_eff = bb;
             if bb {
-                build_script_eff = true;
                 build_decl_path = String::from("true");
             }
         }
@@ -832,10 +842,11 @@ fn merge_workspace(
     project: &zipio::Project,
     root_text: &str,
 ) -> Result<(), String> {
-    let members = workspace_members(root_text);
-    if members.is_empty() {
+    let members_raw = workspace_members(root_text);
+    if members_raw.is_empty() {
         return Ok(());
     }
+    let members = backend_wasmrustwasm::expand_members(project, &members_raw);
     let mut list: Vec<serde_json::Value> = Vec::new();
     let mut worst: u8 = tier_rank(v.get("tier").and_then(|t| t.as_str()).unwrap_or("T4"));
     let mut reasons: Vec<String> = Vec::new();
@@ -864,7 +875,11 @@ fn merge_workspace(
         if rank > worst {
             worst = rank;
         }
-        if bs {
+        if mv
+            .get("buildScript")
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false)
+        {
             build_script = true;
         }
         let mreason = mv
@@ -1397,6 +1412,7 @@ fn e001_diag(msg: String) -> Diag {
         msg,
         line: 0,
         col: 0,
+        len: 0,
     }
 }
 

@@ -83,8 +83,8 @@ GitHub Pages project site `/repo/builder/` + `/repo/dist/`
   including usage; **“Projekt zurücksetzen”** clears the current project state
   (OPFS + localStorage); the version list can be deleted separately.
 - **Local versions:** up to 8 snapshots in `localStorage` (name, files,
-  active file, time); save/restore/delete/export as JSON.
-  No cloud, no external services.
+  active file, time); save/restore/delete/export/import as JSON with path
+  sanitizing. No cloud, no external services.
 - **Opt-in diagnostics:** off by default; local ring buffer (max. 50
   events) with build duration/sizes/memory/phase/error length, without
   source, URLs, project names, or error texts. Export/delete only on click.
@@ -111,7 +111,7 @@ GitHub Pages project site `/repo/builder/` + `/repo/dist/`
   not a mobile scenario.
 - Versions are stored locally in `localStorage` (max 8, ~4 MB total limit);
   export is the transfer path. No cloud.
-- Diagnostic telemetry is opt-in and local; no PII, no network calls.
+- Diagnostic telemetry is opt-in and local; no PII, no network calls. Error reports are exported on click and contain only sanitized fields; "Alles löschen" removes events and the opt-in flag (`clearTelemetryData`).
 - Tested with Chrome (headless smoke in `scripts/browser_smoke.mjs`, in `check_all`),
   Firefox (Playwright), and WebKit (Playwright 27.2). WebKit starts the builder,
   but traps with the current compiler on function calls (Wasm stack/

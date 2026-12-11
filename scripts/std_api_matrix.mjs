@@ -71,16 +71,22 @@ function addUnique(arr, value) {
 }
 
 const fnRe =
-    /^pub\s+(?:const\s+)?(?:unsafe\s+)?(?:async\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)/;
+    /^pub\s+(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const structRe = /^pub\s+struct\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const enumRe = /^pub\s+enum\s+([A-Za-z_][A-Za-z0-9_]*)/;
-const traitRe = /^pub\s+(?:unsafe\s+)?trait\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const traitRe = /^pub\s+(?:const\s+)?(?:unsafe\s+)?trait\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const typeRe = /^pub\s+type\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const unionRe = /^pub\s+union\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const constRe = /^pub\s+const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:/;
 const staticRe = /^pub\s+static\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/;
 const modRe = /^pub\s+mod\s+([A-Za-z_][A-Za-z0-9_]*)/;
 const useRe = /^pub\s+use\s+/;
+const fieldRe = /^pub\s+[A-Za-z_][A-Za-z0-9_]*\s*:/;
+const macroRe = /^pub\s+macro\s/;
+const safeFnRe = /^pub\s+safe\s+fn\s/;
+const autoTraitRe = /^pub\s+(?:unsafe\s+)?auto\s+trait\s/;
+const implRe = /^pub\s+impl/;
+const externCrateRe = /^pub\s+extern\s+crate\s/;
 
 const src = rustSrcPath();
 if (src === '' || !existsSync(src)) {
@@ -104,6 +110,16 @@ for (const crateName of crates) {
         const_count: 0,
         static_count: 0,
         use_count: 0,
+        pub_lines: 0,
+        fields: 0,
+        macros: 0,
+        safe_fns: 0,
+        auto_traits: 0,
+        impls: 0,
+        extern_crates: 0,
+        macro_generated: 0,
+        unclassified: 0,
+        unclassified_samples: [],
     };
     for (const file of files) {
         const modName = moduleName(crateName, crateDir, file);
@@ -112,6 +128,7 @@ for (const crateName of crates) {
         for (const raw of lines) {
             const line = raw.trim();
             if (!line.startsWith('pub ')) continue;
+            stats.pub_lines += 1;
             let m = fnRe.exec(line);
             if (m) {
                 rec.fn_count += 1;
@@ -173,6 +190,39 @@ for (const crateName of crates) {
                 rec.use_count += 1;
                 stats.use_count += 1;
                 stats.items += 1;
+                continue;
+            }
+            if (fieldRe.test(line)) {
+                stats.fields += 1;
+                continue;
+            }
+            if (macroRe.test(line)) {
+                stats.macros += 1;
+                continue;
+            }
+            if (safeFnRe.test(line)) {
+                stats.safe_fns += 1;
+                continue;
+            }
+            if (autoTraitRe.test(line)) {
+                stats.auto_traits += 1;
+                continue;
+            }
+            if (implRe.test(line)) {
+                stats.impls += 1;
+                continue;
+            }
+            if (externCrateRe.test(line)) {
+                stats.extern_crates += 1;
+                continue;
+            }
+            if (line.includes('$')) {
+                stats.macro_generated += 1;
+                continue;
+            }
+            stats.unclassified += 1;
+            if (stats.unclassified_samples.length < 5) {
+                stats.unclassified_samples.push(file + ': ' + line);
             }
         }
     }
@@ -204,6 +254,39 @@ const totals = {
     use_count: crates.reduce((n, c) => n + crateStats[c].use_count, 0),
 };
 
+const sumStat = (key) => crates.reduce((n, c) => n + (crateStats[c][key] ?? 0), 0);
+const covFiles = sumStat('files');
+const covModules = totals.modules;
+const covPub = sumStat('pub_lines');
+const covClassified =
+    totals.items +
+    sumStat('fields') +
+    sumStat('macros') +
+    sumStat('safe_fns') +
+    sumStat('auto_traits') +
+    sumStat('impls') +
+    sumStat('extern_crates') +
+    sumStat('macro_generated');
+const coverage = {
+    files: covFiles,
+    module_entries: covModules,
+    file_module_ratio: covModules > 0 ? Math.round((covModules / covFiles) * 10000) / 100 : 0,
+    pub_lines: covPub,
+    classified_lines: covClassified,
+    unclassified_lines: sumStat('unclassified'),
+    unclassified_samples: crates.flatMap((c) => crateStats[c].unclassified_samples).slice(0, 5),
+    categories: {
+        items: totals.items,
+        fields: sumStat('fields'),
+        macros: sumStat('macros'),
+        safe_fns: sumStat('safe_fns'),
+        auto_traits: sumStat('auto_traits'),
+        impls: sumStat('impls'),
+        extern_crates: sumStat('extern_crates'),
+        macro_generated: sumStat('macro_generated'),
+    },
+};
+
 const report = {
     schema: 1,
     release: bootstrap,
@@ -211,6 +294,7 @@ const report = {
     rustSrcPath: src,
     crates: crateStats,
     totals,
+    coverage,
     modules: sortedModules,
 };
 
@@ -229,7 +313,11 @@ if (process.argv.includes('--json')) {
             ' items=' +
             totals.items +
             ' fns=' +
-            totals.fn_count
+            totals.fn_count +
+            ' coverage=' +
+            coverage.file_module_ratio +
+            '% unclassified=' +
+            coverage.unclassified_lines
     );
     for (const c of crates) {
         const s = crateStats[c];
@@ -243,7 +331,11 @@ if (process.argv.includes('--json')) {
                 ' items=' +
                 s.items +
                 ' fns=' +
-                s.fn_count
+                s.fn_count +
+                ' fields=' +
+                s.fields +
+                ' macros=' +
+                s.macros
         );
     }
 }

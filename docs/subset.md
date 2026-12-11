@@ -19,9 +19,9 @@ and not authoritative.
 `probe` classifies a project; `build`/`check` reject T4 and registry deps
 without vendor sources. `--allow-unsupported` forces the attempt.
 
-T3 is tested with **105 cases (102 green, 3 open)**. Open are
-`workspace-default-members` (ignored), `members = ["crates/*"]`
-(glob), and `package.build = false` (remains T4).
+T3 is tested with **114 cases (114 green, 0 open)**. Workspace
+`default-members`, `members = ["crates/*"]` globs and
+`package.build = false` are supported.
 
 ## Items
 
@@ -188,7 +188,7 @@ T3 is tested with **105 cases (102 green, 3 open)**. Open are
 - **Performance:** maps/sets are Vec-based (O(n)); BTree sorting is
   insertion-sorted. Intended for small/medium projects.
 
-## Known individual limits (v2.613)
+## Known individual limits (v2.626)
 
 These cases are deliberately still open and are rejected cleanly; they are
 not to be read as "already works":
@@ -207,7 +207,7 @@ not to be read as "already works":
   `starts_with`, `to_string_lossy`; `is_absolute` = rustc-wasm (`false`).
   Export signatures with `Option`/`Result`/`String`/`Vec` are rejected under
   `#![deny(improper_ctypes_definitions)]` (6/6 compile_fail).
-  D6: **28 green / 0 red / 6 rejected** (oracle, v2.613).
+  D6: **28 green / 0 red / 6 rejected** (oracle, v2.626).
   `SystemTime::now()` is unimplemented on
   `wasm32-unknown-unknown` anyway.
 - **D7 async edge cases:** async closures (`|x| async move { .. }`),
@@ -253,15 +253,23 @@ not to be read as "already works":
 - **Integers:** Rust overflow behavior of the subset; division by zero and
   `INT_MIN / -1` trap.
 - **Strings:** ASCII trim/case; `replace` with an empty pattern is a trap.
-- **Vec index memory:** reads `v[i]` (scalar/String/bytes) and
-  writes `v[i] = s` on `Vec<String>` are bounds-checked (OOB
-  traps); `StoreIndex` scalar/named/byte, `LoadAt`, double-index store,
-  and `StrSlice` remain unchecked (see individual limits).
+- **Vec index memory:** all user index operations are bounds-checked
+  (`0 <= i < len`, OOB traps like rustc): reads `v[i]` (scalar, String
+  pairs, bytes, named elements), stores `v[i] = x` (scalar, named,
+  byte, `Vec<String>`, `Vec<Vec<T>>`), double-index `v[i][j]` reads
+  and stores (`LoadAt`/`StoreIndex`), and `StrSlice` slicing.
+  Internal append/raw-pointer paths stay untouched.
 - **`push_str`/`push(char)` performance:** every call allocates a new buffer
   (no amortized growth); repeated appending in loops is
   O(n²) and drives the bump allocator. Measurement series: 5k×2 ~250 MiB,
   10k×1 (`push(char)`) ~500 MiB, 10k×4 characters (`char_iter_loop`);
-  Stage 1 amortizes String locals/parameters (40k/100k → 42–46 ms, 64 MiB); fallback O(n²) for fields/Vec/&mut/returns.
+  Stage 1 amortizes String locals/parameters (40k/100k → 42–46 ms, 64 MiB);
+  Stage 2 amortizes `self.field.push_str` when the push happens inside a
+  loop in the same method (2M characters → 2 ms, constant 64 MiB) and the
+  field is only mutated via `push_str`/reads; any other mutation
+  (assignment, other methods) in the method disables it conservatively.
+  Per-call helper methods (`add()` called in a loop) and `Vec<String>`
+  elements keep the O(n²) fallback.
   Build large texts in one go or with `format!`.
 - **Maps:** insertion order for HashMap; BTree iterates sorted.
 - **Memory:** bump allocator, no freeing; guest memory grows up to 2 GiB.

@@ -111,15 +111,174 @@ fn rc_cell_verschachtelt_lehnt_ab() {
 }
 
 #[test]
-fn strong_count_nach_clone_lehnt_ab() {
-    let err = compiler::compile(
-        "use std::rc::Rc;\nfn f(n: i32) -> i32 { let r: Rc<i32> = Rc::new(n); let r2: Rc<i32> = Rc::clone(&r); let c = Rc::strong_count(&r) as i32; c + *r2 }",
+fn rc_arc_refcount_after_clone() {
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_rc_ref_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"
+use std::rc::Rc;
+use std::sync::Arc;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    let r2: Rc<i32> = Rc::clone(&r);
+    let a: Arc<i32> = Arc::new(n + 1);
+    let a2: Arc<i32> = Arc::clone(&a);
+    let c = Rc::strong_count(&r) as i32;
+    let c2 = Rc::strong_count(&r2) as i32;
+    let d = Arc::strong_count(&a) as i32;
+    let d2 = Arc::strong_count(&a2) as i32;
+    c * 100000 + c2 * 10000 + d * 1000 + d2 * 100 + *r2 * 10 + *a2
+}
+"#;
+    assert_run(
+        src,
+        &dir,
+        "rc_ref",
+        &[(0, 222201), (5, 222256), (-3, 222168)],
+    );
+}
+
+#[test]
+fn rc_refcount_verschachtelt_early_exit_loop() {
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_rc_nest_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"
+use std::rc::Rc;
+
+fn g(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    {
+        let r2: Rc<i32> = Rc::clone(&r);
+    }
+    Rc::strong_count(&r) as i32
+}
+fn early(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    if n > 0 {
+        let r2: Rc<i32> = Rc::clone(&r);
+        if n > 2 {
+            return Rc::strong_count(&r) as i32;
+        }
+    }
+    Rc::strong_count(&r) as i32
+}
+fn early3(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    if n > 0 {
+        let r2: Rc<i32> = Rc::clone(&r);
+        return Rc::strong_count(&r) as i32;
+    }
+    Rc::strong_count(&r) as i32
+}
+fn loopc(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    let mut i: i32 = 0;
+    let mut sum: i32 = 0;
+    while i < n {
+        let rt: Rc<i32> = Rc::clone(&r);
+        sum = sum + Rc::strong_count(&r) as i32;
+        i = i + 1;
+    }
+    sum * 10 + Rc::strong_count(&r) as i32
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    g(n) * 10000 + early(n) * 1000 + early3(n) * 100 + loopc(n)
+}
+"#;
+    assert_run(
+        src,
+        &dir,
+        "rc_nest",
+        &[(0, 11101), (1, 11221), (5, 12301)],
+    );
+}
+
+#[test]
+fn arc_refcount_match_if_tail() {
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_arc_nest_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"
+use std::sync::Arc;
+
+fn m(n: i32) -> i32 {
+    let r: Arc<i32> = Arc::new(n);
+    match n {
+        1 => {
+            let r2: Arc<i32> = Arc::clone(&r);
+            Arc::strong_count(&r) as i32
+        }
+        _ => {
+            let a: Arc<i32> = Arc::clone(&r);
+            let b: Arc<i32> = Arc::clone(&r);
+            Arc::strong_count(&r) as i32
+        }
+    }
+}
+fn ift(n: i32) -> i32 {
+    let r: Arc<i32> = Arc::new(n);
+    let c: i32 = if n > 0 {
+        let r2: Arc<i32> = Arc::clone(&r);
+        Arc::strong_count(&r) as i32
+    } else {
+        Arc::strong_count(&r) as i32
+    };
+    c * 10 + Arc::strong_count(&r) as i32
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    m(n) * 1000 + ift(n)
+}
+"#;
+    assert_run(src, &dir, "arc_nest", &[(0, 3011), (1, 2021), (5, 3021)]);
+}
+
+#[test]
+fn rc_refcount_grenzen_lehnen_ab() {
+    let e1 = compiler::compile(
+        "use std::rc::Rc;\nfn f(n: i32) -> i32 { let c = Rc::strong_count(&n) as i32; c }",
     )
     .err()
-    .expect("strong_count nach clone muss abgelehnt werden");
+    .expect("strong_count auf Nicht-Rc muss abgelehnt werden");
+    assert!(e1.msg.contains("Rc/Arc-variable"), "msg: {}", e1.msg);
+    let e2 = compiler::compile(
+        "use std::rc::Rc;\nfn f(n: i32) -> i32 { let r: Rc<i32> = Rc::new(n); let c: i32 = Rc::new(n + 1); c }",
+    )
+    .err()
+    .expect("Rc::new ausserhalb let-init muss abgelehnt werden");
     assert!(
-        err.msg.contains("kein Refcount-Tracking"),
+        e2.msg.contains("nur als init"),
         "msg: {}",
-        err.msg
+        e2.msg
     );
+    let e3 = compiler::compile(
+        "use std::rc::Rc;\nfn f(n: i32) -> i32 { let mut r: Rc<i32> = Rc::new(n); r = Rc::new(n + 1); *r }",
+    )
+    .err()
+    .expect("Rc-Zuweisung muss abgelehnt werden");
+    assert!(e3.msg.contains("zugewiesen"), "msg: {}", e3.msg);
+}
+
+#[test]
+fn rc_refcount_shadowing_last_wins() {
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_rc_shadow_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"
+use std::rc::Rc;
+
+fn f(n: i32) -> i32 {
+    let r: Rc<i32> = Rc::new(n);
+    let o: Rc<i32> = Rc::clone(&r);
+    let mut out: i32 = 0;
+    if n >= 0 {
+        let r: Rc<i32> = Rc::new(n + 1);
+        out = Rc::strong_count(&r) as i32;
+    }
+    out * 10 + Rc::strong_count(&r) as i32
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"#;
+    assert_run(src, &dir, "rc_shadow", &[(0, 12), (5, 12)]);
 }

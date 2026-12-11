@@ -35,6 +35,16 @@ The builder looks for `compiler.wasm`/`wasmrust.js` relative to `app.mjs` in
 
 Alternatively, `compiler.wasm` can be loaded in the UI via a file picker.
 
+## Environments without WebAssembly (static fallback)
+
+The builder and runner require **WebAssembly**; they do **not** use WebGL.
+In restricted viewers (sandboxed iframes, embedded previews, disabled
+WebAssembly) the interactive demos may stay empty. The user-facing demo pages therefore
+shows a visible banner linking to **`examples/fallback/index.html`** — a fully
+static app gallery (no WebAssembly, no WebGL, no external scripts) that lists
+all 50 apps and the demo entry points. The page is checked by
+`node scripts/fallback_page_test.mjs` (part of `check_all`).
+
 ## Structure
 
 ```
@@ -67,12 +77,13 @@ transmitted via `postMessage`.
   display ("Projekt zurücksetzen" deletes the current state; the version list
   remains separately deletable).
 - **Local versions:** up to 8 snapshots in `localStorage` (name, files,
-  active file, time); save/restore/delete/export as JSON.
-  No cloud, no external services (`versions.mjs`).
+  active file, time); save/restore/delete/export/import as JSON with path
+  sanitizing. No cloud, no external services (`versions.mjs`).
 - **Opt-in diagnostics:** off by default; local ring buffer (max. 50
   events) with build duration/sizes/memory/phase/error length, without
-  source text, URLs, project names, or error texts. Export/delete only on click
-  (`telemetry.mjs`).
+  source text, URLs, project names, or error texts. Export (events or a
+  sanitized error report) and deletion happen only on click; "Alles löschen"
+  removes events and the opt-in flag (`telemetry.mjs`, `clearTelemetryData`).
 - **Offline** via service worker `sw.js` (network-first, cache fallback);
   update notice with reload button; `?nosw=1` disables it.
 
@@ -346,8 +357,10 @@ the reserve is 2048 MiB − guest peak. The smoke reports `guest.mobileOk` for t
 - No network/filesystem APIs in the compiler; `fs` calls go through the
   VFS ABI (Node driver/OPFS), not through the host filesystem.
 - Diagnostic telemetry is **opt-in**, purely local, and without PII (only
-  whitelisted numbers/phase, max. 50 events). Project versions remain local
-  (`localStorage`, max. 8, approx. 4 MB); transfer only via export.
+  whitelisted numbers/phase, max. 50 events; error reports filter to
+  `build-error` events). "Alles löschen" removes events and the opt-in flag.
+  Project versions remain local (`localStorage`, max. 8, approx. 4 MB);
+  transfer only via export.
 - No capability grants without explicit integration; the builder remains
   serverless and same-origin.
 

@@ -1,6 +1,7 @@
 # Release Handoff — Owner Tasks, Secrets, Signing
 
-As of: 2026-12-04 (**v2.613**, release round 2, helper rounds 13/14).
+As of: 2026-12-10 (**v2.704**, release round 2, split_whitespace next/last + lines next/last option + split next/last option + rev/enumerate+skip/take count + bytes nth option + next/last is_some/is_none + to_degrees/to_radians + find/rfind option compare + bytes next/last option + chars last option + rev/enumerate count + map/filter-map count + split filter count + replacen char patterns + rsplit collect + find/rfind values + to_ascii_case aliases + chars enumerate/char_indices + env result methods + lines/split skip/take collect + Vec iter collect chains + String::from_iter + String::replacen + skip/take chain adapters + trailing rev after adapters + {:e} precision < 1e22 + Vec<char> chains + filter/map adapter chains + float display/debug magnitudes < 1e22 + Vec<u8> from bytes chains + the Path subset + bytes map collect + bytes views + bytes iteration + chars map collect + chars filter collect + string collect from chars + splitn collect + Vec capacity/extend_from_slice/fill + Duration foundations + float magnitudes >= 9.2e18 + struct statics with Vec fields + methods on struct statics + struct statics + iterator adapters over array statics + for/iter over array statics + const/static arrays + `{:.16}` float precision + literal receivers for parse + `?` on parse + str::parse as Result locals + documented J2 boundaries (proc-macros/build.rs) + flat_map with field/call closures + flat_map with Vec-variable closures + flat_map collect + flat_map-lite sum/count + fold over Vec<String> + min_by/max_by for Vec<String> with rustc tie semantics + min/max for Vec<String> + split_at tuple variables + match-split_at guards + match split_at value form + split-match guards + match split_first/split_last + Vec::split_last + Vec::split_first + Vec::split_at + filter().map().step_by() + filter().map().count() + rev().filter().map() + step_by().filter()/filter().step_by() sum/count/collect + step_by().sum()/collect() + step_by adapter + chars().rev(), Vec::binary_search + String::chars().nth, Option::map_or + String::matches, trait-object vtables for heterogeneous layouts (pointer/thunk ABI), Rc/Arc refcount with Drop, return-before-drop ordering, all-field String layout +
+FnCx frame reduction + audit wave + prep messages + cross-call string growth).
 This document is the checklist for the owner/Friday run. It contains
 **no secrets**, only names and procedures.
 
@@ -30,12 +31,13 @@ No automatic push; the run remains with the owner.
   for names/format.
 - `compat/j4-platform.json`: 9/9 objects/archives/manifests; with managed
   Zig **7/9 shared+link** (2 MSVC skips without a Windows SDK).
-- Quality status R13/R14: **701 tests**, oracle **276** (212/0/32/32),
-  prep **290** (122/150/17), apps **50/50**, corpus **469/469**, cf **124**,
-  security **480/471/0/9**, bounds **23/23** oracle cases green;
-  differential **36/36**, fuzz **335/360**, bench **20/20**.
-- Fixpoint **19,568,935 B / 53.16 s** (`c2==c3`), selfhost `whole`
-  **19,565,493 B**, dist **19,571,032 B** (SHA `5c866f60…`).
+- Quality status v2.704: **942 tests**, oracle **276** (212/0/32/32),
+  prep **294** (269/5/20, 0 message-check), apps **50/50**, corpus **469/469**,
+  cf **158**, security **480/474/0/6**, bounds **23/23** oracle cases green;
+  differential **327/434**, fuzz **360/360**, bench **20/20**.
+- Fixpoint **26,172,995 B / 133.5 s** (`c2==c3`), selfhost `whole`
+  **26,167,988 B**, dist **26,173,645 B** (SHA `7bb7234a…`).
+  **Pause point.**
 - `compat/n6-native-repro.json`: 5/5 targets, 21 artifacts; cross/toolchain
   tests **11/11**.
 - Toolchain addon: `zig@0.13.0` (manifest/checksums, no binaries);
@@ -44,7 +46,7 @@ No automatic push; the run remains with the owner.
 - `compat/j6-release.json` and `compat/i4-release.json` are consistent on **2.613**
   (`compat/rel-consistency.json`); release **70 files /
   10 report artifacts**, SBOM **55 components / 0 unknown licenses**,
-  verify **29 checks**, i4 **16/16**, selftest **21/21**.
+  verify **32 checks**, i4 **20/20** (Cross 9/27, CI 2/2), selftest **21/21**.
 - No Git remote in the working copy; push/release only by the owner.
 
 ## GitHub settings (one-time)
@@ -79,7 +81,7 @@ internal owner repo.
    no change in this copy.
 2. **Full gate:** `./scripts/gate.sh --full` (core) and fixpoint/`dist/` per
    mainline specification; additionally `node security/run_security.mjs --strict`
-   (internal suite; status v2.613: 480 cases / 471 PASS / 0 FINDING / 9 INFO) green.
+   (internal suite; status v2.626: 480 cases / 474 PASS / 0 FINDING / 6 INFO) green.
 3. **Native repro:** `node scripts/native_repro.mjs` → `ok:true`, 5/5;
    `node scripts/ci/repro.mjs --with-compiler` → identical hashes.
 4. **Self-test:** `node scripts/ci/selftest.mjs --with-compiler` → `PASS`.

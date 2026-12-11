@@ -67,8 +67,8 @@
         {
           "path": "demo.c",
           "kind": "c",
-          "bytes": 6994,
-          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "bytes": 6997,
+          "sha256": "ae8e8c1243995119ccffd0ff5153ff44574e48fb39db2453f06ea7ab9c9760a8",
           "equal": true
         },
         {
@@ -123,8 +123,8 @@
         {
           "path": "demo.c",
           "kind": "c",
-          "bytes": 6994,
-          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "bytes": 6997,
+          "sha256": "ae8e8c1243995119ccffd0ff5153ff44574e48fb39db2453f06ea7ab9c9760a8",
           "equal": true
         }
       ]
@@ -158,8 +158,8 @@
         {
           "path": "demo.c",
           "kind": "c",
-          "bytes": 6994,
-          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "bytes": 6997,
+          "sha256": "ae8e8c1243995119ccffd0ff5153ff44574e48fb39db2453f06ea7ab9c9760a8",
           "equal": true
         }
       ]
@@ -193,8 +193,8 @@
         {
           "path": "demo.c",
           "kind": "c",
-          "bytes": 6994,
-          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "bytes": 6997,
+          "sha256": "ae8e8c1243995119ccffd0ff5153ff44574e48fb39db2453f06ea7ab9c9760a8",
           "equal": true
         }
       ]
@@ -228,8 +228,8 @@
         {
           "path": "demo.c",
           "kind": "c",
-          "bytes": 6994,
-          "sha256": "3d2403ad6b01d7d484700df4b562c4304f8418b78630a69ba2eefbcb695dd617",
+          "bytes": 6997,
+          "sha256": "ae8e8c1243995119ccffd0ff5153ff44574e48fb39db2453f06ea7ab9c9760a8",
           "equal": true
         }
       ]

@@ -27,7 +27,7 @@ wasmrustwasm serve [--host <addr>] [--port <n>]
 wasmrustwasm daemon
 ```
 
-Status v2.613: `run` and `test` are **done** as a subset (tooling
+Status v2.626: `run` and `test` are **done** as a subset (tooling
 **11/11**, CLI E2E **56/56**); `build-native` remains `partial`.
 
 ### build
@@ -182,7 +182,7 @@ wasmrustwasm build-native app.zip -o out --target x86_64-unknown-linux-musl \
 
 Cache, offline mode, checksums, and plugin providers:
 [`native.md`](native.md#toolchains-addon).
-Status v2.613: managed Zig 0.13.0, matrix **7/9** shared+link
+Status v2.626: managed Zig 0.13.0, matrix **7/9** shared+link
 (MSVC without Windows SDK skip); `mingw`/`musl-gcc` are PATH-only
 system providers (`toolchains/system-providers.json`).
 
@@ -195,7 +195,11 @@ wasmrustwasm daemon
 
 `serve` is an embedded HTTP build server (`/health`, `POST /build`,
 optional `/build-native`, `/build-source`). `daemon` speaks line-based
-JSON-RPC (`ping`, `check`, `build`, `native`).
+JSON-RPC (`ping`, `check`, `build`, `native`). The zero-dependency Node
+SDK in [`../sdk/`](../sdk/) wraps both (`BuildServerClient`,
+`DaemonClient`), ships the protocol schema (`sdk/protocol.schema.json`)
+and is exercised end-to-end by `scripts/sdk_test.mjs`
+(`compat/b5-sdk.json`).
 
 ### JSON schema (run/test/doctor/init)
 
@@ -396,7 +400,7 @@ node security/run_security.mjs
 node security/run_security.mjs --strict
 ```
 
-As of v2.613: **480 cases / 471 PASS / 0 FINDING / 9 INFO**, `--strict` green.
+As of v2.626: **480 cases / 474 PASS / 0 FINDING / 6 INFO**, `--strict` green.
 The internal `security/` suite (not part of this public snapshot) covers
 ZIP/path, limits, manifests/vendor, parser, build server, CLI
 (`run`/`test`/`init`/`daemon`/`build-native`), fuzzing, and the app corpus

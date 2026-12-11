@@ -495,7 +495,7 @@ fn debug_float_grenze_trappt() {
     let src = r#"
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
-    let s: String = format!("{:?}", 1e20);
+    let s: String = format!("{:?}", 1e22);
     s.len() as i32 + n * 0
 }
 "#;
@@ -514,7 +514,7 @@ pub extern "C" fn run(n: i32) -> i32 {
         .expect("node");
     assert!(
         !out.status.success(),
-        "1e20-Debug muss trappen (außerhalb der float-Teilmenge)"
+        "1e22-Debug muss trappen (oberhalb der exakten Magnituden-Grenze)"
     );
 }
 
@@ -562,7 +562,7 @@ fn display_float_grenze_trappt() {
     let src = r#"
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
-    let s: String = format!("{}", 1e20);
+    let s: String = format!("{}", 1e22);
     s.len() as i32 + n * 0
 }
 "#;
@@ -581,7 +581,7 @@ pub extern "C" fn run(n: i32) -> i32 {
         .expect("node");
     assert!(
         !out.status.success(),
-        "1e20-Display muss trappen (außerhalb der float-Teilmenge)"
+        "1e22-Display muss trappen (oberhalb der exakten Magnituden-Grenze)"
     );
 }
 
@@ -1128,3 +1128,26 @@ pub extern "C" fn run(n: i32) -> i32 {
 "#;
     assert_run(src, &dir, "format_float_pad2", &[(0, 255), (5, 255)]);
 }
+
+#[test]
+fn format_lange_named_specs() {
+    let dir = std::env::temp_dir().join(format!(
+        "wasmrustwasm_format_lange_named_specs_{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let mut bit: i32 = 1;
+    let messwert_lang: f64 = 3.14159;
+    let zahl_gross: i32 = 42;
+    if format!("{messwert_lang:.2}") == "3.14" { r = r + bit; } bit = bit * 2;
+    if format!("{messwert_lang:>8.2}") == "    3.14" { r = r + bit; } bit = bit * 2;
+    if format!("{zahl_gross:07}") == "0000042" { r = r + bit; } bit = bit * 2;
+    r + n * 0
+}
+"#;
+    assert_run(src, &dir, "format_lange_named_specs", &[(0, 7), (5, 7)]);
+}
+

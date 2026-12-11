@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 fn read(parts: &[&str]) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -775,6 +776,7 @@ fn selfhost_project_zip() {
 #[test]
 #[ignore]
 fn selfhost_fixpoint() {
+    let t0: Instant = Instant::now();
     let parts: &[&str] = &[
         "ast.rs",
         "wasmenc.rs",
@@ -816,6 +818,22 @@ fn selfhost_fixpoint() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "fixpoint node: {stderr}");
     assert!(stdout.contains("FIXPOINT=1"), "fixpoint stdout: {stdout}\nstderr: {stderr}");
+    let c2_len: u64 = fs::metadata(&c2).map(|m| m.len()).unwrap_or(0);
+    let secs: u64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ms: u128 = t0.elapsed().as_millis();
+    let compat_dir = root.join("compat");
+    fs::create_dir_all(&compat_dir).expect("compat dir");
+    let report = format!(
+        "{{\n  \"schema\": 1,\n  \"kind\": \"selfhost-fixpoint\",\n  \"generated_unix\": {},\n  \"c1_bytes\": {},\n  \"c2_bytes\": {},\n  \"equal\": true,\n  \"duration_ms\": {}\n}}\n",
+        secs,
+        compiler1.len(),
+        c2_len,
+        ms
+    );
+    fs::write(compat_dir.join("fixpoint.json"), report).expect("fixpoint json");
     println!("fixpoint: {}", stdout.trim());
 }
 

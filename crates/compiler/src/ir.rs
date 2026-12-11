@@ -136,6 +136,10 @@ pub enum IrStmt {
         base: u32,
         lit: String,
     },
+    InitVt {
+        base: u32,
+        data: String,
+    },
     AssignField {
         base: u32,
         field: u32,
@@ -360,6 +364,12 @@ pub fn lower_stmt(
             kind = IrStmt::InitStr {
             base: *base,
             lit: lit.clone(),
+        };
+        },
+        TStmt::InitVt { base, data } => {
+            kind = IrStmt::InitVt {
+            base: *base,
+            data: data.clone(),
         };
         },
         TStmt::AssignField { base, field, value } => {

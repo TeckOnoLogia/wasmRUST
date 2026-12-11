@@ -16,6 +16,7 @@ pub struct CompileError {
     pub line: usize,
     pub col: usize,
     pub phase: i32,
+    pub len: usize,
 }
 
 pub const PHASE_PARSE: i32 = 1;
@@ -123,6 +124,18 @@ fn parse_helpers() -> String {
     s.push_str("    if neg == 1 { v = 0.0 - v; }\n");
     s.push_str("    Some(v)\n");
     s.push_str("}\n");
+    s.push_str("fn __parse_res_i32(s: String) -> Result<i32, i32> {\n");
+    s.push_str("    if let Some(v) = __parse_i32(s) {\n");
+    s.push_str("        return Ok(v);\n");
+    s.push_str("    }\n");
+    s.push_str("    Err(1)\n");
+    s.push_str("}\n");
+    s.push_str("fn __parse_res_f64(s: String) -> Result<f64, i32> {\n");
+    s.push_str("    if let Some(v) = __parse_f64(s) {\n");
+    s.push_str("        return Ok(v);\n");
+    s.push_str("    }\n");
+    s.push_str("    Err(1)\n");
+    s.push_str("}\n");
     s
 }
 
@@ -171,6 +184,26 @@ fn bsearch_helpers() -> String {
     s
 }
 
+fn src_has_nth(src: &str) -> bool {
+    let mut needle: String = String::from(".nt");
+    needle.push('h');
+    needle.push('(');
+    src.contains(needle.as_str())
+}
+
+fn nth_helpers() -> String {
+    let mut s: String = String::new();
+    s.push_str("fn __wrs_chars_nth(s: &str, n: i32) -> Option<i32> {\n");
+    s.push_str("    if n < 0 || n >= s.len() as i32 {\n");
+    s.push_str("        return None;\n");
+    s.push_str("    }\n");
+    s.push_str("    let bs = s.as_bytes();\n");
+    s.push_str("    let b: i32 = bs[n as usize] as i32;\n");
+    s.push_str("    Some(b)\n");
+    s.push_str("}\n");
+    s
+}
+
 fn src_has_strict_ffi(src: &str) -> bool {
     let mut m: String = String::from("#![");
     m.push_str("deny(improper_");
@@ -185,13 +218,17 @@ pub fn prepare(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Parse
     }
     let need_parse: bool = src_has_parse(src);
     let need_bs: bool = src_has_bsearch(src);
-    if need_parse || need_bs {
+    let need_nth: bool = src_has_nth(src);
+    if need_parse || need_bs || need_nth {
         let mut extra: String = String::new();
         if need_parse {
             extra.push_str(&parse_helpers());
         }
         if need_bs {
             extra.push_str(&bsearch_helpers());
+        }
+        if need_nth {
+            extra.push_str(&nth_helpers());
         }
         let combined: String = format!("{}\n{}\n", src, extra);
         let mut prog2: crate::ast::AstProgram = prepare_inner(combined.as_str())?;
@@ -219,7 +256,7 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
         if i + 2 < n && bs[i] == 123 && bs[i + 1] == 58 {
             let mut j: usize = i + 2;
             let mut lastb: u8 = 0;
-            while j < n && j < i + 14 && bs[j] != 125 {
+            while j < n && j < i + 64 && bs[j] != 125 {
                 lastb = bs[j];
                 j += 1;
             }
@@ -1178,7 +1215,7 @@ pub fn dbg_pad_helper() -> String {
 }
 
 pub fn dbg_float_helpers() -> String {
-    String::from("fn __dbg_float_parts(x: f64, is32: i32, is_dbg: i32) -> String {\n    if x == 0.0 {\n        let mut z: String = String::from(\"0\");\n        if is_dbg == 1 {\n            z = String::from(\"0.0\");\n        }\n        if 1.0 / x < 0.0 {\n            z = format!(\"-{}\", z);\n        }\n        return z;\n    }\n    let mut neg: bool = false;\n    let mut ax: f64 = x;\n    if x < 0.0 {\n        neg = true;\n        ax = 0.0 - x;\n    }\n    if ax >= 9007199254740992.0 {\n        if ax >= 9200000000000000000.0 {\n            unreachable!();\n        }\n        let n: i64 = ax as i64;\n        let mut ulp: i64 = 0;\n        if is32 == 1 {\n            let b32: i32 = f32_bits(ax as f32);\n            let nx32: f32 = f32::from_bits(b32 + 1);\n            ulp = (nx32 as f64 - ax) as i64;\n        } else {\n            let bb: i64 = f64_bits(ax);\n            let nx: f64 = f64::from_bits(bb + 1);\n            ulp = (nx - ax) as i64;\n        }\n        let half: i64 = ulp / 2;\n        let mant_even: bool = (n / ulp) % 2 == 0;\n        let mut dv0: i64 = 1;\n        let mut d: i32 = 1;\n        while dv0 <= n / 10 {\n            dv0 = dv0 * 10;\n            d = d + 1;\n        }\n        let mut fi: i64 = n;\n        let mut k: i32 = 0;\n        let mut found: bool = false;\n        let mut kk: i32 = d - 1;\n        while kk >= 0 && !found {\n            let mut div: i64 = 1;\n            let mut j: i32 = 0;\n            while j < kk {\n                div = div * 10;\n                j = j + 1;\n            }\n            let mut f2: i64 = n / div;\n            let r2: i64 = n - f2 * div;\n            let h2: i64 = div / 2;\n            if r2 > h2 {\n                f2 = f2 + 1;\n            } else if r2 == h2 {\n                if f2 % 2 != 0 {\n                    f2 = f2 + 1;\n                }\n            }\n            let cand: i64 = f2 * div;\n            let mut diff: i64 = cand - n;\n            if diff < 0 {\n                diff = 0 - diff;\n            }\n            let mut ok: bool = false;\n            if diff < half {\n                ok = true;\n            } else if diff == half {\n                if mant_even {\n                    ok = true;\n                }\n            }\n            if ok {\n                fi = f2;\n                k = kk;\n                found = true;\n            }\n            kk = kk - 1;\n        }\n        if !found {\n            unreachable!();\n        }\n        let mut dv: i64 = 1;\n        let mut df: i32 = 1;\n        while dv <= fi / 10 {\n            dv = dv * 10;\n            df = df + 1;\n        }\n        let mut out2: String = String::new();\n        if neg {\n            out2.push('-');\n        }\n        if is_dbg == 1 {\n            out2.push((48 + (fi / dv) as i32) as char);\n            let mut rem: i64 = fi - (fi / dv) * dv;\n            let mut dd: i64 = dv / 10;\n            let mut cnt: i32 = 0;\n            while dd >= 1 {\n                if cnt == 0 {\n                    out2.push('.');\n                }\n                out2.push((48 + (rem / dd) as i32) as char);\n                rem = rem - (rem / dd) * dd;\n                dd = dd / 10;\n                cnt = cnt + 1;\n            }\n            let expv: i32 = df - 1 + k;\n            out2 = format!(\"{}e{}\", out2, expv);\n        } else {\n            let mut v2: i64 = fi;\n            let mut dd2: i64 = dv;\n            while dd2 >= 1 {\n                out2.push((48 + (v2 / dd2) as i32) as char);\n                v2 = v2 - (v2 / dd2) * dd2;\n                dd2 = dd2 / 10;\n            }\n            let mut z: i32 = 0;\n            while z < k {\n                out2.push('0');\n                z = z + 1;\n            }\n        }\n        return out2;\n    }\n    if ax < 0.0001 || ax >= 10000000000000000.0 {\n        unreachable!();\n    }\n    let mut p: i32 = 0;\n    let mut m: i64 = 0;\n    let mut found: bool = false;\n    while p <= 16 && !found {\n        let mut sc: f64 = 1.0;\n        let mut k: i32 = 0;\n        while k < p {\n            sc = sc * 10.0;\n            k = k + 1;\n        }\n        let s: f64 = ax * sc;\n        if s < 9007199254740992.0 {\n            let mut fi: i64 = s as i64;\n            let fr: f64 = s - (fi as f64);\n            if fr > 0.5 {\n                fi = fi + 1;\n            } else if fr == 0.5 {\n                if fi % 2 != 0 {\n                    fi = fi + 1;\n                }\n            }\n            let rf: f64 = (fi as f64) / sc;\n            let mut hit: bool = false;\n            if is32 == 1 {\n                let a32: f32 = ax as f32;\n                let r32: f32 = rf as f32;\n                if a32 == r32 {\n                    hit = true;\n                }\n            } else {\n                if rf == ax {\n                    hit = true;\n                }\n            }\n            if hit {\n                found = true;\n                m = fi;\n            }\n        }\n        if !found {\n            p = p + 1;\n        }\n    }\n    if !found {\n        unreachable!();\n    }\n    let mut out: String = String::new();\n    let mut div: i64 = 1;\n    let mut k2: i32 = 0;\n    while k2 < p {\n        div = div * 10;\n        k2 = k2 + 1;\n    }\n    let ip: i64 = m / div;\n    let mut fp: i64 = m % div;\n    if neg {\n        out.push('-');\n    }\n    out = format!(\"{}{}\", out, ip);\n    if p == 0 {\n        if is_dbg == 1 {\n            out.push('.');\n            out.push('0');\n        }\n    } else {\n        out.push('.');\n        let mut dd: i64 = div / 10;\n        while dd >= 1 {\n            let dg: i64 = fp / dd;\n            out.push((48 + dg as i32) as char);\n            fp = fp - dg * dd;\n            dd = dd / 10;\n        }\n    }\n    out\n}\n\nfn __dbg_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 1)\n}\n\nfn __dbg_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 1)\n}\n\nfn __disp_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 0)\n}\n\nfn __disp_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 0)\n}\n\n")
+    String::from("fn __dbg_float_parts(x: f64, is32: i32, is_dbg: i32) -> String {\n    if x == 0.0 {\n        let mut z: String = String::from(\"0\");\n        if is_dbg == 1 {\n            z = String::from(\"0.0\");\n        }\n        if 1.0 / x < 0.0 {\n            z = format!(\"-{}\", z);\n        }\n        return z;\n    }\n    let mut neg: bool = false;\n    let mut ax: f64 = x;\n    if x < 0.0 {\n        neg = true;\n        ax = 0.0 - x;\n    }\n    if ax >= 9007199254740992.0 {\n        if ax >= 9200000000000000000.0 {\n            if ax >= 1.0e22 {\n                unreachable!();\n            }\n            let mut gv: f64 = 1.0;\n            let mut gd: i32 = 1;\n            while gv <= ax / 10.0 {\n                gv = gv * 10.0;\n                gd = gd + 1;\n            }\n            let mut rest: f64 = ax;\n            let mut digs: Vec<i32> = Vec::new();\n            let mut gi: i32 = 0;\n            while gi < gd {\n                let dg2: i32 = (rest / gv) as i32;\n                digs.push(dg2);\n                rest = rest - (dg2 as f64) * gv;\n                gv = gv / 10.0;\n                gi = gi + 1;\n            }\n            let mut ulpv: f64 = 0.0;\n            if is32 == 1 {\n                let b32b: i32 = f32_bits(ax as f32);\n                let nx32b: f32 = f32::from_bits(b32b + 1);\n                ulpv = nx32b as f64 - ax;\n            } else {\n                let bbb: i64 = f64_bits(ax);\n                let nxb: f64 = f64::from_bits(bbb + 1);\n                ulpv = nxb - ax;\n            }\n            let mmb: i64 = (ax / ulpv) as i64;\n            let meven: bool = mmb % 2 == 0;\n            let halfb: i64 = (ulpv / 2.0) as i64;\n            let mut kacc: i32 = 0;\n            let mut upacc: bool = false;\n            let mut found2: bool = false;\n            let mut bk: i32 = gd - 1;\n            while bk >= 0 && !found2 {\n                let mut diff: i64 = 0;\n                let mut db: bool = false;\n                let mut up: bool = false;\n                if bk > 0 {\n                    let s0: i32 = gd - bk;\n                    let sd: i32 = digs[s0];\n                    if sd > 5 {\n                        up = true;\n                    } else if sd == 5 {\n                        let mut nz: bool = false;\n                        let mut jj1: i32 = s0 + 1;\n                        while jj1 < gd {\n                            if digs[jj1] != 0 {\n                                nz = true;\n                            }\n                            jj1 = jj1 + 1;\n                        }\n                        if nz {\n                            up = true;\n                        } else {\n                            let lp: i32 = digs[s0 - 1];\n                            if lp % 2 != 0 {\n                                up = true;\n                            }\n                        }\n                    }\n                    if bk <= 15 {\n                        let mut sv: i64 = 0;\n                        let mut jj2: i32 = s0;\n                        while jj2 < gd {\n                            sv = sv * 10 + (digs[jj2] as i64);\n                            jj2 = jj2 + 1;\n                        }\n                        let mut dvb: i64 = 1;\n                        let mut jj3: i32 = 0;\n                        while jj3 < bk {\n                            dvb = dvb * 10;\n                            jj3 = jj3 + 1;\n                        }\n                        if up {\n                            diff = dvb - sv;\n                        } else {\n                            diff = sv;\n                        }\n                    } else {\n                        let mut low: i64 = 0;\n                        let mut jj4: i32 = gd - 15;\n                        while jj4 < gd {\n                            low = low * 10 + (digs[jj4] as i64);\n                            jj4 = jj4 + 1;\n                        }\n                        if up {\n                            let mut cv: i64 = 0;\n                            let mut jj5: i32 = gd - 15;\n                            while jj5 < gd {\n                                cv = cv * 10 + (9 - (digs[jj5] as i64));\n                                jj5 = jj5 + 1;\n                            }\n                            let mut all9: bool = true;\n                            let mut jj6: i32 = s0;\n                            while jj6 < gd - 15 {\n                                if digs[jj6] != 9 {\n                                    all9 = false;\n                                }\n                                jj6 = jj6 + 1;\n                            }\n                            if all9 {\n                                diff = cv + 1;\n                                if diff > 1000000000000000 {\n                                    db = true;\n                                }\n                            } else {\n                                db = true;\n                            }\n                        } else {\n                            let mut highz: bool = true;\n                            let mut jj7: i32 = s0;\n                            while jj7 < gd - 15 {\n                                if digs[jj7] != 0 {\n                                    highz = false;\n                                }\n                                jj7 = jj7 + 1;\n                            }\n                            if highz {\n                                diff = low;\n                            } else {\n                                db = true;\n                            }\n                        }\n                    }\n                }\n                let mut ok: bool = false;\n                if !db {\n                    if diff < halfb {\n                        ok = true;\n                    } else if diff == halfb && meven {\n                        ok = true;\n                    }\n                }\n                if ok {\n                    kacc = bk;\n                    upacc = up;\n                    found2 = true;\n                }\n                bk = bk - 1;\n            }\n            if !found2 {\n                unreachable!();\n            }\n            let keep: i32 = gd - kacc;\n            let mut cd: Vec<i32> = Vec::new();\n            let mut jj8: i32 = 0;\n            while jj8 < keep {\n                cd.push(digs[jj8]);\n                jj8 = jj8 + 1;\n            }\n            if upacc {\n                let mut jj9: i32 = keep - 1;\n                let mut done2: bool = false;\n                while jj9 >= 0 && !done2 {\n                    if cd[jj9] == 9 {\n                        cd[jj9] = 0;\n                        jj9 = jj9 - 1;\n                    } else {\n                        cd[jj9] = cd[jj9] + 1;\n                        done2 = true;\n                    }\n                }\n                if !done2 {\n                    cd.push(0);\n                    let mut jj10: i32 = keep;\n                    while jj10 > 0 {\n                        cd[jj10] = cd[jj10 - 1];\n                        jj10 = jj10 - 1;\n                    }\n                    cd[0] = 1;\n                }\n            }\n            let mut out3: String = String::new();\n            if neg {\n                out3.push('-');\n            }\n            let dn3: i32 = cd.len() as i32;\n            if is_dbg == 1 {\n                out3.push((48 + cd[0]) as char);\n                let mut lpos: i32 = dn3 - 1;\n                while lpos > 0 && cd[lpos] == 0 {\n                    lpos = lpos - 1;\n                }\n                let mut jj11: i32 = 1;\n                while jj11 <= lpos {\n                    if jj11 == 1 {\n                        out3.push('.');\n                    }\n                    out3.push((48 + cd[jj11]) as char);\n                    jj11 = jj11 + 1;\n                }\n                let expv2: i32 = dn3 - 1 + kacc;\n                out3 = format!(\"{}e{}\", out3, expv2);\n            } else {\n                let mut jj12: i32 = 0;\n                while jj12 < dn3 {\n                    out3.push((48 + cd[jj12]) as char);\n                    jj12 = jj12 + 1;\n                }\n                let mut z2: i32 = 0;\n                while z2 < kacc {\n                    out3.push('0');\n                    z2 = z2 + 1;\n                }\n            }\n            return out3;\n        }\n        let n: i64 = ax as i64;\n        let mut ulp: i64 = 0;\n        if is32 == 1 {\n            let b32: i32 = f32_bits(ax as f32);\n            let nx32: f32 = f32::from_bits(b32 + 1);\n            ulp = (nx32 as f64 - ax) as i64;\n        } else {\n            let bb: i64 = f64_bits(ax);\n            let nx: f64 = f64::from_bits(bb + 1);\n            ulp = (nx - ax) as i64;\n        }\n        let half: i64 = ulp / 2;\n        let mant_even: bool = (n / ulp) % 2 == 0;\n        let mut dv0: i64 = 1;\n        let mut d: i32 = 1;\n        while dv0 <= n / 10 {\n            dv0 = dv0 * 10;\n            d = d + 1;\n        }\n        let mut fi: i64 = n;\n        let mut k: i32 = 0;\n        let mut found: bool = false;\n        let mut kk: i32 = d - 1;\n        while kk >= 0 && !found {\n            let mut div: i64 = 1;\n            let mut j: i32 = 0;\n            while j < kk {\n                div = div * 10;\n                j = j + 1;\n            }\n            let mut f2: i64 = n / div;\n            let r2: i64 = n - f2 * div;\n            let h2: i64 = div / 2;\n            if r2 > h2 {\n                f2 = f2 + 1;\n            } else if r2 == h2 {\n                if f2 % 2 != 0 {\n                    f2 = f2 + 1;\n                }\n            }\n            let cand: i64 = f2 * div;\n            let mut diff: i64 = cand - n;\n            if diff < 0 {\n                diff = 0 - diff;\n            }\n            let mut ok: bool = false;\n            if diff < half {\n                ok = true;\n            } else if diff == half {\n                if mant_even {\n                    ok = true;\n                }\n            }\n            if ok {\n                fi = f2;\n                k = kk;\n                found = true;\n            }\n            kk = kk - 1;\n        }\n        if !found {\n            unreachable!();\n        }\n        let mut dv: i64 = 1;\n        let mut df: i32 = 1;\n        while dv <= fi / 10 {\n            dv = dv * 10;\n            df = df + 1;\n        }\n        let mut out2: String = String::new();\n        if neg {\n            out2.push('-');\n        }\n        if is_dbg == 1 {\n            out2.push((48 + (fi / dv) as i32) as char);\n            let mut rem: i64 = fi - (fi / dv) * dv;\n            let mut dd: i64 = dv / 10;\n            let mut cnt: i32 = 0;\n            while dd >= 1 {\n                if cnt == 0 {\n                    out2.push('.');\n                }\n                out2.push((48 + (rem / dd) as i32) as char);\n                rem = rem - (rem / dd) * dd;\n                dd = dd / 10;\n                cnt = cnt + 1;\n            }\n            let expv: i32 = df - 1 + k;\n            out2 = format!(\"{}e{}\", out2, expv);\n        } else {\n            let mut v2: i64 = fi;\n            let mut dd2: i64 = dv;\n            while dd2 >= 1 {\n                out2.push((48 + (v2 / dd2) as i32) as char);\n                v2 = v2 - (v2 / dd2) * dd2;\n                dd2 = dd2 / 10;\n            }\n            let mut z: i32 = 0;\n            while z < k {\n                out2.push('0');\n                z = z + 1;\n            }\n        }\n        return out2;\n    }\n    if ax < 0.0001 || ax >= 10000000000000000.0 {\n        unreachable!();\n    }\n    let mut p: i32 = 0;\n    let mut m: i64 = 0;\n    let mut found: bool = false;\n    while p <= 16 && !found {\n        let mut sc: f64 = 1.0;\n        let mut k: i32 = 0;\n        while k < p {\n            sc = sc * 10.0;\n            k = k + 1;\n        }\n        let s: f64 = ax * sc;\n        if s < 9007199254740992.0 {\n            let mut fi: i64 = s as i64;\n            let fr: f64 = s - (fi as f64);\n            if fr > 0.5 {\n                fi = fi + 1;\n            } else if fr == 0.5 {\n                if fi % 2 != 0 {\n                    fi = fi + 1;\n                }\n            }\n            let rf: f64 = (fi as f64) / sc;\n            let mut hit: bool = false;\n            if is32 == 1 {\n                let a32: f32 = ax as f32;\n                let r32: f32 = rf as f32;\n                if a32 == r32 {\n                    hit = true;\n                }\n            } else {\n                if rf == ax {\n                    hit = true;\n                }\n            }\n            if hit {\n                found = true;\n                m = fi;\n            }\n        }\n        if !found {\n            p = p + 1;\n        }\n    }\n    if !found {\n        unreachable!();\n    }\n    let mut out: String = String::new();\n    let mut div: i64 = 1;\n    let mut k2: i32 = 0;\n    while k2 < p {\n        div = div * 10;\n        k2 = k2 + 1;\n    }\n    let ip: i64 = m / div;\n    let mut fp: i64 = m % div;\n    if neg {\n        out.push('-');\n    }\n    out = format!(\"{}{}\", out, ip);\n    if p == 0 {\n        if is_dbg == 1 {\n            out.push('.');\n            out.push('0');\n        }\n    } else {\n        out.push('.');\n        let mut dd: i64 = div / 10;\n        while dd >= 1 {\n            let dg: i64 = fp / dd;\n            out.push((48 + dg as i32) as char);\n            fp = fp - dg * dd;\n            dd = dd / 10;\n        }\n    }\n    out\n}\n\nfn __dbg_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 1)\n}\n\nfn __dbg_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 1)\n}\n\nfn __disp_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 0)\n}\n\nfn __disp_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 0)\n}\n\n")
 }
 
 pub fn exp_float_helpers() -> String {
@@ -1269,7 +1306,7 @@ fn __exp_prec(x: f64, p: i32, is32: i32, upper: i32) -> String {
         neg = true;
     }
     if ax != 0.0 {
-        if ax < 0.0001 || ax >= 9200000000000000000.0 {
+        if ax < 0.0001 || ax >= 1.0e22 {
             unreachable!();
         }
     }
@@ -1286,6 +1323,106 @@ fn __exp_prec(x: f64, p: i32, is32: i32, upper: i32) -> String {
     let mut fi: i64 = 0;
     let mut k: i32 = 0;
     if ax >= 9007199254740992.0 {
+        if ax >= 9200000000000000000.0 {
+            let mut gv2: f64 = 1.0;
+            let mut gd2: i32 = 1;
+            while gv2 <= ax / 10.0 {
+                gv2 = gv2 * 10.0;
+                gd2 = gd2 + 1;
+            }
+            e = gd2 - 1;
+            let mut rest2: f64 = ax;
+            let mut digs2: Vec<i32> = Vec::new();
+            let mut gi2: i32 = 0;
+            while gi2 < gd2 {
+                let dgt: i32 = (rest2 / gv2) as i32;
+                digs2.push(dgt);
+                rest2 = rest2 - (dgt as f64) * gv2;
+                gv2 = gv2 / 10.0;
+                gi2 = gi2 + 1;
+            }
+            let keep2: i32 = p + 1;
+            let mut upd: bool = false;
+            if keep2 < gd2 {
+                let dd0: i32 = digs2[keep2];
+                if dd0 > 5 {
+                    upd = true;
+                } else if dd0 == 5 {
+                    let mut nz: bool = false;
+                    let mut jj1: i32 = keep2 + 1;
+                    while jj1 < gd2 {
+                        if digs2[jj1] != 0 {
+                            nz = true;
+                        }
+                        jj1 = jj1 + 1;
+                    }
+                    if nz {
+                        upd = true;
+                    } else {
+                        let lp2: i32 = digs2[keep2 - 1];
+                        if lp2 % 2 != 0 {
+                            upd = true;
+                        }
+                    }
+                }
+            }
+            let mut cd: Vec<i32> = Vec::new();
+            let mut j2: i32 = 0;
+            while j2 < keep2 {
+                cd.push(digs2[j2]);
+                j2 = j2 + 1;
+            }
+            let mut ovf: bool = false;
+            if upd {
+                let mut j3: i32 = keep2 - 1;
+                let mut done2: bool = false;
+                while j3 >= 0 && !done2 {
+                    if cd[j3] == 9 {
+                        cd[j3] = 0;
+                        j3 = j3 - 1;
+                    } else {
+                        cd[j3] = cd[j3] + 1;
+                        done2 = true;
+                    }
+                }
+                if !done2 {
+                    ovf = true;
+                }
+            }
+            let mut outx: String = String::new();
+            if neg {
+                outx.push('-');
+            }
+            if ovf {
+                outx.push('1');
+                if p > 0 {
+                    outx.push('.');
+                    let mut z0: i32 = 0;
+                    while z0 < p {
+                        outx.push('0');
+                        z0 = z0 + 1;
+                    }
+                }
+                e = e + 1;
+            } else {
+                outx.push((48 + cd[0]) as char);
+                if p > 0 {
+                    outx.push('.');
+                    let mut j4: i32 = 1;
+                    while j4 < keep2 {
+                        outx.push((48 + cd[j4]) as char);
+                        j4 = j4 + 1;
+                    }
+                }
+            }
+            if upper == 1 {
+                outx.push('E');
+            } else {
+                outx.push('e');
+            }
+            outx = format!(\"{}{}\", outx, e);
+            return outx;
+        }
         let n: i64 = ax as i64;
         let mut dv: i64 = 1;
         let mut d: i32 = 1;
@@ -1678,8 +1815,329 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>) ->
     out
 }
 
+fn span_len_at(src: &str, line: usize, col: usize) -> usize {
+    if line == 0 || col == 0 {
+        return 0;
+    }
+    let b = src.as_bytes();
+    let mut ln: usize = 1;
+    let mut c: usize = 1;
+    let mut i: usize = 0;
+    while i < b.len() {
+        if ln == line && c == col {
+            break;
+        }
+        if ln > line {
+            break;
+        }
+        let ch: u8 = b[i];
+        if ch == 10 {
+            ln += 1;
+            c = 1;
+        } else {
+            c += 1;
+        }
+        i += 1;
+    }
+    if ln != line || c != col || i >= b.len() {
+        return 0;
+    }
+    let mut n: usize = 0;
+    let mut j: usize = i;
+    while j < b.len() {
+        let ch: u8 = b[j];
+        let ident = (ch >= 97 && ch <= 122)
+            || (ch >= 65 && ch <= 90)
+            || (ch >= 48 && ch <= 57)
+            || ch == 95;
+        if !ident {
+            break;
+        }
+        n += 1;
+        j += 1;
+    }
+    if n > 0 {
+        return n;
+    }
+    if i + 1 < b.len() {
+        let c1: u8 = b[i];
+        let c2: u8 = b[i + 1];
+        let two = (c1 == 61 && c2 == 61)
+            || (c1 == 33 && c2 == 61)
+            || (c1 == 60 && c2 == 61)
+            || (c1 == 62 && c2 == 61)
+            || (c1 == 38 && c2 == 38)
+            || (c1 == 124 && c2 == 124)
+            || (c1 == 60 && c2 == 60)
+            || (c1 == 62 && c2 == 62)
+            || (c1 == 45 && c2 == 62)
+            || (c1 == 61 && c2 == 62)
+            || (c1 == 58 && c2 == 58)
+            || (c1 == 46 && c2 == 46)
+            || (c1 == 43 && c2 == 61)
+            || (c1 == 45 && c2 == 61)
+            || (c1 == 42 && c2 == 61)
+            || (c1 == 47 && c2 == 61)
+            || (c1 == 37 && c2 == 61)
+            || (c1 == 38 && c2 == 61)
+            || (c1 == 124 && c2 == 61)
+            || (c1 == 94 && c2 == 61)
+            || (c1 == 58 && c2 == 61);
+        if two {
+            return 2;
+        }
+    }
+    1
+}
+
+fn is_ident_b(ch: u8) -> bool {
+    (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) || ch == 95
+}
+
+fn scan_fn_pos(
+    src: &str,
+    out_names: &mut Vec<String>,
+    out_lines: &mut Vec<usize>,
+    out_cols: &mut Vec<usize>,
+) {
+    let b = src.as_bytes();
+    let mut ln: usize = 1;
+    let mut col: usize = 1;
+    let mut i: usize = 0;
+    while i < b.len() {
+        let ch: u8 = b[i];
+        if ch == 102 && i + 1 < b.len() && b[i + 1] == 110 {
+            let prev_ok: bool = i == 0 || !is_ident_b(b[i - 1]);
+            let mut j: usize = i + 2;
+            let mut ws: bool = false;
+            while j < b.len() && (b[j] == 32 || b[j] == 9 || b[j] == 10 || b[j] == 13) {
+                j += 1;
+                ws = true;
+            }
+            let mut name_ok: bool = false;
+            if j < b.len() && is_ident_b(b[j]) && (b[j] < 48 || b[j] > 57) {
+                name_ok = true;
+            }
+            if prev_ok && ws && name_ok {
+                let s: usize = j;
+                let mut e: usize = j;
+                while e < b.len() && is_ident_b(b[e]) {
+                    e += 1;
+                }
+                let nm: String = src[s..e].to_string();
+                out_names.push(nm);
+                let mut l2: usize = ln;
+                let mut c2: usize = col;
+                let mut q: usize = i;
+                while q < s {
+                    if b[q] == 10 {
+                        l2 += 1;
+                        c2 = 1;
+                    } else {
+                        c2 += 1;
+                    }
+                    q += 1;
+                }
+                out_lines.push(l2);
+                out_cols.push(c2);
+            }
+        }
+        if ch == 10 {
+            ln += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+        i += 1;
+    }
+}
+
+fn name_after_marker(msg: &str, marker: &str, names: &Vec<String>) -> i32 {
+    let mb = marker.as_bytes();
+    let b = msg.as_bytes();
+    let mut i: usize = 0;
+    while i + mb.len() <= b.len() {
+        let mut k: usize = 0;
+        let mut ok: bool = true;
+        while k < mb.len() {
+            if b[i + k] != mb[k] {
+                ok = false;
+            }
+            k += 1;
+        }
+        if ok {
+            let s: usize = i + mb.len();
+            let mut j: usize = s;
+            while j < b.len() && b[j] != 39 {
+                j += 1;
+            }
+            if j < b.len() {
+                let cand: String = msg[s..j].to_string();
+                let mut m: usize = 0;
+                while m < names.len() {
+                    if names[m] == cand {
+                        return m as i32;
+                    }
+                    m += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    -1
+}
+
+fn scan_type_pos(
+    src: &str,
+    out_names: &mut Vec<String>,
+    out_lines: &mut Vec<usize>,
+    out_cols: &mut Vec<usize>,
+) {
+    let b = src.as_bytes();
+    let mut ln: usize = 1;
+    let mut col: usize = 1;
+    let mut i: usize = 0;
+    while i < b.len() {
+        let mut is_kw: bool = false;
+        let mut kwlen: usize = 0;
+        if i + 6 < b.len()
+            && b[i] == 115
+            && b[i + 1] == 116
+            && b[i + 2] == 114
+            && b[i + 3] == 117
+            && b[i + 4] == 99
+            && b[i + 5] == 116
+            && b[i + 6] == 32
+        {
+            is_kw = true;
+            kwlen = 6;
+        }
+        if i + 4 < b.len()
+            && b[i] == 101
+            && b[i + 1] == 110
+            && b[i + 2] == 117
+            && b[i + 3] == 109
+            && b[i + 4] == 32
+        {
+            is_kw = true;
+            kwlen = 4;
+        }
+        if is_kw {
+            let prev_ok: bool = i == 0 || !is_ident_b(b[i - 1]);
+            let j: usize = i + kwlen + 1;
+            if prev_ok && j < b.len() && is_ident_b(b[j]) && (b[j] < 48 || b[j] > 57) {
+                let s: usize = j;
+                let mut e: usize = j;
+                while e < b.len() && is_ident_b(b[e]) {
+                    e += 1;
+                }
+                let nm: String = src[s..e].to_string();
+                out_names.push(nm);
+                let mut l2: usize = ln;
+                let mut c2: usize = col;
+                let mut q: usize = i;
+                while q < s {
+                    if b[q] == 10 {
+                        l2 += 1;
+                        c2 = 1;
+                    } else {
+                        c2 += 1;
+                    }
+                    q += 1;
+                }
+                out_lines.push(l2);
+                out_cols.push(c2);
+            }
+        }
+        if b[i] == 10 {
+            ln += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+        i += 1;
+    }
+}
+
+fn find_fn_in_msg(msg: &str, names: &Vec<String>) -> i32 {
+    let k1: i32 = name_after_marker(msg, "in fn '", names);
+    if k1 >= 0 {
+        return k1;
+    }
+    let k2: i32 = name_after_marker(msg, "fn '", names);
+    if k2 >= 0 {
+        return k2;
+    }
+    let b = msg.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 39 {
+            let s: usize = i + 1;
+            let mut j: usize = s;
+            while j < b.len() && b[j] != 39 {
+                j += 1;
+            }
+            if j <= b.len() {
+                let cand: String = msg[s..j].to_string();
+                let mut k: usize = 0;
+                while k < names.len() {
+                    if names[k] == cand {
+                        return k as i32;
+                    }
+                    k += 1;
+                }
+            }
+            i = j + 1;
+            continue;
+        }
+        i += 1;
+    }
+    -1
+}
+
+fn typecheck_compile_error(
+    e: crate::typecheck::TError,
+    names: &Vec<String>,
+    lines: &Vec<usize>,
+    cols: &Vec<usize>,
+    tnames: &Vec<String>,
+    tlines: &Vec<usize>,
+    tcols: &Vec<usize>,
+) -> CompileError {
+    let k: i32 = find_fn_in_msg(&e.msg, names);
+    let mut ln: usize = 0;
+    let mut cl: usize = 0;
+    let mut le: usize = 0;
+    if k >= 0 {
+        let ki: usize = k as usize;
+        if ki < lines.len() && ki < cols.len() {
+            ln = lines[ki];
+            cl = cols[ki];
+            le = names[ki].len();
+        }
+    }
+    if k < 0 {
+        let kt: i32 = name_after_marker(&e.msg, "typ '", tnames);
+        if kt >= 0 {
+            let ki2: usize = kt as usize;
+            if ki2 < tlines.len() && ki2 < tcols.len() {
+                ln = tlines[ki2];
+                cl = tcols[ki2];
+                le = tnames[ki2].len();
+            }
+        }
+    }
+    CompileError {
+        msg: e.msg,
+        line: ln,
+        col: cl,
+        phase: PHASE_TYPECHECK,
+        len: le,
+    }
+}
 pub fn compile(src: &str) -> Result<Vec<u8>, CompileError> {
     let prog = prepare(src).map_err(|e| CompileError {
+        len: span_len_at(src, e.line, e.col),
         msg: e.msg,
         line: e.line,
         col: e.col,
@@ -1691,21 +2149,35 @@ pub fn compile(src: &str) -> Result<Vec<u8>, CompileError> {
             line: 1,
             col: 1,
             phase: PHASE_COMPILE,
+            len: 0,
         });
     }
-    let checked: crate::typecheck::Program = crate::typecheck::check(prog).map_err(|e| {
-        CompileError {
-            msg: e.msg,
-            line: 0,
-            col: 0,
-            phase: PHASE_TYPECHECK,
-        }
-    })?;
+    let mut fp_names: Vec<String> = Vec::new();
+    let mut fp_lines: Vec<usize> = Vec::new();
+    let mut fp_cols: Vec<usize> = Vec::new();
+    scan_fn_pos(src, &mut fp_names, &mut fp_lines, &mut fp_cols);
+    let mut tp_names: Vec<String> = Vec::new();
+    let mut tp_lines: Vec<usize> = Vec::new();
+    let mut tp_cols: Vec<usize> = Vec::new();
+    scan_type_pos(src, &mut tp_names, &mut tp_lines, &mut tp_cols);
+    let checked: crate::typecheck::Program =
+        crate::typecheck::check(prog).map_err(|e| {
+            typecheck_compile_error(
+                e,
+                &fp_names,
+                &fp_lines,
+                &fp_cols,
+                &tp_names,
+                &tp_lines,
+                &tp_cols,
+            )
+        })?;
     let bytes: Vec<u8> = crate::irmit::emit_streamed(&checked).map_err(|e| CompileError {
         msg: e.msg,
         line: 0,
         col: 0,
         phase: PHASE_CODEGEN,
+        len: 0,
     })?;
     Ok(bytes)
 }

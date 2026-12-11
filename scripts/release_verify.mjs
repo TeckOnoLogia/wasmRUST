@@ -85,6 +85,45 @@ if (problems.length === 0) {
     } else {
         checks.n6_native_repro = 'skip';
     }
+
+    const assetsPath = join(OUT, 'ASSETS.json');
+    if (existsSync(assetsPath)) {
+        const assets = JSON.parse(readFileSync(assetsPath, 'utf8'));
+        const cross = assets.cross ?? {};
+        const crossTargets = Number(cross.targets ?? 0);
+        const crossOk = Number(cross.okTargets ?? 0);
+        const crossArtifacts = Number(cross.artifacts ?? 0);
+        checks.cross_targets = crossTargets >= 9;
+        if (!checks.cross_targets) problems.push('cross targets <9');
+        checks.cross_assets = assets.ok === true &&
+            crossTargets > 0 && crossOk === crossTargets && crossArtifacts > 0;
+        if (!checks.cross_assets) problems.push('cross assets missing/incomplete');
+        const nativeTargets = Array.isArray(assets.native?.targets)
+            ? assets.native.targets.filter((t) => t.target !== 'host')
+            : [];
+        checks.cross_artifacts = nativeTargets.length >= 9 &&
+            nativeTargets.every((t) => t.status === 'ok' && Number(t.artifacts) > 0);
+        if (!checks.cross_artifacts) problems.push('cross artifacts missing/empty');
+    } else {
+        checks.cross_targets = false;
+        checks.cross_assets = false;
+        checks.cross_artifacts = false;
+        problems.push('ASSETS.json missing (cross-link release)');
+    }
+
+    const ciPath = 'compat/ci-workflows.json';
+    if (existsSync(ciPath)) {
+        const ci = JSON.parse(readFileSync(ciPath, 'utf8'));
+        checks.ci_workflows = ci.ok === true &&
+            Number(ci.checks?.workflows ?? 0) >= 2 &&
+            ci.checks?.secretsFrei === true &&
+            ci.checks?.actionsGepinnt === true &&
+            ci.checks?.matrixVollstaendig === true;
+        if (!checks.ci_workflows) problems.push('CI workflows incomplete');
+    } else {
+        checks.ci_workflows = false;
+        problems.push('compat/ci-workflows.json missing');
+    }
 }
 
 const ok = problems.length === 0;

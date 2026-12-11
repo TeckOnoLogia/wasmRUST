@@ -168,6 +168,34 @@ pub fn put_func_decl(out: &mut Vec<u8>, type_idx: u32) {
     put_uleb(out, type_idx);
 }
 
+pub fn put_import_func(out: &mut Vec<u8>, module: &String, name: &String, type_idx: u32) {
+    put_name(out, module);
+    put_name(out, name);
+    put_u8(out, 0x00);
+    put_uleb(out, type_idx);
+}
+
+pub fn put_table(out: &mut Vec<u8>, min: u32) {
+    put_uleb(out, 1);
+    put_u8(out, 0x70);
+    put_u8(out, 0x00);
+    put_uleb(out, min);
+}
+
+pub fn put_elem_funcs(out: &mut Vec<u8>, nfuncs: u32) {
+    put_uleb(out, 1);
+    put_uleb(out, 0);
+    put_u8(out, 0x41);
+    put_u8(out, 0x00);
+    put_u8(out, 0x0B);
+    put_uleb(out, nfuncs);
+    let mut i: u32 = 0;
+    while i < nfuncs {
+        put_uleb(out, i);
+        i += 1;
+    }
+}
+
 pub fn put_memory(out: &mut Vec<u8>, min: u32, max: u32) {
     put_uleb(out, 1);
     put_u8(out, 0x01);
@@ -368,6 +396,7 @@ pub enum Ins {
     BrIf(u32),
     Return,
     Call(u32),
+    CallIndirect(u32, u32),
     Drop,
     LocalGet(u32),
     LocalSet(u32),
@@ -517,6 +546,11 @@ pub fn encode_ins(out: &mut Vec<u8>, i: Ins) {
         Ins::Call(f) => {
             put_u8(out, 0x10);
             put_uleb(out, f);
+        }
+        Ins::CallIndirect(ti, tb) => {
+            put_u8(out, 0x11);
+            put_uleb(out, ti);
+            put_uleb(out, tb);
         }
         Ins::Drop => put_u8(out, 0x1A),
         Ins::LocalGet(s) => {

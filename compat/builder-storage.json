@@ -1,98 +1,114 @@
 {
   "schema": 1,
   "kind": "builder-storage",
-  "generated": "2026-12-01T14:07:23.956Z",
+  "generated": "2026-12-07T11:29:38.121Z",
   "checks": [
     {
-      "name": "versionen: leer",
+      "name": "versions: empty",
       "ok": true
     },
     {
-      "name": "versionen: pfad-filter",
+      "name": "versions: path filter",
       "ok": true,
       "detail": "{\"src/lib.rs\":\"fn a() {}\"}"
     },
     {
-      "name": "versionen: name/aktiv",
+      "name": "versions: name/active",
       "ok": true
     },
     {
-      "name": "versionen: max 8",
+      "name": "versions: max 8",
       "ok": true,
       "detail": "8"
     },
     {
-      "name": "versionen: neueste zuerst",
+      "name": "versions: newest first",
       "ok": true
     },
     {
-      "name": "versionen: get",
+      "name": "versions: get",
       "ok": true
     },
     {
-      "name": "versionen: unbekannte id",
+      "name": "versions: unknown id",
       "ok": true
     },
     {
-      "name": "versionen: export",
+      "name": "versions: export",
       "ok": true
     },
     {
-      "name": "versionen: delete",
+      "name": "versions: import",
       "ok": true
     },
     {
-      "name": "versionen: clear",
+      "name": "versions: import reject",
       "ok": true
     },
     {
-      "name": "telemetry: default off",
+      "name": "versions: delete",
       "ok": true
     },
     {
-      "name": "telemetrie: off schreibt nichts",
+      "name": "versions: clear",
       "ok": true
     },
     {
-      "name": "telemetrie: kein storage",
+      "name": "telemetry: off by default",
       "ok": true
     },
     {
-      "name": "telemetrie: aktivieren",
+      "name": "telemetry: off writes nothing",
       "ok": true
     },
     {
-      "name": "telemetry: whitelist only",
+      "name": "telemetry: no storage",
+      "ok": true
+    },
+    {
+      "name": "telemetry: enable",
+      "ok": true
+    },
+    {
+      "name": "telemetry: allowlist only",
       "ok": true,
       "detail": "t,kind,ms,inputBytes,wasmBytes,initialBytes,peakBytes,errorLen,phase"
     },
     {
-      "name": "telemetrie: keine PII",
+      "name": "telemetry: no PII",
       "ok": true
     },
     {
-      "name": "telemetrie: phase whitelist",
+      "name": "telemetry: phase allowlist",
       "ok": true
     },
     {
-      "name": "telemetrie: unbekannter typ",
+      "name": "telemetry: unknown type",
       "ok": true
     },
     {
-      "name": "telemetrie: ringpuffer 50",
+      "name": "telemetry: ring buffer 50",
       "ok": true,
       "detail": "50"
     },
     {
-      "name": "telemetrie: zeitstempel",
+      "name": "telemetry: timestamps",
       "ok": true
     },
     {
-      "name": "telemetrie: export",
+      "name": "telemetry: export",
       "ok": true
     },
     {
-      "name": "telemetrie: clear",
+      "name": "telemetry: error report",
+      "ok": true
+    },
+    {
+      "name": "telemetry: error report no PII",
+      "ok": true
+    },
+    {
+      "name": "telemetry: clear",
       "ok": true
     },
     {
@@ -100,9 +116,17 @@
       "ok": true
     },
     {
-      "name": "module: keine netzwerk-apis",
+      "name": "telemetry: clear all data",
+      "ok": true
+    },
+    {
+      "name": "telemetry: clear all data no storage",
+      "ok": true
+    },
+    {
+      "name": "module: no network APIs",
       "ok": true,
-      "detail": "sauber,sauber"
+      "detail": "clean,clean"
     }
   ],
   "ok": true

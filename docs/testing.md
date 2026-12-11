@@ -16,8 +16,8 @@
 | Host ABI (D4) | `hostabi/run_hostabi.mjs` (internal) | VFS/OPFS/Node, path/time/env/IO, capabilities, ABI v1 |
 | Size/memory | `tests/size_report.rs`, `budget_check.mjs`, `arena_stage_probe.mjs` | slot sizes, guest peak, budgets |
 
-As of v2.613: **701 tests** (0 failed, 11 ignored); the largest suite is
-`regressions` with **342** cases, plus **124** compile-fail and **56**
+As of v2.626: **849 tests** (0 failed, 11 ignored); the largest suite is
+`regressions` with **490** cases, plus **158** compile-fail and **56**
 CLI E2E.
 
 ## Quick commands
@@ -42,6 +42,7 @@ cargo +1.100.0 test -p backend-c --test native_differential
 # gates
 ./scripts/gate.sh --quick
 ./scripts/gate.sh --full
+./scripts/gate.sh --extended
 ```
 
 ## rust100 oracle
@@ -54,7 +55,7 @@ compares stdout exactly. This is the strongest conformance proof for T0/T1.
 cargo +1.100.0 test -p compiler --test rust100_compare -- --ignored --nocapture
 ```
 
-As of v2.613: **454/454 PASS** (405 rust100 programs + 49 apps). The
+As of v2.626: **454/454 PASS** (405 rust100 programs + 49 apps). The
 apps runner counts separately at **50/50** (49 corpus apps + the regression
 `app_matrix_nested` from `apps/red/`). The numbers are also in
 `compat/corpus-report.json`, `compat/apps-report.json`, and the test log.
@@ -77,15 +78,15 @@ Categories:
 - `t3_plattform` — platform/native cases (`examples/t3/`, VFS),
 - `cf` — compile-fail corpus (`tests/compile_fail.rs`), must be 100% green.
 
-The report lands in `compat/corpus-report.json`. As of v2.613: **469/469**
-(t0 297, t1 98, t2 59, t3 15), cf 124. In addition: oracle **276**
+The report lands in `compat/corpus-report.json`. As of v2.626: **469/469**
+(t0 297, t1 98, t2 59, t3 15), cf 158. In addition: oracle **276**
 (212 green / 0 red / 32 rejected / 32 extension), apps **50/50**, security
-**480 cases / 471 PASS / 0 FINDING / 9 INFO** (strict green), Prep
-**290 expected** (122/150/17), T3 vendor **105 cases** (102 green, 3 open),
-J2 std **146/146** (16 open), release self-test **21/21**.
+**480 cases / 474 PASS / 0 FINDING / 6 INFO** (strict green), Prep
+**294 expected** (269/5/20), T3 vendor **114 cases** (114 green, 0 open),
+J2 std **159/159** (4 open), release self-test **21/21**.
 
-Oracle measurement R13: differential **36/36**, fuzz **335/360** (seed 10;
-`matches!` literal operand), bench **20/20** (2 new programs).
+Oracle measurement: differential **327/434**, fuzz **360/360** (seed 10),
+bench **20/20**.
 
 ## Bounds and host ABI
 
@@ -133,19 +134,19 @@ node security/run_security.mjs --strict     # exit 1 on findings/harness errors
 node security/run_security.mjs --area cli --filter <id> --keep
 ```
 
-As of v2.613: **480 cases · 471 PASS · 0 FINDING · 9 INFO**, `--strict` green.
-The 9 INFO entries are hardening observations, not findings. F12 (`[glue] name`) is fixed: central
+As of v2.626: **480 cases · 474 PASS · 0 FINDING · 6 INFO**, `--strict` green.
+The 6 INFO entries are hardening observations, not findings. F12 (`[glue] name`) is fixed: central
 validation in `crates/backend/src/config.rs` and in the selfhost driver
 (`scripts/selfhost_build.mjs`) check `[A-Za-z0-9_-]{1,128}` without path parts.
 
 ## Differential (native C)
 
-`tests/differential.rs` (ignored) and `backend-c/native_differential.rs`
+`tests/differential.rs` (active, rustc-native oracle) and `backend-c/native_differential.rs`
 compare the Wasm execution with the C backend/native rustc. They are an
 additional oracle, not a replacement for rust100.
 
 ```sh
-cargo +1.100.0 test -p compiler --test differential -- --ignored --nocapture
+cargo +1.100.0 test -p compiler --test differential -- --nocapture
 cargo +1.100.0 test -p backend-c --test native_differential
 ```
 
@@ -161,10 +162,10 @@ node scripts/native_c_agent.mjs
 node scripts/native_sign.mjs --path <app> --dry-run
 ```
 
-As of v2.613: backend-c **6/6**, CLI E2E **56/56**, T3 native **1/1**,
+As of v2.626: backend-c **7/7**, CLI E2E **56/56**, T3 native **1/1**,
 platform matrix **9/9** objects/archives/manifests (ELF/COFF/Mach-O +
 static archives), reproducibility **5/5 targets / 21 artifacts**.
-Oracle differential **36/36**, fuzz **335/360** (seed 10), bench **20/20**,
+Oracle differential **327/434**, fuzz **360/360** (seed 10), bench **20/20**,
 C-vs-WASM differential **61 examples**. Cross shared/link runs
 with managed Zig 0.13.0 **7/9** (2 MSVC skips without Windows SDK); without Zig,
 the steps remain `skip (zig missing)`.
@@ -185,10 +186,9 @@ checks `c2 == c3`:
 cargo +1.100.0 test -p compiler --test selfhost selfhost_fixpoint -- --ignored --nocapture
 ```
 
-As of v2.613: fixpoint **19,568,935 B / 53.16 s** (c2==c3, last
-measurement); selfhost `whole` **19,565,493 B**; guest
-**716/985 MiB** (reserve ~1063 MiB). The dist artifact is
-**19,571,032 B** (SHA `5c866f60…`). The fixpoint is the strongest
+As of v2.704: fixpoint **26,172,995 B / 133.5 s** (c2==c3); selfhost `whole`
+**26,167,988 B**; guest **972/1301 MiB** (reserve ~747 MiB). The dist artifact is
+**26,173,645 B** (SHA `7bb7234a…`). The fixpoint is the strongest
 proof that the compiler masters its own subset.
 
 ## Browser smoke
@@ -222,6 +222,7 @@ WebKit run remains red until the core frame reduction takes effect.
 |---|---|
 | `./scripts/gate.sh --quick` | build, compiler suite, rust100, selfhost smoke/whole |
 | `./scripts/gate.sh --full` | additionally `check_all.sh` (C, CLI, browser, corpus, agents) |
+| `./scripts/gate.sh --extended` | additionally `regressions_oracle_audit.mjs` (rustc counter-check of regression expectations) |
 | `./scripts/check_all.sh` | full matrix incl. `compiler_project.wasm` |
 
 `check_all.sh` copies `compiler_project.wasm` to `compiler.wasm` at the end.

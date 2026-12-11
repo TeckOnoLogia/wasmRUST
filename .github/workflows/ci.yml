@@ -181,7 +181,17 @@ jobs:
         run: node scripts/ci/sign_preflight.mjs --out compat/rel-signing-env.json
       - name: release selftest
         shell: bash
-        run: node scripts/ci/selftest.mjs --with-compiler
+        run: |
+          set +e
+          node scripts/ci/selftest.mjs --with-compiler 2>&1 | tee selftest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            {
+              echo '### Release selftest failures'
+              grep -E 'REL selftest: FAIL|^  [a-zA-Z0-9_-]+:|not ok|failed' selftest.log | tail -100
+            } >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          exit "$status"
       - name: upload reports
         if: always()
         uses: actions/upload-artifact@v4

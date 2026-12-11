@@ -23,6 +23,15 @@ must(m.crates.core.items > 1000, 'core zu klein');
 must(m.crates.alloc.items > 500, 'alloc zu klein');
 must(m.crates.std.items > 3000, 'std zu klein');
 
+must(m.coverage, 'coverage fehlt');
+must(m.coverage.files === m.coverage.module_entries, 'datei/modul-abdeckung unvollstaendig');
+must(m.coverage.file_module_ratio === 100, 'datei/modul-ratio != 100');
+must(m.coverage.pub_lines === m.coverage.classified_lines, 'unclassified pub-lines');
+must(m.coverage.unclassified_lines === 0, 'unclassified != 0');
+for (const c of ['core', 'alloc', 'std']) {
+    must(m.crates[c].files === m.crates[c].modules, c + ': files/modules ungleich');
+}
+
 const coreOption = m.modules['core::option'];
 must(coreOption, 'core::option fehlt');
 must(coreOption.enums.includes('Option'), 'Option fehlt');

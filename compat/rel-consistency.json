@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "rel-consistency",
   "generated": "2026-12-01T00:00:00.000Z",
-  "version": "2.613",
+  "version": "2.614",
   "ok": true,
   "checks": {
     "manifest": true,

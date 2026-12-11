@@ -162,6 +162,7 @@ pub struct FuncDecl {
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub name: String,
+    pub derive_mask: u32,
     pub tparams: Vec<String>,
     pub const_names: Vec<String>,
     pub field_arr: Vec<String>,
@@ -179,6 +180,7 @@ pub struct StructDecl {
 #[derive(Debug, Clone)]
 pub struct EnumDecl {
     pub name: String,
+    pub derive_mask: u32,
     pub tparams: Vec<String>,
     pub const_names: Vec<String>,
     pub default_variant: u32,
@@ -233,7 +235,18 @@ pub struct AstProgram {
     pub tr_req_trait: Vec<String>,
     pub tr_req_name: Vec<String>,
     pub type_vis: Vec<TypeVis>,
+    pub imports: Vec<ImportDecl>,
+    pub copy_types: Vec<String>,
+    pub opt_vec_names: Vec<String>,
     pub ffi_strict: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportDecl {
+    pub name: String,
+    pub module: String,
+    pub params: Vec<Ty>,
+    pub ret: Ty,
 }
 
 #[derive(Debug, Clone)]

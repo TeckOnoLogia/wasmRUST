@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "kind": "j2-std-report",
-  "generated": "2026-12-04T21:14:45.278Z",
+  "generated": "2026-12-11T19:41:12.158Z",
   "release": "1.100.0",
   "matrix": {
     "modules": 1032,
-    "items": 14052,
-    "fn_count": 7425
+    "items": 14123,
+    "fn_count": 7426
   },
   "corpus": {
     "programs": 469,
@@ -860,6 +860,7 @@
         "std_roundup_b"
       ],
       "tests": [
+        "differential",
         "regressions"
       ],
       "verified": true
@@ -887,6 +888,7 @@
         "app_text_report"
       ],
       "tests": [
+        "differential",
         "regressions",
         "e2e"
       ],
@@ -1089,7 +1091,8 @@
       ],
       "tests": [
         "collections",
-        "differential"
+        "differential",
+        "regressions"
       ],
       "verified": true
     },
@@ -1600,7 +1603,9 @@
         "strings_split_terminator",
         "strings_split_terminator_count"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -1610,6 +1615,7 @@
         "mem_size_align"
       ],
       "tests": [
+        "regressions",
         "size_report"
       ],
       "verified": true
@@ -1620,7 +1626,9 @@
       "corpus": [
         "mem_size_align"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -2378,7 +2386,8 @@
         "drop_vec_mutations"
       ],
       "tests": [
-        "common/mod"
+        "common/mod",
+        "regressions"
       ],
       "verified": true
     },
@@ -2394,6 +2403,7 @@
         "codegen_run",
         "collections",
         "differential",
+        "regressions",
         "rust100_compare",
         "self_translation",
         "t3_corpus",
@@ -2436,7 +2446,8 @@
       ],
       "tests": [
         "collections",
-        "differential"
+        "differential",
+        "regressions"
       ],
       "verified": true
     },
@@ -2603,7 +2614,8 @@
       ],
       "tests": [
         "collections",
-        "patterns"
+        "patterns",
+        "regressions"
       ],
       "verified": true
     },
@@ -2878,6 +2890,7 @@
       "tests": [
         "common/mod",
         "differential",
+        "regressions",
         "self_translation",
         "wasmenc"
       ],
@@ -2915,6 +2928,7 @@
         "regressions",
         "rust100_compare",
         "self_translation",
+        "selfhost",
         "t3_corpus",
         "e2e",
         "t3_native",
@@ -3122,6 +3136,7 @@
         "common/mod",
         "compile_fail",
         "differential",
+        "regressions",
         "selfhost"
       ],
       "verified": true
@@ -3138,6 +3153,7 @@
         "common/mod",
         "compile_fail",
         "differential",
+        "regressions",
         "wasmenc"
       ],
       "verified": true
@@ -3152,7 +3168,8 @@
         "iterators_min_max_map"
       ],
       "tests": [
-        "iterators"
+        "iterators",
+        "regressions"
       ],
       "verified": true
     },
@@ -3167,7 +3184,8 @@
         "value_clos_return"
       ],
       "tests": [
-        "iterators"
+        "iterators",
+        "regressions"
       ],
       "verified": true
     },
@@ -3626,7 +3644,6 @@
       "tests": [
         "collections",
         "common/mod",
-        "differential",
         "regressions"
       ],
       "verified": true
@@ -3682,6 +3699,7 @@
         "regressions",
         "rust100_compare",
         "self_translation",
+        "selfhost",
         "t3_corpus",
         "e2e",
         "t3_native",
@@ -3722,6 +3740,7 @@
         "regressions",
         "rust100_compare",
         "self_translation",
+        "selfhost",
         "t3_corpus",
         "e2e",
         "t3_native",
@@ -3788,6 +3807,7 @@
         "regressions",
         "rust100_compare",
         "self_translation",
+        "selfhost",
         "t3_corpus",
         "e2e",
         "t3_native",
@@ -3873,7 +3893,9 @@
         "impl_trait_ret",
         "app_ops"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -3912,6 +3934,7 @@
         "codegen_run",
         "collections",
         "common/mod",
+        "compile_fail",
         "differential",
         "generics",
         "ir_arena",
@@ -4662,30 +4685,207 @@
         "rust100_compare"
       ],
       "verified": true
+    },
+    {
+      "api": "String::rsplitn",
+      "kind": "method",
+      "corpus": [
+        "strings_rsplitn_collect",
+        "strings_rsplitn_filter_anyall",
+        "strings_rsplitn_iter"
+      ],
+      "tests": [],
+      "verified": true
+    },
+    {
+      "api": "Map::iter().next()",
+      "kind": "method",
+      "corpus": [
+        "iter_next_last",
+        "map_iter_next_last",
+        "set_iter_next_last"
+      ],
+      "tests": [],
+      "verified": true
+    },
+    {
+      "api": "Map::entry().and_modify",
+      "kind": "method",
+      "corpus": [
+        "collections_and_modify",
+        "collections_field_entry",
+        "collections_string_entry",
+        "app_contacts",
+        "app_gradebook",
+        "app_leaderboard",
+        "app_recipe",
+        "app_ticket"
+      ],
+      "tests": [
+        "collections"
+      ],
+      "verified": true
+    },
+    {
+      "api": "associated types (GATs)",
+      "kind": "language",
+      "corpus": [
+        "custom_iterator",
+        "deref_operator",
+        "derefmut_operator",
+        "index_operator",
+        "indexmut_operator",
+        "iterator_next",
+        "trait_operator",
+        "trait_operator_generic",
+        "app_ops"
+      ],
+      "tests": [
+        "compile_fail",
+        "regressions",
+        "traits"
+      ],
+      "verified": true
+    },
+    {
+      "api": "async state machine",
+      "kind": "language",
+      "corpus": [
+        "async_basics",
+        "async_block_capture",
+        "async_block_task",
+        "async_blocks",
+        "async_enum_cmp",
+        "async_for",
+        "async_if",
+        "async_iflet",
+        "async_iflet_enum",
+        "async_iflet_string",
+        "async_iflet_struct",
+        "async_loop",
+        "async_nested",
+        "async_poll",
+        "async_return",
+        "async_struct_enum_field",
+        "async_while",
+        "async_whilelet",
+        "future_objects",
+        "return_in_loops"
+      ],
+      "tests": [
+        "compile_fail",
+        "regressions",
+        "rust100_compare"
+      ],
+      "verified": true
+    },
+    {
+      "api": "std::env",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "regressions",
+        "e2e"
+      ],
+      "verified": true
+    },
+    {
+      "api": "std::time",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "differential",
+        "regressions",
+        "selfhost",
+        "e2e"
+      ],
+      "verified": true
+    },
+    {
+      "api": "Path::new/PathBuf::from",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "differential",
+        "ir_arena",
+        "regressions",
+        "rust100_compare",
+        "self_translation",
+        "selfhost",
+        "t3_corpus",
+        "e2e",
+        "t3_native",
+        "toolchain"
+      ],
+      "verified": true
+    },
+    {
+      "api": "fs::Metadata (len/is_file/is_dir)",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "regressions",
+        "selfhost",
+        "e2e",
+        "toolchain"
+      ],
+      "verified": true
+    },
+    {
+      "api": "String::get_mut(range) + make_ascii_case",
+      "kind": "method",
+      "corpus": [],
+      "tests": [
+        "regressions"
+      ],
+      "verified": true
+    },
+    {
+      "api": "std::net (wasm bind/connect Err)",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "regressions",
+        "e2e"
+      ],
+      "verified": true
+    },
+    {
+      "api": "std::thread (wasm trap/current)",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "regressions",
+        "e2e"
+      ],
+      "verified": true
+    },
+    {
+      "api": "unsafe pointer semantics (read/write/add/sub/deref)",
+      "kind": "intrinsic",
+      "corpus": [],
+      "tests": [
+        "regressions"
+      ],
+      "verified": true
     }
   ],
-  "unsupported": [
-    "String::get_mut",
-    "String::rsplitn",
-    "HashMap::iter().next()",
-    "HashMap::entry().and_modify (String defaults)",
-    "Rc/Arc refcount + Drop",
-    "real trait object vtables",
-    "associated types (GATs)",
-    "async state machine/spawn",
-    "std::env",
-    "std::time",
-    "std::thread",
-    "std::net",
-    "Path/Metadata",
-    "unsafe pointer semantics",
-    "proc-macros",
-    "build.rs"
+  "unsupported": [],
+  "boundaries": [
+    {
+      "feature": "proc-macros",
+      "reason": "requires rustc-side macro expansion; the cargo-free selfhost path excludes them and the T4 gate rejects lib.proc-macro (forced only with --allow-unsupported)"
+    },
+    {
+      "feature": "build.rs",
+      "reason": "build scripts need cargo/rustc; the cargo-free selfhost path excludes them and the T4 gate rejects build.rs (forced only with --allow-unsupported)"
+    }
   ],
   "counts": {
-    "supported_entries": 146,
-    "verified_entries": 146,
+    "supported_entries": 159,
+    "verified_entries": 159,
     "unverified_entries": 0,
-    "unsupported_entries": 16
+    "unsupported_entries": 0,
+    "boundary_entries": 2
   }
 }

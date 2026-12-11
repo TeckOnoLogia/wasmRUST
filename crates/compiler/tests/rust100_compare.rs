@@ -162,6 +162,14 @@ fn node_script() -> String {
 #[test]
 #[ignore]
 fn rust100_examples_vs_rustc() {
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(rust100_examples_vs_rustc_inner)
+        .expect("rust100 thread");
+    handle.join().expect("rust100 join");
+}
+
+fn rust100_examples_vs_rustc_inner() {
     let mut files: Vec<PathBuf> = Vec::new();
     for dir in [examples_dir(), apps_dir()] {
         let mut part: Vec<PathBuf> = fs::read_dir(&dir)

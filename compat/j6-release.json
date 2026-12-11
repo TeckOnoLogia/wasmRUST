@@ -2,67 +2,62 @@
   "schema": 1,
   "kind": "j6-release",
   "generated": "2026-12-01T00:00:00.000Z",
-  "version": "2.613",
+  "version": "2.614",
   "releaseDir": "release",
   "artifacts": [
     {
       "name": "compiler.wasm",
-      "bytes": 19571024,
-      "sha256": "7222e014c5a64ed90bf378c0f532c5dcc70e7547b8a2c299f7addb173cd1f3e7"
-    },
-    {
-      "name": "compiler2.wasm",
-      "bytes": 19125539,
-      "sha256": "c4069655d80986fa44c4f6e4de95ac27c8d2983e7688f6532a23e7df8b6413bc"
+      "bytes": 23614124,
+      "sha256": "5ffb5d194d12a6eee7ada29fe5a30ca6bfbd50e1324d3a878995dc18663ba63f"
     },
     {
       "name": "corpus-report.json",
       "bytes": 380,
-      "sha256": "13c8d736e25c573345b282f1218ad17dcf7f4103fc1929cd0f064264aa467757"
+      "sha256": "d10b7daf125be089faf9c2c1a4d4c32e091bc99441ae83f5d20630a17bc46a4e"
     },
     {
       "name": "h5-builder-zip.json",
       "bytes": 427,
-      "sha256": "a8bdbf96377248ec1005adc63dfe4f33a25f55d8887366fd0b9d3852c82bc2ca"
+      "sha256": "2029a43f03d3232110b5257ba2e9541c8d07ed1de8fbdbf4d046ebe8bf813fce"
     },
     {
       "name": "i3-fuzz.json",
-      "bytes": 490,
-      "sha256": "37bb4d95364a684daa7b369459f764d2a051340925ccdd11f56e2ccfdce1496e"
+      "bytes": 790,
+      "sha256": "a77c3ffd5dc8dcd93d3ba8988dd9ef602f984863a4a33ebbddc1234b4504ea50"
     },
     {
       "name": "j1-checklist.json",
-      "bytes": 5377,
-      "sha256": "873f09b7670b2f959ea356f9b90914a98a7a97e4d248ad3c887b58a7c9510e1f"
+      "bytes": 8373,
+      "sha256": "899eb78e04d4ca5d00936f5154a3e57fa02126385ccbb3580c41eaf5c3a65b1c"
     },
     {
       "name": "j2-std-report.json",
-      "bytes": 110350,
-      "sha256": "e60f6ae6d8eef5cef62f188bad44f55ba181c395c3303ad601441f0675f34cb8"
+      "bytes": 114098,
+      "sha256": "a13d3b0386bacb8e6b6cf9d1a51ff15228f567a1b249ad23de823ec77b7c47b5"
     },
     {
       "name": "j4-platform.json",
       "bytes": 10530,
-      "sha256": "25f075f62cb3237c167597500f438b886af193d233663e06cb8cbdd459901da7"
+      "sha256": "81564ae6721eda84d02a499a9e56fb8f22a6a96b62b5420d0fbeb923dbcbb824"
     },
     {
       "name": "j5-budgets.json",
-      "bytes": 980,
-      "sha256": "10076a25bd476ff4d598076ed8f5057cc4e3314006895cda8ccce9b6f9bcc210"
+      "bytes": 981,
+      "sha256": "bada9eb1447fcc6230d9d0613b04135e5f918024ec742ea99569832a0d3d3352"
     },
     {
       "name": "n6-native-repro.json",
       "bytes": 6646,
-      "sha256": "40fcec0eda441f03a35cad1093da78a364fbfade0a42068c6273d6631e234af7"
+      "sha256": "981ab0f310b187f42710ca5566e67c70dfc9aae88981d92a2eb74e5d77566efe"
     }
   ],
-  "artifactCount": 10,
-  "releaseFileCount": 70,
+  "artifactCount": 9,
+  "releaseFileCount": 69,
   "sbomPackages": 58,
   "attestation": {
     "signed": false,
     "reason": "no signing certificates/Apple ID available (owner input); attestation = sha256 binding of the artifacts",
-    "checksumsSha256": "deb17bec8f4ed753438440d84c76c49e5765f20c35cf6ba17afc2a3d2eb35081"
+    "checksumsSha256": "27edaa7ac2679f84d6bee86ef655c3ba5161cc619170a106661ec56ba2dd9941"
   },
   "releaseVerify": {
     "ok": true,
@@ -82,7 +77,11 @@
       "license": true,
       "manifest_groessen": true,
       "n6_native_repro": true,
-      "n6_native_artefakte": true
+      "n6_native_artefakte": true,
+      "cross_targets": true,
+      "cross_assets": true,
+      "cross_artifacts": true,
+      "ci_workflows": true
     },
     "problems": []
   },
@@ -91,6 +90,9 @@
     "platform": "darwin-arm64",
     "checks": {
       "release_verify": true,
+      "i4_cross_assets": true,
+      "i4_cross_artifacts": true,
+      "i4_ci_workflows": true,
       "manifest_version": true,
       "manifest_artifacts": true,
       "ci_checksums": true,
@@ -140,7 +142,7 @@
       "skippedTargets": 0,
       "failedTargets": 0,
       "artifacts": 36,
-      "bytes": 163001,
+      "bytes": 163031,
       "hostRunValue": 6
     },
     "cross": null
@@ -165,8 +167,8 @@
   "compilerWasmPresent": true,
   "compilerWasm": {
     "path": "compiler.wasm",
-    "bytes": 19571024,
-    "sha256": "7222e014c5a64ed90bf378c0f532c5dcc70e7547b8a2c299f7addb173cd1f3e7"
+    "bytes": 23614124,
+    "sha256": "5ffb5d194d12a6eee7ada29fe5a30ca6bfbd50e1324d3a878995dc18663ba63f"
   },
   "distPresent": true,
   "nativeRepro": {

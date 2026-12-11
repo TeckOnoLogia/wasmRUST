@@ -6,10 +6,27 @@ use crate::typecheck::{MetaSeed, Program, TError, TFn};
 use crate::wasmenc::{self, Ins, BT_EMPTY, VAL_I32, VAL_I64, VAL_F32, VAL_F64};
 
 const HEAP_START_IR: i32 = 1024;
+#[derive(Clone)]
+pub struct VtEnt {
+    pub data: String,
+    pub addr: i32,
+}
+fn vt_name_idx(names: &Vec<String>, name: &String, kimp: usize) -> u32 {
+    let mut i: usize = 0;
+    while i < names.len() {
+        if names[i] == *name {
+            return (kimp + 2 + i) as u32;
+        }
+        i += 1;
+    }
+    0
+}
+
 pub struct LitPool {
     pub lits: Vec<String>,
     pub blob: Vec<u8>,
     pub offs: Vec<(String, i32, i32)>,
+    pub vtabs: Vec<VtEnt>,
 }
 
 impl LitPool {
@@ -18,10 +35,11 @@ impl LitPool {
             lits: Vec::new(),
             blob: Vec::new(),
             offs: Vec::new(),
+            vtabs: Vec::new(),
         }
     }
 
-    pub fn add_fn(&mut self, ir: &IrFn) {
+    pub fn add_fn(&mut self, ir: &IrFn, all_names: &Vec<String>, kimp: usize) {
         for st in ir.stmts.iter() {
             if let IrStmt::InitStr { lit, .. } = st {
                 let mut found: bool = false;
@@ -39,6 +57,55 @@ impl LitPool {
                     wasmenc::put_str_bytes(&mut blob, lit);
                     self.blob = blob;
                     self.offs.push((lit.clone(), HEAP_START_IR + off, lit.len() as i32));
+                }
+            }
+        }
+        for st in ir.stmts.iter() {
+            if let IrStmt::InitVt { data, .. } = st {
+                let mut found: bool = false;
+                let mut i: usize = 0;
+                while i < self.vtabs.len() {
+                    let ent: VtEnt = self.vtabs[i].clone();
+                    if ent.data == *data {
+                        found = true;
+                    }
+                    i += 1;
+                }
+                if !found {
+                    let mut wv: Vec<u32> = Vec::new();
+                    let mut cur: String = String::new();
+                    for ch in data.chars() {
+                        if ch == '\u{1}' {
+                            let w0: u32 = vt_name_idx(all_names, &cur, kimp);
+                            wv.push(w0);
+                            cur = String::new();
+                        } else {
+                            cur.push(ch);
+                        }
+                    }
+                    if !cur.is_empty() {
+                        let w1: u32 = vt_name_idx(all_names, &cur, kimp);
+                        wv.push(w1);
+                    }
+                    while self.blob.len() % 4 != 0 {
+                        self.blob.push(0);
+                    }
+                    let off: i32 = self.blob.len() as i32;
+                    let mut blob0: Vec<u8> = mem::take(&mut self.blob);
+                    let mut wi0: usize = 0;
+                    while wi0 < wv.len() {
+                        let w0: u32 = wv[wi0];
+                        wasmenc::put_u8(&mut blob0, (w0 & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 8) & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 16) & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 24) & 0xff) as u8);
+                        wi0 += 1;
+                    }
+                    self.blob = blob0;
+                    self.vtabs.push(VtEnt {
+                        data: data.clone(),
+                        addr: HEAP_START_IR + off,
+                    });
                 }
             }
         }
@@ -394,8 +461,10 @@ fn ir_cast_ins(from: Ty, to: Ty) -> CastRes {
 fn ir_elem_bytes(elem: Ty) -> i32 {
     if elem == Ty::U8 {
         1
-    } else if elem == Ty::I64 || elem == Ty::F64 || elem == Ty::Str {
+    } else if elem == Ty::I64 || elem == Ty::F64 {
         8
+    } else if elem == Ty::Str {
+        12
     } else {
         4
     }
@@ -415,6 +484,7 @@ struct IrEm<'a> {
     exprs: &'a Vec<IrExpr>,
     stmts: &'a Vec<IrStmt>,
     lit_off: &'a Vec<(String, i32, i32)>,
+    vt_off: &'a Vec<VtEnt>,
     slot_map: &'a Vec<u32>,
     metas: &'a Vec<IrMeta>,
     out_ptr: u32,
@@ -428,14 +498,90 @@ struct IrEm<'a> {
     body: Vec<u8>,
     name: &'a str,
     str_cmp_idx: u32,
+    alloc_idx: u32,
+    imports: &'a Vec<crate::ast::ImportDecl>,
 }
 
 impl<'a> IrEm<'a> {
+    fn fnptr_type_index(&self, ats: &Vec<Ty>, rets: &Vec<Ty>) -> Option<u32> {
+        let mut mi: usize = 0;
+        while mi < self.metas.len() {
+            let m: &IrMeta = &self.metas[mi];
+            if !m.boxed_ret && m.params_wasm.len() == ats.len() && m.rets.len() == rets.len() {
+                let mut ok: bool = true;
+                let mut j: usize = 0;
+                while j < ats.len() {
+                    let pa: Ty = m.params_wasm[j];
+                    let aa: Ty = ats[j];
+                    if pa != aa {
+                        ok = false;
+                    }
+                    j += 1;
+                }
+                j = 0;
+                while j < rets.len() {
+                    let mr: Ty = m.rets[j];
+                    let rr: Ty = rets[j];
+                    if mr != rr {
+                        ok = false;
+                    }
+                    j += 1;
+                }
+                if ok {
+                    return Some(3 + mi as u32);
+                }
+            }
+            mi += 1;
+        }
+        let mut ij: usize = 0;
+        while ij < self.imports.len() {
+            let im: crate::ast::ImportDecl = self.imports[ij].clone();
+            let ips: Vec<Ty> = im.params.clone();
+            let mut ok2: bool = ips.len() == ats.len();
+            let mut rr: usize = 0;
+            if im.ret != Ty::Unit {
+                rr = 1;
+            }
+            if rr != rets.len() {
+                ok2 = false;
+            }
+            let mut j2: usize = 0;
+            while ok2 && j2 < ips.len() {
+                let pp0: Ty = ips[j2];
+                let aa0: Ty = ats[j2];
+                if pp0 != aa0 {
+                    ok2 = false;
+                }
+                j2 += 1;
+            }
+            if ok2 && rr == 1 {
+                let rt0: Ty = rets[0];
+                if im.ret != rt0 {
+                    ok2 = false;
+                }
+            }
+            if ok2 {
+                return Some(3 + self.metas.len() as u32 + ij as u32);
+            }
+            ij += 1;
+        }
+        None
+    }
+
     fn call_idx(&self, f: u32) -> u32 {
         if f == crate::typecheck::BUILTIN_STR_CMP_IDX {
             return self.str_cmp_idx;
         }
-        f
+        if f == crate::typecheck::BUILTIN_ALLOC_IDX {
+            return self.alloc_idx;
+        }
+        if f == 1 {
+            return self.alloc_idx + 1;
+        }
+        if f >= crate::typecheck::BUILTIN_IMPORT_IDX {
+            return f - crate::typecheck::BUILTIN_IMPORT_IDX;
+        }
+        f + self.alloc_idx
     }
 
     fn ins(&mut self, i: Ins) {
@@ -572,7 +718,7 @@ impl<'a> IrEm<'a> {
                     }
                     let sc: u32 = self.scratch_push();
                     self.ins(Ins::I32Const(size));
-                    self.ins(Ins::Call(0));
+                    self.ins(Ins::Call(self.alloc_idx));
                     self.lset(sc);
                     let mut off: i32 = 0;
                     j = 0;
@@ -608,7 +754,7 @@ impl<'a> IrEm<'a> {
                 }
                 let sc: u32 = self.scratch_push();
                 self.ins(Ins::I32Const(size));
-                self.ins(Ins::Call(0));
+                self.ins(Ins::Call(self.alloc_idx));
                 self.lset(sc);
                 let mut off: i32 = 0;
                 j = 0;
@@ -809,7 +955,7 @@ impl<'a> IrEm<'a> {
         self.lget(scratch + 1);
         self.ins(Ins::I32Const(bytes));
         self.ins(Ins::I32Mul);
-        self.ins(Ins::Call(0));
+        self.ins(Ins::Call(self.alloc_idx));
         self.lset(scratch);
         self.lget(scratch);
         self.lget(base);
@@ -1102,6 +1248,35 @@ impl<'a> IrEm<'a> {
                 args,
                 mut_back,
             } => {
+                if func == crate::typecheck::BUILTIN_FNPTR_IDX {
+                    let n: usize = args.len();
+                    if n == 0 {
+                        return Err(format!(
+                            "ir-emit: fnptr-aufruf ohne index (fn '{}')",
+                            self.name
+                        ));
+                    }
+                    let mut ats: Vec<Ty> = Vec::new();
+                    let mut ai: usize = 0;
+                    while ai + 1 < n {
+                        let a: u32 = args[ai];
+                        self.expr(a)?;
+                        let ie: &IrExpr = &self.exprs[a as usize];
+                        ats.push(ie.ty);
+                        ai += 1;
+                    }
+                    let ia: u32 = args[n - 1];
+                    self.expr(ia)?;
+                    let tixo: Option<u32> = self.fnptr_type_index(&ats, &rets);
+                    if let Some(tix) = tixo {
+                        self.ins(Ins::CallIndirect(tix, 0));
+                    } else {
+                        return Err(format!(
+                            "ir-emit: keine call_indirect-signatur (fn '{}')",
+                            self.name
+                        ));
+                    }
+                } else {
                 let sb: usize = self.scratch_next;
                 if self.callee_exists(func) {
                     let meta: IrMeta = self.callee_meta2(func);
@@ -1111,7 +1286,7 @@ impl<'a> IrEm<'a> {
                         sc = self.scratch_push();
                         let total: i32 = ret_off_ir(&meta.rets, meta.rets.len());
                         self.ins(Ins::I32Const(total));
-                        self.ins(Ins::Call(0));
+                        self.ins(Ins::Call(self.alloc_idx));
                         self.lset(sc);
                     }
                     self.emit_call_args(&meta, &args)?;
@@ -1138,6 +1313,7 @@ impl<'a> IrEm<'a> {
                     self.ins(Ins::Call(self.call_idx(func)));
                 }
                 self.scratch_next = sb;
+                }
             }
             IrExprKind::Cast { expr } => {
                 let en: &IrExpr = &self.exprs[expr as usize];
@@ -1403,6 +1579,19 @@ impl<'a> IrEm<'a> {
                 self.ins(Ins::I32Const(len));
                 self.lset(base + 1);
             }
+            IrStmt::InitVt { base, data } => {
+                let mut addr: i32 = HEAP_START_IR;
+                let mut i: usize = 0;
+                while i < self.vt_off.len() {
+                    let ent: VtEnt = self.vt_off[i].clone();
+                    if ent.data == data {
+                        addr = ent.addr;
+                    }
+                    i += 1;
+                }
+                self.ins(Ins::I32Const(addr));
+                self.lset(base);
+            }
             IrStmt::SetEnum {
                 base,
                 tag,
@@ -1473,7 +1662,7 @@ impl<'a> IrEm<'a> {
                 self.lget(src + 1);
                 self.ins(Ins::I32Const(stride as i32));
                 self.ins(Ins::I32Mul);
-                self.ins(Ins::Call(0));
+                self.ins(Ins::Call(self.alloc_idx));
                 self.lset(dst);
                 self.lget(dst);
                 self.lget(src);
@@ -1513,6 +1702,9 @@ impl<'a> IrEm<'a> {
                 self.emit_addr_slot(base, base + 1, Ty::Str);
                 self.expr(len)?;
                 self.ins_store(Ty::I32, 4);
+                self.emit_addr_slot(base, base + 1, Ty::Str);
+                self.ins(Ins::I32Const(0));
+                self.ins_store(Ty::I32, 8);
                 self.lget(base + 1);
                 self.ins(Ins::I32Const(1));
                 self.ins(Ins::I32Add);
@@ -1590,7 +1782,7 @@ impl<'a> IrEm<'a> {
                 self.lget(scratch + 1);
                 self.ins(Ins::I32Const(st));
                 self.ins(Ins::I32Mul);
-                self.ins(Ins::Call(0));
+                self.ins(Ins::Call(self.alloc_idx));
                 self.lset(scratch);
                 self.lget(scratch);
                 self.lget(dst);
@@ -1624,7 +1816,7 @@ impl<'a> IrEm<'a> {
                 self.ins(Ins::I32Add);
                 self.lset(scratch);
                 self.lget(scratch);
-                self.ins(Ins::Call(0));
+                self.ins(Ins::Call(self.alloc_idx));
                 self.lset(scratch + 1);
                 self.lget(scratch + 1);
                 self.lget(base);
@@ -1671,7 +1863,7 @@ impl<'a> IrEm<'a> {
                         sc = self.scratch_push();
                         let total: i32 = ret_off_ir(&meta.rets, meta.rets.len());
                         self.ins(Ins::I32Const(total));
-                        self.ins(Ins::Call(0));
+                        self.ins(Ins::Call(self.alloc_idx));
                         self.lset(sc);
                     }
                     self.emit_call_args(&meta, &args)?;
@@ -1779,7 +1971,10 @@ pub fn encode_fn(
     meta: &IrMeta,
     metas: &Vec<IrMeta>,
     lit_off: &Vec<(String, i32, i32)>,
+    vt_off: &Vec<VtEnt>,
+    imports: &Vec<crate::ast::ImportDecl>,
 ) -> Result<Vec<u8>, String> {
+    let n_imports: u32 = imports.len() as u32;
     let p: usize = f.params.len();
     let mut extra: Vec<Ty> = Vec::new();
     let mut ptr_of: Vec<u32> = Vec::new();
@@ -1885,6 +2080,7 @@ pub fn encode_fn(
         exprs: ir_exprs,
         stmts: ir_stmts,
         lit_off,
+        vt_off,
         slot_map: &slot_map,
         metas,
         out_ptr,
@@ -1897,7 +2093,9 @@ pub fn encode_fn(
         ctrl: Vec::new(),
         body: Vec::new(),
         name: &f.name,
-        str_cmp_idx: (2 + metas.len()) as u32,
+        str_cmp_idx: n_imports + 2 + metas.len() as u32,
+        alloc_idx: n_imports,
+        imports,
     };
     tslot = 0;
     gi = 0;
@@ -1942,12 +2140,14 @@ pub struct StreamOut {
     lits: Vec<String>,
     blob: Vec<u8>,
     offs: Vec<(String, i32, i32)>,
+    vtabs: Vec<VtEnt>,
     ir_exprs: Vec<IrExpr>,
     ir_stmts: Vec<IrStmt>,
     ir_body: Vec<u32>,
     names: Vec<String>,
     exports: Vec<bool>,
     globals: Vec<crate::typecheck::GlobalInfo>,
+    imports: Vec<crate::ast::ImportDecl>,
 }
 
 impl StreamOut {
@@ -1960,12 +2160,14 @@ impl StreamOut {
             lits: Vec::new(),
             blob: Vec::new(),
             offs: Vec::new(),
+            vtabs: Vec::new(),
             ir_exprs: Vec::new(),
             ir_stmts: Vec::new(),
             ir_body: Vec::new(),
             names: Vec::new(),
             exports: Vec::new(),
             globals: Vec::new(),
+            imports: Vec::new(),
         }
     }
 
@@ -2026,6 +2228,58 @@ impl StreamOut {
                 }
             }
         }
+        let mut si2: usize = 0;
+        while si2 < self.ir_stmts.len() {
+            let st2: IrStmt = self.ir_stmts[si2].clone();
+            si2 += 1;
+            if let IrStmt::InitVt { data, .. } = st2 {
+                let mut found: bool = false;
+                let mut i: usize = 0;
+                while i < self.vtabs.len() {
+                    let ent: VtEnt = self.vtabs[i].clone();
+                    if ent.data == data {
+                        found = true;
+                    }
+                    i += 1;
+                }
+                if !found {
+                    let mut wv: Vec<u32> = Vec::new();
+                    let mut cur: String = String::new();
+                    for ch in data.chars() {
+                        if ch == '\u{1}' {
+                            let w0: u32 = vt_name_idx(&self.names, &cur, self.imports.len());
+                            wv.push(w0);
+                            cur = String::new();
+                        } else {
+                            cur.push(ch);
+                        }
+                    }
+                    if !cur.is_empty() {
+                        let w1: u32 = vt_name_idx(&self.names, &cur, self.imports.len());
+                        wv.push(w1);
+                    }
+                    while self.blob.len() % 4 != 0 {
+                        self.blob.push(0);
+                    }
+                    let off: i32 = self.blob.len() as i32;
+                    let mut blob0: Vec<u8> = mem::take(&mut self.blob);
+                    let mut wi0: usize = 0;
+                    while wi0 < wv.len() {
+                        let w0: u32 = wv[wi0];
+                        wasmenc::put_u8(&mut blob0, (w0 & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 8) & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 16) & 0xff) as u8);
+                        wasmenc::put_u8(&mut blob0, ((w0 >> 24) & 0xff) as u8);
+                        wi0 += 1;
+                    }
+                    self.blob = blob0;
+                    self.vtabs.push(VtEnt {
+                        data: data.clone(),
+                        addr: HEAP_START_IR + off,
+                    });
+                }
+            }
+        }
         let meta: IrMeta = self.metas[idx].clone();
         let code: Vec<u8> = encode_fn(
             f,
@@ -2035,6 +2289,8 @@ impl StreamOut {
             &meta,
             &self.metas,
             &self.offs,
+            &self.vtabs,
+            &self.imports,
         )
         .map_err(|m: String| TError {
             msg: format!("ir-stream: {m}"),
@@ -2059,6 +2315,7 @@ impl StreamOut {
             &self.code_lens,
             &self.blob,
             &self.globals,
+            &self.imports,
         )
     }
 }
@@ -2072,8 +2329,10 @@ pub fn emit_encoded(
     code_lens: &Vec<u32>,
     blob: &Vec<u8>,
     globals: &Vec<crate::typecheck::GlobalInfo>,
+    imports: &Vec<crate::ast::ImportDecl>,
 ) -> Result<Vec<u8>, String> {
     let nfn: usize = metas.len();
+    let nimp: usize = imports.len();
     if names.len() != nfn || exports.len() != nfn || code_lens.len() != nfn {
         return Err(format!(
             "ir-emit: metas={} names={} exports={} codes={}",
@@ -2131,6 +2390,31 @@ pub fn emit_encoded(
         next_type += 1;
         ti += 1;
     }
+    let mut import_type_of: Vec<u32> = Vec::new();
+    let mut ij: usize = 0;
+    while ij < nimp {
+        let im: crate::ast::ImportDecl = imports[ij].clone();
+        let mut params: Vec<u8> = Vec::new();
+        for t in im.params.iter() {
+            params.push(val(*t));
+        }
+        let mut results: Vec<u8> = Vec::new();
+        if im.ret != Ty::Unit {
+            results.push(val(im.ret));
+        }
+        wasmenc::put_func_type(&mut tlist, &params, &results);
+        import_type_of.push(next_type);
+        next_type += 1;
+        ij += 1;
+    }
+    let mut isec: Vec<u8> = Vec::new();
+    wasmenc::put_uleb(&mut isec, nimp as u32);
+    ij = 0;
+    while ij < nimp {
+        let im: crate::ast::ImportDecl = imports[ij].clone();
+        wasmenc::put_import_func(&mut isec, &im.module, &im.name, import_type_of[ij]);
+        ij += 1;
+    }
     let mut tb: Vec<u8> = Vec::new();
     wasmenc::put_uleb(&mut tb, next_type);
     wasmenc::put_bytes(&mut tb, &tlist);
@@ -2142,6 +2426,10 @@ pub fn emit_encoded(
         wasmenc::put_func_decl(&mut fsec, *id);
     }
     wasmenc::put_func_decl(&mut fsec, str_cmp_type);
+    let mut tabsec: Vec<u8> = Vec::new();
+    wasmenc::put_table(&mut tabsec, nimp as u32 + 3 + nfn as u32);
+    let mut esec: Vec<u8> = Vec::new();
+    wasmenc::put_elem_funcs(&mut esec, nimp as u32 + 3 + nfn as u32);
     let mut msec: Vec<u8> = Vec::new();
     wasmenc::put_memory(&mut msec, MEM_PAGES_IR, HEAP_MAX_PAGES_IR);
     let mut gsec: Vec<u8> = Vec::new();
@@ -2191,12 +2479,12 @@ pub fn emit_encoded(
     }
     wasmenc::put_uleb(&mut exsec, en);
     wasmenc::put_export_memory(&mut exsec, &String::from("memory"), 0);
-    wasmenc::put_export_func(&mut exsec, &String::from("alloc"), 0);
+    wasmenc::put_export_func(&mut exsec, &String::from("alloc"), nimp as u32);
     ei = 0;
     while ei < nfn {
         if exports[ei] {
             let nm: String = names[ei].clone();
-            wasmenc::put_export_func(&mut exsec, &nm, (ei + 2) as u32);
+            wasmenc::put_export_func(&mut exsec, &nm, (nimp + ei + 2) as u32);
         }
         ei += 1;
     }
@@ -2234,24 +2522,34 @@ pub fn emit_encoded(
     }
     let mut indices: Vec<u32> = Vec::new();
     let mut names_out: Vec<String> = Vec::new();
-    indices.push(0);
+    let mut ij2: usize = 0;
+    while ij2 < nimp {
+        let im2: crate::ast::ImportDecl = imports[ij2].clone();
+        indices.push(ij2 as u32);
+        names_out.push(im2.name);
+        ij2 += 1;
+    }
+    indices.push(nimp as u32);
     names_out.push(String::from("alloc"));
-    indices.push(1);
+    indices.push(nimp as u32 + 1);
     names_out.push(String::from("str_eq"));
     let mut ni: usize = 0;
     while ni < nfn {
-        indices.push((ni + 2) as u32);
+        indices.push((nimp + ni + 2) as u32);
         let nm: String = names[ni].clone();
         names_out.push(nm);
         ni += 1;
     }
-    indices.push((2 + nfn) as u32);
+    indices.push((nimp + 2 + nfn) as u32);
     names_out.push(String::from("str_cmp"));
     let mut nsec: Vec<u8> = Vec::new();
     wasmenc::put_name_body(&mut nsec, &indices, &names_out);
     let mut cap: usize = 8;
     cap += 1 + wasmenc::uleb_size(tb.len() as u32) + tb.len();
+    cap += 1 + wasmenc::uleb_size(isec.len() as u32) + isec.len();
     cap += 1 + wasmenc::uleb_size(fsec.len() as u32) + fsec.len();
+    cap += 1 + wasmenc::uleb_size(tabsec.len() as u32) + tabsec.len();
+    cap += 1 + wasmenc::uleb_size(esec.len() as u32) + esec.len();
     cap += 1 + wasmenc::uleb_size(msec.len() as u32) + msec.len();
     cap += 1 + wasmenc::uleb_size(gsec.len() as u32) + gsec.len();
     cap += 1 + wasmenc::uleb_size(exsec.len() as u32) + exsec.len();
@@ -2263,10 +2561,13 @@ pub fn emit_encoded(
     let mut module: Vec<u8> = Vec::with_capacity(cap);
     wasmenc::put_header(&mut module);
     wasmenc::put_section(&mut module, 1, &tb);
+    wasmenc::put_section(&mut module, 2, &isec);
     wasmenc::put_section(&mut module, 3, &fsec);
+    wasmenc::put_section(&mut module, 4, &tabsec);
     wasmenc::put_section(&mut module, 5, &msec);
     wasmenc::put_section(&mut module, 6, &gsec);
     wasmenc::put_section(&mut module, 7, &exsec);
+    wasmenc::put_section(&mut module, 9, &esec);
     wasmenc::put_section(&mut module, 10, &code);
     if !dsec.is_empty() {
         wasmenc::put_section(&mut module, 11, &dsec);
@@ -2282,6 +2583,7 @@ pub fn compile_streamed(prog: crate::ast::AstProgram) -> Result<Vec<u8>, TError>
 
 pub fn emit_streamed(checked: &Program) -> Result<Vec<u8>, TError> {
     let mut stream: StreamOut = StreamOut::new();
+    stream.imports = checked.imports.clone();
     for f in checked.funcs.iter() {
         stream.add_meta_from_fn(f);
     }
@@ -2309,8 +2611,16 @@ pub fn emit_ir(prog: &Program, irs: &Vec<IrFn>) -> Result<Vec<u8>, String> {
         metas.push(m);
     }
     let mut pool: LitPool = LitPool::new();
+    let mut all_names: Vec<String> = Vec::new();
+    let mut ani: usize = 0;
+    while ani < prog.funcs.len() {
+        let f0: &TFn = &prog.funcs[ani];
+        all_names.push(f0.name.clone());
+        ani += 1;
+    }
+    let kimp0: usize = prog.imports.len();
     for ir in irs.iter() {
-        pool.add_fn(ir);
+        pool.add_fn(ir, &all_names, kimp0);
     }
     let mut code_data: Vec<u8> = Vec::new();
     let mut code_offs: Vec<u32> = Vec::new();
@@ -2323,7 +2633,7 @@ pub fn emit_ir(prog: &Program, irs: &Vec<IrFn>) -> Result<Vec<u8>, String> {
         let f: &TFn = &prog.funcs[i];
         let ir: &IrFn = &irs[i];
         let meta: &IrMeta = &metas[i];
-        let code: Vec<u8> = encode_fn(f, &ir.exprs, &ir.stmts, &ir.body, meta, &metas, lit_offs)?;
+        let code: Vec<u8> = encode_fn(f, &ir.exprs, &ir.stmts, &ir.body, meta, &metas, lit_offs, &pool.vtabs, &prog.imports)?;
         code_offs.push(code_data.len() as u32);
         code_lens.push(code.len() as u32);
         names.push(f.name.clone());
@@ -2344,5 +2654,6 @@ pub fn emit_ir(prog: &Program, irs: &Vec<IrFn>) -> Result<Vec<u8>, String> {
         &code_lens,
         &pool.blob,
         &prog.globals,
+        &prog.imports,
     )
 }

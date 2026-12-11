@@ -1,27 +1,43 @@
 {
   "schema": 1,
   "kind": "i3-fuzz",
-  "generated": "2026-12-04T21:15:02.542Z",
+  "generated": "2026-12-11T19:38:56.488Z",
   "seed": "0xc0ffee",
   "corpus": 454,
   "cases": 180,
   "timeout_ms": 10000,
+  "stages": [
+    "check",
+    "ir-emit"
+  ],
   "mutations": {
-    "delete-line": 44,
-    "duplicate-line": 20,
-    "replace-char": 36,
-    "insert-token": 38,
-    "swap-bytes": 18,
-    "truncate": 24
+    "replace-char": 24,
+    "unbalanced-brace": 27,
+    "unknown-method": 42,
+    "delete-line": 25,
+    "duplicate-line": 7,
+    "insert-token": 30,
+    "type-mismatch": 5,
+    "duplicate-block": 4,
+    "swap-bytes": 7,
+    "truncate": 9
   },
   "counts": {
-    "compile-ok": 34,
-    "compile-err": 146,
+    "check-ok": 23,
+    "check-err": 157,
+    "emit-ok": 23,
+    "emit-err": 0,
     "panics": 0,
     "timeouts": 0,
     "crashes": 0
   },
-  "total_ms": 1893,
+  "minimizer": {
+    "enabled": true,
+    "selftest": true,
+    "repros": 0,
+    "dir": "compat/i3-fuzz-findings"
+  },
+  "total_ms": 1647,
   "failures": [],
   "ok": true
 }

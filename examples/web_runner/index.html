@@ -11,6 +11,12 @@ pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
 </style>
 </head>
 <body>
+<div class="caps-fallback" style="padding:.6rem 1rem;background:#fff3cd;color:#221;border-bottom:1px solid #d4c17a;font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;">
+Keine Anzeige? Diese Demo benötigt <strong>WebAssembly</strong> (WebGL wird nicht benötigt).
+<a href="../fallback/">Statische App-Übersicht (ohne WASM) öffnen</a>.
+</div>
+<noscript><p style="padding:.6rem 1rem;background:#f8d7da;color:#221;margin:0;">JavaScript ist deaktiviert. Die interaktive Demo benötigt JavaScript und WebAssembly. <a href="../fallback/">Statische App-Übersicht</a>.</p></noscript>
+
 <h1>wasmrustwasm Runner</h1>
 <p>Rust-Teilmenge direkt im Browser kompilieren und ausführen (WASM, Sandbox).</p>
 <label>Rumpf von <code>fn run(n: i32) -&gt; i32 { … }</code>:<br>

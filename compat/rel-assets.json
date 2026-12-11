@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "rel-assets",
-  "version": "2.613",
+  "version": "2.614",
   "releaseDir": "<tmp>/b",
   "sourceDateEpoch": 1796083200,
   "toolchainAddon": {
@@ -20,7 +20,7 @@
     "skippedTargets": 0,
     "failedTargets": 0,
     "artifacts": 36,
-    "bytes": 163001,
+    "bytes": 163031,
     "hostRunValue": 6
   },
   "cross": {

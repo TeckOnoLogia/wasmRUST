@@ -50,6 +50,71 @@ pub extern "C" fn run(n: i32) -> i32 {
 
 #[test]
 #[ignore]
+fn native_c_cross_call_string() {
+    let src = r#"
+struct B { s: String }
+
+impl B {
+    fn add(&mut self, x: &str) {
+        self.s.push_str(x);
+    }
+}
+
+fn eqmagic(s: &str) -> i32 {
+    if s == "ababababab" { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let magic: String = String::from("MAGIC");
+    let mut b: B = B { s: String::new() };
+    let mut i: i32 = 0;
+    while i < n {
+        b.add("ab");
+        i += 1;
+    }
+    let mut r: i32 = 0;
+    if b.s.len() as i32 == n * 2 { r = r + 1; }
+    if n == 5 {
+        if eqmagic(&b.s) == 1 { r = r + 2; }
+    }
+    if magic == "MAGIC" { r = r + 4; }
+    r
+}
+"#;
+    let prog = compiler::parser::parse(src).expect("parse");
+    let checked = compiler::typecheck::check(prog).expect("check");
+    let mut c = backend_c::emit_c(&checked).expect("emit c");
+    c.push_str("int main(void) { printf(\"%d %d\\n\", run(5), run(1000)); return 0; }\n");
+    let dir = std::env::temp_dir().join("wasmrustwasm_c");
+    fs::create_dir_all(&dir).expect("tmp");
+    let cs = dir.join("crossstr.c");
+    let bin = dir.join("crossstr");
+    fs::write(&cs, c).expect("c schreiben");
+    let out = std::process::Command::new("clang")
+        .arg("-std=c11")
+        .arg("-O1")
+        .arg("-o")
+        .arg(&bin)
+        .arg(&cs)
+        .output()
+        .expect("clang");
+    assert!(
+        out.status.success(),
+        "clang: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = std::process::Command::new(&bin).output().expect("bin");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).trim(),
+        "7 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+#[test]
+#[ignore]
 fn native_c_schleifen_floats_bool() {
     let src = r#"
 fn summe(n: i32) -> i32 {

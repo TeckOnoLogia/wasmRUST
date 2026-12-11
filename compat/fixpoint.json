@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "selfhost-fixpoint",
+  "generated_unix": 1797017432,
+  "c1_bytes": 26173645,
+  "c2_bytes": 26172995,
+  "equal": true,
+  "duration_ms": 133531
+}

@@ -1,7 +1,7 @@
 use crate::ast::{
     Arm, BinOp, ConstDecl, EnumDecl, Expr, FuncDecl, MArm, MatchCallArm, MatchPat, OptTy, Param,
     PayloadTy, AstProgram, NO_EXPR, Stmt, StructDecl, StaticMutDecl, Ty, TypeVis, UnOp, opt_from,
-    parse_type_name,
+    parse_type_name, ImportDecl,
 };
 use crate::lexer::{Kw, LexError, LexOut, Punct, Tok, TokPos, lex_with_flag};
 
@@ -355,6 +355,42 @@ fn c_size_align_name(nm: &str) -> (u8, u8) {
         return (8, 8);
     }
     (0, 0)
+}
+
+fn link_import_module(attr: &String) -> String {
+    let b = attr.as_bytes();
+    let mut start: usize = 0;
+    let key: &str = "wasm_import_module";
+    let kb = key.as_bytes();
+    let mut i: usize = 0;
+    while i + kb.len() <= b.len() {
+        let mut eq: bool = true;
+        let mut j: usize = 0;
+        while j < kb.len() {
+            if b[i + j] != kb[j] {
+                eq = false;
+            }
+            j += 1;
+        }
+        if eq {
+            start = i + kb.len();
+        }
+        i += 1;
+    }
+    let mut q: usize = start;
+    while q < b.len() {
+        if b[q] == b'"' {
+            let mut j: usize = q + 1;
+            let mut out: String = String::new();
+            while j < b.len() && b[j] != b'"' {
+                out.push(b[j] as char);
+                j += 1;
+            }
+            return out;
+        }
+        q += 1;
+    }
+    String::new()
 }
 
 fn validate_repr_attr(attr: &String, nfields: usize) -> Result<(), ParseError> {
@@ -3852,6 +3888,12 @@ fn norm_assoc_types(toks: Vec<TokPos>) -> Vec<TokPos> {
                         i += 3;
                         continue;
                     }
+                    let ty1: String = stack_ty[stack_ty.len() - 1].clone();
+                    let mut tp1: TokPos = toks[i].clone();
+                    tp1.tok = Tok::Ident(ty1);
+                    out.push(tp1);
+                    i += 1;
+                    continue;
                 }
             }
         }
@@ -4005,6 +4047,54 @@ fn cfg_item_keep(t: String) -> bool {
         return true;
     }
     true
+}
+
+fn attr_ident_byte(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+fn attr_has_word(t: String, w: String) -> bool {
+    let b = t.as_bytes();
+    let wb = w.as_bytes();
+    let n: usize = b.len();
+    let m: usize = wb.len();
+    if m == 0 {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i + m <= n {
+        let mut ok: bool = true;
+        let mut j: usize = 0;
+        while j < m {
+            if b[i + j] != wb[j] {
+                ok = false;
+            }
+            j += 1;
+        }
+        if ok {
+            let pre_ok: bool = i == 0 || !attr_ident_byte(b[i - 1]);
+            let end_i: usize = i + m;
+            let post_ok: bool = end_i == n || !attr_ident_byte(b[end_i]);
+            if pre_ok && post_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn attr_has_copy(t: String) -> bool {
+    let b = t.as_bytes();
+    let n: usize = b.len();
+    let mut i: usize = 0;
+    while i + 4 <= n {
+        if b[i] == 67 && b[i + 1] == 111 && b[i + 2] == 112 && b[i + 3] == 121 {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 fn attr_has_debug(t: String) -> bool {
@@ -4218,6 +4308,7 @@ fn synth_tret_struct(
         }
         let flat: Vec<String> = custom_flat(&fc);
         p.synth_structs.push(StructDecl {
+            derive_mask: 0,
             name: key.clone(),
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -4836,6 +4927,7 @@ impl Parser {
             fa0 += 1;
         }
         out_structs.push(StructDecl {
+            derive_mask: 0,
             name: fut.clone(),
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -8426,22 +8518,92 @@ fn inline_mod_expand(
     Ok(out)
 }
 
-pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
-    let msrc0: String = inline_mod_expand(src, "", 0).map_err(|msg: String| ParseError {
+fn msg_quoted_tail(msg: &str) -> String {
+    let b = msg.as_bytes();
+    let mut last_start: i32 = -1;
+    let mut i: usize = 0;
+    while i < b.len() {
+        if b[i] == 39 {
+            let s: usize = i + 1;
+            let mut j: usize = s;
+            while j < b.len() && b[j] != 39 {
+                j += 1;
+            }
+            if j < b.len() {
+                last_start = s as i32;
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if last_start < 0 {
+        return String::new();
+    }
+    let s0: usize = last_start as usize;
+    let mut j: usize = s0;
+    while j < b.len() && b[j] != 39 {
+        j += 1;
+    }
+    msg[s0..j].to_string()
+}
+
+fn src_pos_of(src: &str, frag: &str) -> (usize, usize) {
+    if frag.is_empty() {
+        return (0, 0);
+    }
+    let b = src.as_bytes();
+    let f = frag.as_bytes();
+    let mut i: usize = 0;
+    while i + f.len() <= b.len() {
+        let mut k: usize = 0;
+        let mut ok: bool = true;
+        while k < f.len() {
+            if b[i + k] != f[k] {
+                ok = false;
+            }
+            k += 1;
+        }
+        if ok {
+            let mut ln: usize = 1;
+            let mut col: usize = 1;
+            let mut q: usize = 0;
+            while q < i {
+                if b[q] == 10 {
+                    ln += 1;
+                    col = 1;
+                } else {
+                    col += 1;
+                }
+                q += 1;
+            }
+            return (ln, col);
+        }
+        i += 1;
+    }
+    (0, 0)
+}
+
+fn parse_expand_err(msg: String, src: &str) -> ParseError {
+    let frag: String = msg_quoted_tail(&msg);
+    let (ln, cl) = src_pos_of(src, frag.as_str());
+    ParseError {
         msg,
-        line: 0,
-        col: 0,
-    })?;
+        line: ln,
+        col: cl,
+    }
+}
+
+pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
+    let msrc0: String = inline_mod_expand(src, "", 0)
+        .map_err(|msg: String| parse_expand_err(msg, src))?;
     let msrc: String = if msrc0.is_empty() {
         src.to_string()
     } else {
         msrc0
     };
-    let esrc: String = expand_src_text_macros(msrc.as_str()).map_err(|msg: String| ParseError {
-        msg,
-        line: 0,
-        col: 0,
-    })?;
+    let esrc: String = expand_src_text_macros(msrc.as_str())
+        .map_err(|msg: String| parse_expand_err(msg, msrc.as_str()))?;
     let lxr: LexOut = lex_with_flag(esrc.as_str()).map_err(|e: LexError| ParseError {
         msg: e.msg,
         line: e.line,
@@ -8489,8 +8651,13 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
     let mut p: Parser = Parser {
         toks,
         cur_module: String::new(),
+        opt_vec_names: Vec::new(),
         features: Vec::new(),
         deref_ok: false,
+        ret_scalar_ctx: false,
+        iter_ret: false,
+        saw_canonicalize: false,
+        saw_env_var: false,
         marker_mode: false,
         use_alias: Vec::new(),
         use_path: Vec::new(),
@@ -8498,11 +8665,19 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         use_glob_mods: Vec::new(),
         type_vis: Vec::new(),
         impl_consts: Vec::new(),
+        trait_assoc_tr: Vec::new(),
+        trait_assoc_name: Vec::new(),
+        trait_const_tr: Vec::new(),
+        trait_const_name: Vec::new(),
         exprs: pexprs,
         pos: 0,
         nest: 0,
         struct_free: 0,
         struct_names: Vec::new(),
+        union_names: Vec::new(),
+        packed_names: Vec::new(),
+        union_field_names_flat: Vec::new(),
+        union_field_off: Vec::new(),
         enum_names: Vec::new(),
         methods: Vec::new(),
         const_names: Vec::new(),
@@ -8518,8 +8693,6 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         synth_structs: Vec::new(),
         pending_tuple_binds: Vec::new(),
         synth_name: String::new(),
-        rc_cloned_rc: false,
-        rc_cloned_arc: false,
         debug_names: Vec::new(),
         rng_gid: NO_EXPR,
         has_rng_guard: false,
@@ -8536,6 +8709,9 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         repr_foffs: Vec::new(),
         var_struct_keys: Vec::new(),
         var_struct_vals: Vec::new(),
+        in_unsafe: false,
+        last_cast_ptr: false,
+        last_cast_elem: Ty::Unit,
     };
     p.exprs.push(Expr::Unreachable);
     let mut pi9: usize = 0;
@@ -8575,6 +8751,7 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
                     let val9: i64 = p.arr_eval_full(&etoks);
                     if val9 >= 0 {
                         p.synth_structs.push(StructDecl {
+                            derive_mask: 0,
                             name: format!("__const_val#{}", n),
                             tparams: Vec::new(),
                             const_names: Vec::new(),
@@ -8616,10 +8793,19 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
     let mut consts: Vec<ConstDecl> = Vec::new();
     let mut static_muts: Vec<StaticMutDecl> = Vec::new();
     let mut fns: Vec<FuncDecl> = Vec::new();
+    let mut imports: Vec<ImportDecl> = Vec::new();
+    let mut copy_types: Vec<String> = Vec::new();
     while p.more() {
         let mut dbg_flag: bool = false;
+        let mut copy_flag: bool = false;
+        let mut clone_flag: bool = false;
+        let mut peq_flag: bool = false;
+        let mut pord_flag: bool = false;
+        let mut eq_flag: bool = false;
+        let mut ord_flag: bool = false;
         let mut skip_cfg: bool = false;
         let mut repr_attr: String = String::new();
+        let mut link_module: String = String::new();
         loop {
             let at0: Option<Tok> = p.tok_at(p.pos);
             let mut is_skippable = false;
@@ -8629,7 +8815,11 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
                     if text.starts_with("repr(") {
                         repr_attr = text.clone();
                     }
+                    if text.starts_with("link(") {
+                        link_module = link_import_module(&text);
+                    }
                     is_skippable = text.starts_with("derive(")
+                        || text.starts_with("link(")
                         || text.starts_with("cfg(")
                         || text.starts_with("cfg_attr(")
                         || text.starts_with("allow(")
@@ -8645,6 +8835,23 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
                         if ck_i && cattr_i.starts_with("derive(") && attr_has_debug(cattr_i.clone()) {
                             has_dbg = true;
                         }
+                        if ck_i && cattr_i.starts_with("derive(") {
+                            if attr_has_word(cattr_i.clone(), String::from("Clone")) {
+                                clone_flag = true;
+                            }
+                            if attr_has_word(cattr_i.clone(), String::from("PartialEq")) {
+                                peq_flag = true;
+                            }
+                            if attr_has_word(cattr_i.clone(), String::from("PartialOrd")) {
+                                pord_flag = true;
+                            }
+                            if attr_has_word(cattr_i.clone(), String::from("Eq")) {
+                                eq_flag = true;
+                            }
+                            if attr_has_word(cattr_i.clone(), String::from("Ord")) {
+                                ord_flag = true;
+                            }
+                        }
                         if ck_i
                             && cattr_i.starts_with("cfg(")
                             && !cfg_item_keep_f(cattr_i.clone(), &p.features)
@@ -8652,8 +8859,28 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
                             skip_cfg = true;
                         }
                     }
-                    if is_skippable && text.starts_with("derive(") && attr_has_debug(text) {
+                    if is_skippable && text.starts_with("derive(") && attr_has_debug(text.clone()) {
                         has_dbg = true;
+                    }
+                    if is_skippable && text.starts_with("derive(") && attr_has_copy(text.clone()) {
+                        copy_flag = true;
+                    }
+                    if is_skippable && text.starts_with("derive(") {
+                        if attr_has_word(text.clone(), String::from("Clone")) {
+                            clone_flag = true;
+                        }
+                        if attr_has_word(text.clone(), String::from("PartialEq")) {
+                            peq_flag = true;
+                        }
+                        if attr_has_word(text.clone(), String::from("PartialOrd")) {
+                            pord_flag = true;
+                        }
+                        if attr_has_word(text.clone(), String::from("Eq")) {
+                            eq_flag = true;
+                        }
+                        if attr_has_word(text.clone(), String::from("Ord")) {
+                            ord_flag = true;
+                        }
                     }
                 }
             }
@@ -8726,6 +8953,17 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
             p.expect_punct(Punct::Semicolon, "';' nach extern crate")?;
             continue;
         }
+        if p.is_kw(Kw::Extern)
+            && matches!(p.tok_at(p.pos + 1), Some(Tok::Str(s0)) if s0 == "C")
+            && p.peek_punct(2) == Some(Punct::LBrace)
+        {
+            let mut mod0: String = link_module.clone();
+            if mod0.is_empty() {
+                mod0 = String::from("env");
+            }
+            p.parse_extern_imports(&mod0, &mut imports)?;
+            continue;
+        }
         if p.is_kw(Kw::Pub) {
             let mut k2: Option<Kw> = p.peek_kw(1);
             if p.peek_punct(1) == Some(Punct::LParen) {
@@ -8780,20 +9018,232 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
             p.parse_trait_item()?;
             continue;
         }
-        if p.is_kw(Kw::Struct) {
+        let mut is_union_item: bool = false;
+        if let Some(Tok::Ident(un0)) = p.tok_at(p.pos) {
+            if un0 == "union" {
+                is_union_item = true;
+            }
+        }
+        if p.is_kw(Kw::Struct) || is_union_item {
             let mut repr_c_flag: bool = false;
             if repr_attr.starts_with("repr(C)") || repr_attr.starts_with("repr(C,") {
                 repr_c_flag = true;
             }
-            p.parse_struct(&mut structs, dbg_flag, item_vis.clone(), repr_c_flag)?;
+            p.parse_struct(&mut structs, dbg_flag, item_vis.clone(), repr_c_flag, is_union_item)?;
             if !repr_attr.is_empty() {
                 let nf: usize = structs[structs.len() - 1].fields.len();
                 validate_repr_attr(&repr_attr, nf)?;
+            }
+            if repr_attr.contains("packed") && !is_union_item {
+                let pn0: String = structs[structs.len() - 1].name.clone();
+                p.packed_names.push(pn0);
+            }
+            let mut dm0: u32 = 0;
+            if copy_flag {
+                dm0 = dm0 | 1;
+                let cn0: String = structs[structs.len() - 1].name.clone();
+                copy_types.push(cn0);
+            }
+            if clone_flag {
+                dm0 = dm0 | 2;
+            }
+            if peq_flag {
+                dm0 = dm0 | 4;
+            }
+            if pord_flag {
+                dm0 = dm0 | 8;
+            }
+            if eq_flag {
+                dm0 = dm0 | 16;
+            }
+            if ord_flag {
+                dm0 = dm0 | 32;
+            }
+            let sl0: usize = structs.len() - 1;
+            structs[sl0].derive_mask = dm0;
+            let mut want_al: i64 = 0;
+            if let Some(ap) = repr_attr.find("align(") {
+                let mut nb: Vec<u8> = Vec::new();
+                let mut ai: usize = ap + 6;
+                let rb = repr_attr.as_bytes();
+                while ai < rb.len() {
+                    if rb[ai] >= 48 && rb[ai] <= 57 {
+                        nb.push(rb[ai]);
+                    } else {
+                        break;
+                    }
+                    ai += 1;
+                }
+                let mut vv: i64 = 0;
+                for b0 in nb.iter() {
+                    vv = vv * 10 + (*b0 as i64 - 48);
+                }
+                want_al = vv;
+            }
+            if want_al > 0 {
+                let sname: String = structs[structs.len() - 1].name.clone();
+                let mut ri2: usize = 0;
+                while ri2 < p.repr_names.len() {
+                    if p.repr_names[ri2] == sname {
+                        if want_al > p.repr_aligns[ri2] {
+                            p.repr_aligns[ri2] = want_al;
+                        }
+                        let al0: i64 = p.repr_aligns[ri2];
+                        let mut sz0: i64 = p.repr_sizes[ri2];
+                        if sz0 % al0 != 0 {
+                            sz0 = (sz0 / al0 + 1) * al0;
+                        }
+                        p.repr_sizes[ri2] = sz0;
+                    }
+                    ri2 += 1;
+                }
             }
             continue;
         }
         if p.is_kw(Kw::Enum) {
             p.parse_enum(&mut enums, dbg_flag, item_vis.clone())?;
+            let mut repr_c_e: bool = false;
+            if repr_attr.starts_with("repr(C)") || repr_attr.starts_with("repr(C,") {
+                repr_c_e = true;
+            }
+            if repr_c_e && !enums.is_empty() {
+                let ed: EnumDecl = enums[enums.len() - 1].clone();
+                let mut psz: i64 = 0;
+                let mut pal: i64 = 1;
+                let eok: bool = true;
+                let mut vi: usize = 0;
+                while vi < ed.variant_ptys_off.len() {
+                    let pi0: usize = ed.variant_ptys_off[vi] as usize;
+                    let mut pi1: usize = ed.variant_ptys_flat.len();
+                    if vi + 1 < ed.variant_ptys_off.len() {
+                        pi1 = ed.variant_ptys_off[vi + 1] as usize;
+                    }
+                    let mut pj: usize = pi0;
+                    while pj < pi1 {
+                        let tv: Ty = ed.variant_ptys_flat[pj];
+                        let mut csz: i64 = 0;
+                        let mut cal: i64 = 0;
+                        let mut have_c: bool = false;
+                        let mut cs: Option<String> = None;
+                        if pj < ed.variant_custom_flat.len() {
+                            let pc2: Option<String> = ed.variant_custom_flat[pj].clone();
+                            cs = pc2;
+                        }
+                        {
+                            if let Some(cn) = &cs {
+                                if cn == "String" {
+                                    csz = 12;
+                                    cal = 4;
+                                    have_c = true;
+                                } else {
+                                    let mut ri: usize = 0;
+                                    while ri < p.repr_names.len() {
+                                        if p.repr_names[ri] == *cn {
+                                            csz = p.repr_sizes[ri];
+                                            cal = p.repr_aligns[ri];
+                                            have_c = true;
+                                        }
+                                        ri += 1;
+                                    }
+                                }
+                            }
+                        }
+                        if !have_c {
+                            if tv == Ty::I64 || tv == Ty::F64 {
+                                csz = 8;
+                                cal = 8;
+                            } else if tv == Ty::Str {
+                                csz = 8;
+                                cal = 4;
+                            } else if tv == Ty::Bool || tv == Ty::U8 {
+                                csz = 1;
+                                cal = 1;
+                            } else if tv == Ty::Unit {
+                                csz = 0;
+                                cal = 1;
+                            } else {
+                                csz = 4;
+                                cal = 4;
+                            }
+                        }
+                        if csz > psz {
+                            psz = csz;
+                        }
+                        if cal > pal {
+                            pal = cal;
+                        }
+                        pj += 1;
+                    }
+                    vi += 1;
+                }
+                if eok {
+                    let mut off: i64 = 4;
+                    if off % pal != 0 {
+                        off = (off / pal + 1) * pal;
+                    }
+                    let mut al: i64 = pal;
+                    if al < 4 {
+                        al = 4;
+                    }
+                    let mut szv: i64 = off + psz;
+                    if szv % al != 0 {
+                        szv = (szv / al + 1) * al;
+                    }
+                    let mut want_al2: i64 = 0;
+                    if let Some(ap2) = repr_attr.find("align(") {
+                        let mut nb2: Vec<u8> = Vec::new();
+                        let rb2 = repr_attr.as_bytes();
+                        let mut ai2: usize = ap2 + 6;
+                        while ai2 < rb2.len() {
+                            if rb2[ai2] >= 48 && rb2[ai2] <= 57 {
+                                nb2.push(rb2[ai2]);
+                            } else {
+                                break;
+                            }
+                            ai2 += 1;
+                        }
+                        let mut vv2: i64 = 0;
+                        for b2 in nb2.iter() {
+                            vv2 = vv2 * 10 + (*b2 as i64 - 48);
+                        }
+                        want_al2 = vv2;
+                    }
+                    if want_al2 > al {
+                        al = want_al2;
+                    }
+                    if szv % al != 0 {
+                        szv = (szv / al + 1) * al;
+                    }
+                    p.repr_names.push(ed.name.clone());
+                    p.repr_sizes.push(szv);
+                    p.repr_aligns.push(al);
+                }
+            }
+            let mut dme: u32 = 0;
+            if copy_flag && !enums.is_empty() {
+                dme = dme | 1;
+                let ce0: String = enums[enums.len() - 1].name.clone();
+                copy_types.push(ce0);
+            }
+            if clone_flag {
+                dme = dme | 2;
+            }
+            if peq_flag {
+                dme = dme | 4;
+            }
+            if pord_flag {
+                dme = dme | 8;
+            }
+            if eq_flag {
+                dme = dme | 16;
+            }
+            if ord_flag {
+                dme = dme | 32;
+            }
+            if !enums.is_empty() {
+                let el0: usize = enums.len() - 1;
+                enums[el0].derive_mask = dme;
+            }
             continue;
         }
         if p.is_kw(Kw::Impl) {
@@ -8912,6 +9362,7 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
             fi0 += 1;
         }
         cinsts.push(StructDecl {
+            derive_mask: 0,
             name: format!("{}${}", base, vstr),
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -8989,6 +9440,7 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         let tpl: EnumDecl = enums[tpl_i as usize].clone();
         let vstr: String = format!("{}", val);
         enums.push(EnumDecl {
+            derive_mask: 0,
             name: format!("{}${}", ebase, vstr),
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -9146,7 +9598,9 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         abi += 1;
     }
     p.trait_methods = tm_keep;
+    p.prepare_fs_canonicalize(&mut fns);
     p.materialize_trait_defaults(&mut fns)?;
+    p.materialize_trait_consts();
     p.expand_hm_entries(&structs, &enums);
     let mut extra_structs: Vec<StructDecl> = Vec::new();
     let mut extra_fns: Vec<FuncDecl> = Vec::new();
@@ -9204,6 +9658,9 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         tr_req_trait: p.trait_def_trait,
         tr_req_name: p.trait_def_meth,
         type_vis: p.type_vis,
+        imports,
+        copy_types,
+        opt_vec_names: p.opt_vec_names,
     })
 }
 
@@ -9221,7 +9678,12 @@ struct PendingTraitImpl {
 struct Parser {
     toks: Vec<TokPos>,
     cur_module: String,
+    opt_vec_names: Vec<String>,
     deref_ok: bool,
+    ret_scalar_ctx: bool,
+    iter_ret: bool,
+    saw_canonicalize: bool,
+    saw_env_var: bool,
     features: Vec<String>,
     marker_mode: bool,
     use_alias: Vec<String>,
@@ -9230,11 +9692,19 @@ struct Parser {
     use_glob_mods: Vec<String>,
     type_vis: Vec<TypeVis>,
     impl_consts: Vec<ConstDecl>,
+    trait_assoc_tr: Vec<String>,
+    trait_assoc_name: Vec<String>,
+    trait_const_tr: Vec<String>,
+    trait_const_name: Vec<String>,
     exprs: Vec<Expr>,
     pos: usize,
     nest: i32,
     struct_free: usize,
     struct_names: Vec<String>,
+    union_names: Vec<String>,
+    packed_names: Vec<String>,
+    union_field_names_flat: Vec<String>,
+    union_field_off: Vec<u32>,
     enum_names: Vec<String>,
     methods: Vec<String>,
     const_names: Vec<String>,
@@ -9250,8 +9720,6 @@ struct Parser {
     synth_structs: Vec<StructDecl>,
     pending_tuple_binds: Vec<Stmt>,
     synth_name: String,
-    rc_cloned_rc: bool,
-    rc_cloned_arc: bool,
     debug_names: Vec<String>,
     rng_gid: u32,
     has_rng_guard: bool,
@@ -9268,6 +9736,9 @@ struct Parser {
     repr_foffs: Vec<i64>,
     var_struct_keys: Vec<String>,
     var_struct_vals: Vec<String>,
+    in_unsafe: bool,
+    last_cast_ptr: bool,
+    last_cast_elem: Ty,
 }
 
 struct ArrSym {
@@ -10045,8 +10516,9 @@ impl Parser {
         dbg: bool,
         vis: String,
         repr_c: bool,
+        is_union: bool,
     ) -> Result<(), ParseError> {
-        self.eat_kw(Kw::Struct);
+        self.bump();
         let mut csz: Vec<u8> = Vec::new();
         let mut cal: Vec<u8> = Vec::new();
         let name = self.ident()?;
@@ -10159,9 +10631,51 @@ impl Parser {
             self.expect_punct(Punct::Colon, "':' hinter feldname")?;
             if self.is_punct(Punct::Amp) {
                 self.bump();
+                let mut is_mutref: bool = false;
                 if self.eat_kw(Kw::Mut) {
-                    return Err(self.err_here("&mut feld nicht unterstützt"));
+                    is_mutref = true;
                 }
+                let mut lt_skip: bool = false;
+                if let Some(Tok::Ident(lt0)) = self.tok_at(self.pos) {
+                    if lt0.starts_with("'") {
+                        lt_skip = true;
+                    }
+                }
+                if lt_skip {
+                    self.bump();
+                }
+                if is_mutref {
+                    if !matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "dyn") {
+                        return Err(self.err_here("&mut feld nur für dyn unterstützt"));
+                    }
+                }
+            }
+            if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "dyn") {
+                self.bump();
+                let mut trn0: String = self.ident()?;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    trn0 = self.ident()?;
+                }
+                self.parse_dyn_bindings(&trn0)?;
+                if fields.iter().any(|(n, _)| *n == fname) {
+                    return Err(self.err_here(&format!("feld '{fname}' doppelt")));
+                }
+                fields.push((fname, Ty::I32));
+                field_custom.push(Some(format!("\u{1}dyn {}", trn0)));
+                field_vec.push(Ty::Unit);
+                field_vec_name.push(String::new());
+                field_arr.push(String::new());
+                field_opt_elem.push(Ty::Unit);
+                field_opt_name.push(String::new());
+                if self.eat_punct(Punct::Comma) {
+                    continue;
+                }
+                if self.is_punct(Punct::RBrace) {
+                    self.bump();
+                    break;
+                }
+                return Err(self.err_here("',' oder '}' nach feld"));
             }
             if self.peek_is_hm_start() {
                 let mut hn = self.try_parse_hm()?;
@@ -10359,17 +10873,50 @@ impl Parser {
                 if binner == "str" {
                     binner = String::from("String");
                 }
-                if binner != "String" && parse_type_name(&binner).is_none() {
-                    return Err(self.err_here(
-                        "Box-feld-typ nicht unterstützt (nur skalar/String)",
-                    ));
-                }
-                self.close_generic()?;
+                let bmarker: String = if binner == "dyn" {
+                    let mut trn0: String = self.ident()?;
+                    while self.is_punct(Punct::PathSep) {
+                        self.bump();
+                        trn0 = self.ident()?;
+                    }
+                    self.parse_dyn_bindings(&trn0)?;
+                    self.expect_punct(Punct::Gt, "'>' nach Box<dyn ...>")?;
+                    format!("\u{1}dyn {}", trn0)
+                } else {
+                    let is_vb: bool =
+                        vec_like_name(&binner) && self.peek_punct(0) == Some(Punct::Lt);
+                    let mut vb_enc: String = String::new();
+                    if is_vb {
+                        self.bump();
+                        let (ielem, ivname) = self.parse_vec_elem2()?;
+                        if ivname.starts_with('@') {
+                            return Err(self.err_here(
+                                "Box<Vec<...>>: verschachtelte vec-elemente nicht unterstützt",
+                            ));
+                        }
+                        self.close_generic()?;
+                        self.close_generic()?;
+                        vb_enc = if !ivname.is_empty() {
+                            ivname
+                        } else if ielem == Ty::Str {
+                            String::from("String")
+                        } else {
+                            Ty::name(ielem).to_string()
+                        };
+                    } else {
+                        self.skip_generic_args()?;
+                    }
+                    if is_vb {
+                        format!("Box:@vbox({})", vb_enc)
+                    } else {
+                        format!("Box:{}", binner)
+                    }
+                };
                 if fields.iter().any(|(n, _)| *n == fname) {
                     return Err(self.err_here(&format!("feld '{fname}' doppelt")));
                 }
                 fields.push((fname, Ty::I32));
-                field_custom.push(Some(format!("Box:{}", binner)));
+                field_custom.push(Some(bmarker));
                 field_vec.push(Ty::Unit);
                 field_vec_name.push(String::new());
                 field_arr.push(String::new());
@@ -10483,6 +11030,33 @@ impl Parser {
                 ci += 1;
             }
             if all_ok {
+                if is_union {
+                    let mut al: i64 = 1;
+                    let mut mx: i64 = 0;
+                    let mut fi: usize = 0;
+                    while fi < fields.len() {
+                        let a0: i64 = cal[fi] as i64;
+                        if a0 > al { al = a0; }
+                        let s0: i64 = csz[fi] as i64;
+                        if s0 > mx { mx = s0; }
+                        fi += 1;
+                    }
+                    let mut usz: i64 = mx;
+                    if usz % al != 0 {
+                        usz = (usz / al + 1) * al;
+                    }
+                    self.repr_names.push(name.clone());
+                    self.repr_sizes.push(usz);
+                    self.repr_aligns.push(al);
+                    let mut fj: usize = 0;
+                    while fj < fields.len() {
+                        let fnm0: String = fields[fj].0.clone();
+                        let fk: String = format!("{}\u{1}{}", name, fnm0);
+                        self.repr_fnames.push(fk);
+                        self.repr_foffs.push(0);
+                        fj += 1;
+                    }
+                } else {
                 let mut off: i64 = 0;
                 let mut al: i64 = 1;
                 let mut offs: Vec<i64> = Vec::new();
@@ -10512,6 +11086,18 @@ impl Parser {
                     self.repr_foffs.push(offs[fj]);
                     fj += 1;
                 }
+                }
+            }
+        }
+        if is_union {
+            self.union_names.push(name.clone());
+            self.union_field_off
+                .push(self.union_field_names_flat.len() as u32);
+            let mut ufj: usize = 0;
+            while ufj < fields.len() {
+                let fnm1: String = fields[ufj].0.clone();
+                self.union_field_names_flat.push(fnm1);
+                ufj += 1;
             }
         }
         self.cur_tparams = Vec::new();
@@ -10524,6 +11110,7 @@ impl Parser {
             field_vis,
         });
         out.push(StructDecl {
+            derive_mask: 0,
             name,
             tparams: stparams,
             const_names,
@@ -10589,6 +11176,28 @@ impl Parser {
         self.bump();
         let tr_name = self.ident()?;
         self.trait_def_names.push(tr_name.clone());
+        if self.is_punct(Punct::Colon) {
+            self.bump();
+            loop {
+                if !matches!(self.tok_at(self.pos), Some(Tok::Ident(_))) {
+                    break;
+                }
+                let mut b0: String = self.ident()?;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    b0 = self.ident()?;
+                }
+                if self.is_punct(Punct::Lt) {
+                    self.skip_generic_args()?;
+                }
+                self.trait_def_trait.push(tr_name.clone());
+                self.trait_def_meth.push(format!("\u{1}super:{}", b0));
+                if self.eat_punct(Punct::Plus) {
+                    continue;
+                }
+                break;
+            }
+        }
         while self.more() {
             if self.is_punct(Punct::LBrace) {
                 self.bump();
@@ -10617,6 +11226,38 @@ impl Parser {
             }
             while matches!(self.tok_at(self.pos), Some(Tok::Attr(_))) {
                 self.bump();
+            }
+            if matches!(self.tok_at(self.pos), Some(Tok::Ident(tk_t)) if tk_t == "type") {
+                self.bump();
+                if let Some(Tok::Ident(tn_t)) = self.tok_at(self.pos) {
+                    self.trait_assoc_tr.push(tr_name.clone());
+                    self.trait_assoc_name.push(tn_t);
+                    self.bump();
+                }
+                while self.more() && !self.is_punct(Punct::Semicolon) {
+                    self.bump();
+                }
+                self.eat_punct(Punct::Semicolon);
+                continue;
+            }
+            if self.is_kw(Kw::Const) && self.peek_kw(1) != Some(Kw::Fn) {
+                self.bump();
+                let cname0: String = self.ident()?;
+                self.expect_punct(Punct::Colon, "':' hinter const-name")?;
+                let cty0: Ty = self.parse_ty()?;
+                if self.eat_punct(Punct::Assign) {
+                    let cexpr0: Expr = self.parse_const_expr()?;
+                    let full0: String = format!("{}::{}", tr_name, cname0);
+                    self.impl_consts.push(ConstDecl {
+                        name: full0,
+                        ty: cty0,
+                        expr: cexpr0,
+                    });
+                    self.trait_const_tr.push(tr_name.clone());
+                    self.trait_const_name.push(cname0);
+                }
+                self.expect_punct(Punct::Semicolon, "';' nach const-wert")?;
+                continue;
             }
             if self.is_kw(Kw::Fn) {
                 let start: usize = self.pos;
@@ -10665,7 +11306,10 @@ impl Parser {
                 }
                 if start + 1 < ntok {
                     let tpn0: TokPos = self.toks[start + 1].clone();
-                    let mname0: String = tok_ident(&tpn0.tok);
+                    let mut mname0: String = tok_ident(&tpn0.tok);
+                    if matches!(self.tok_at(start + 2), Some(Tok::Punct(Punct::Lt))) {
+                        mname0 = format!("\u{1}gen:{}", mname0);
+                    }
                     if !mname0.is_empty() {
                         self.trait_def_trait.push(tr_name.clone());
                         self.trait_def_meth.push(mname0);
@@ -10834,6 +11478,38 @@ impl Parser {
             }
             if have_tn {
                 self.bump();
+                let mut is_assoc: bool = false;
+                while self.is_punct(Punct::PathSep) {
+                    is_assoc = true;
+                    self.bump();
+                    if let Some(Tok::Ident(_)) = self.tok_at(self.pos) {
+                        self.bump();
+                    }
+                }
+                if self.is_punct(Punct::Lt) {
+                    self.bump();
+                    self.skip_generic_args()?;
+                }
+                if is_assoc {
+                    if self.is_punct(Punct::Colon) {
+                        self.bump();
+                        while self.more()
+                            && !self.is_punct(Punct::Comma)
+                            && !self.is_punct(Punct::LBrace)
+                        {
+                            if self.is_punct(Punct::Lt) {
+                                self.bump();
+                                self.skip_generic_args()?;
+                            } else {
+                                self.bump();
+                            }
+                        }
+                    }
+                    if self.eat_punct(Punct::Comma) {
+                        continue;
+                    }
+                    continue;
+                }
                 if self.is_punct(Punct::Colon) {
                     self.bump();
                     loop {
@@ -10850,6 +11526,7 @@ impl Parser {
                             out_bnames.push(tn.clone());
                             out_btraits.push(last);
                             if self.is_punct(Punct::Lt) {
+                                self.bump();
                                 self.skip_generic_args()?;
                             }
                         }
@@ -11131,6 +11808,129 @@ impl Parser {
         Ok(())
     }
 
+    fn prepare_fs_canonicalize(&mut self, out: &mut Vec<FuncDecl>) {
+        if !self.saw_canonicalize && !self.saw_env_var {
+            return;
+        }
+        if !self.saw_canonicalize {
+            self.push_env_var_fn(out);
+            return;
+        }
+        let zero: u32 = self.px(Expr::IntLit {
+            value: 0,
+            suffix: Ty::Unit,
+        });
+        let p0: Param = Param {
+            name: String::from("p"),
+            ty: Ty::Str,
+            vec_elem: Ty::Unit,
+            vec_name: String::new(),
+            ty_name: String::new(),
+            opt_elem: Ty::Unit,
+            opt_name: String::new(),
+            mutable: false,
+            mut_ref: false,
+            by_ref: false,
+        };
+        let mut ps: Vec<Param> = Vec::new();
+        ps.push(p0);
+        let body: Vec<Stmt> = vec![Stmt::Return {
+            value: Box::new(Expr::ResLit { ok: false, arg: zero }),
+            has: true,
+        }];
+        out.push(FuncDecl {
+            name: String::from("fs::canonicalize"),
+            module: String::new(),
+            vis_pub: false,
+            vis_scope: String::new(),
+            tparams: Vec::new(),
+            bound_names: Vec::new(),
+            bound_traits: Vec::new(),
+            const_names: Vec::new(),
+            const_vals: Vec::new(),
+            impl_tparams: Vec::new(),
+            impl_args: Vec::new(),
+            export: false,
+            params: ps,
+            ret: Ty::Unit,
+            ret_name: String::new(),
+            ret_gen: Vec::new(),
+            ret_opt: Ty::Unit,
+            ret_opt_name: String::new(),
+            ret_opt_tuple: Vec::new(),
+            ret_vec: Ty::Unit,
+            ret_vec_name: String::new(),
+            ret_tuple: Vec::new(),
+            ret_res: true,
+            ret_ok: PayloadTy::Scalar(Ty::I32),
+            ret_err: PayloadTy::Scalar(Ty::I32),
+            has_self: false,
+            self_mut: false,
+            is_async: false,
+            is_const: false,
+            body,
+        });
+        self.push_env_var_fn(out);
+    }
+
+    fn push_env_var_fn(&mut self, out: &mut Vec<FuncDecl>) {
+
+            let p1: Param = Param {
+                name: String::from("k"),
+                ty: Ty::Str,
+                vec_elem: Ty::Unit,
+                vec_name: String::new(),
+                ty_name: String::new(),
+                opt_elem: Ty::Unit,
+                opt_name: String::new(),
+                mutable: false,
+                mut_ref: false,
+                by_ref: false,
+            };
+            let mut ps1: Vec<Param> = Vec::new();
+            ps1.push(p1);
+            let zero1: u32 = self.px(Expr::IntLit {
+                value: 0,
+                suffix: Ty::Unit,
+            });
+            let body1: Vec<Stmt> = vec![Stmt::Return {
+                value: Box::new(Expr::ResLit { ok: false, arg: zero1 }),
+                has: true,
+            }];
+            out.push(FuncDecl {
+                name: String::from("env::var"),
+                module: String::new(),
+                vis_pub: false,
+                vis_scope: String::new(),
+                tparams: Vec::new(),
+                bound_names: Vec::new(),
+                bound_traits: Vec::new(),
+                const_names: Vec::new(),
+                const_vals: Vec::new(),
+                impl_tparams: Vec::new(),
+                impl_args: Vec::new(),
+                export: false,
+                params: ps1,
+                ret: Ty::Unit,
+                ret_name: String::new(),
+                ret_gen: Vec::new(),
+                ret_opt: Ty::Unit,
+                ret_opt_name: String::new(),
+                ret_opt_tuple: Vec::new(),
+                ret_vec: Ty::Unit,
+                ret_vec_name: String::new(),
+                ret_tuple: Vec::new(),
+                ret_res: true,
+                ret_ok: PayloadTy::Scalar(Ty::I32),
+                ret_err: PayloadTy::Scalar(Ty::I32),
+                has_self: false,
+                self_mut: false,
+                is_async: false,
+                is_const: false,
+                body: body1,
+            });
+    }
+
     fn materialize_trait_defaults(
         &mut self,
         out: &mut Vec<FuncDecl>,
@@ -11196,6 +11996,45 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    fn materialize_trait_consts(&mut self) {
+        let mut pi: usize = 0;
+        while pi < self.pending_impls.len() {
+            let pend: PendingTraitImpl = self.pending_impls[pi].clone();
+            pi += 1;
+            let mut ci: usize = 0;
+            while ci < self.trait_const_tr.len() {
+                let tr0: String = self.trait_const_tr[ci].clone();
+                if tr0 == pend.tr_name {
+                    let cname0: String = self.trait_const_name[ci].clone();
+                    let impl_name: String = format!("{}::{}", pend.tname, cname0);
+                    let mut have: bool = false;
+                    let mut ki: usize = 0;
+                    while ki < self.const_names.len() {
+                        if self.const_names[ki] == impl_name {
+                            have = true;
+                        }
+                        ki += 1;
+                    }
+                    if !have {
+                        let tr_full: String = format!("{}::{}", pend.tr_name, cname0);
+                        let mut ci2: usize = 0;
+                        while ci2 < self.impl_consts.len() {
+                            let cd0: ConstDecl = self.impl_consts[ci2].clone();
+                            if cd0.name == tr_full {
+                                let mut cd1: ConstDecl = cd0.clone();
+                                cd1.name = impl_name.clone();
+                                self.impl_consts.push(cd1);
+                                self.const_names.push(impl_name.clone());
+                            }
+                            ci2 += 1;
+                        }
+                    }
+                }
+                ci += 1;
+            }
+        }
     }
 
     fn parse_enum(
@@ -11535,6 +12374,7 @@ impl Parser {
             field_vis: Vec::new(),
         });
         out.push(EnumDecl {
+            derive_mask: 0,
             name,
             tparams: etparams,
             const_names: econst_names,
@@ -11572,6 +12412,21 @@ impl Parser {
 
     fn parse_tuple_type_struct(&mut self) -> Result<String, ParseError> {
         self.expect_punct(Punct::LParen, "'(' im tuple-typ")?;
+        if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "dyn") {
+            let d0: TokPos = self.toks[self.pos].clone();
+            if matches!(self.tok_at(self.pos + 2), Some(Tok::Punct(Punct::Plus))) {
+                return Err(ParseError {
+                    msg: String::from(
+                        "nur auto-traits duerfen zusaetzliche traits im trait-objekt sein (E0225)",
+                    ),
+                    line: d0.line,
+                    col: d0.col,
+                });
+            }
+            return Err(self.err_here(
+                "dyn-typ in klammern wird nicht unterstützt (Box<dyn T> oder &dyn T nutzen)",
+            ));
+        }
         let mut elems: Vec<Ty> = Vec::new();
         let mut strs: Vec<bool> = Vec::new();
         if !self.is_punct(Punct::RParen) {
@@ -11658,6 +12513,7 @@ impl Parser {
                 break;
             }
             self.synth_structs.push(StructDecl {
+                derive_mask: 0,
                 name: name.clone(),
                 tparams: Vec::new(),
                 const_names: Vec::new(),
@@ -11799,15 +12655,119 @@ impl Parser {
                 "never-typ '!' wird in der teilmenge nicht unterstützt (nur i32, i64, f32, f64, bool)",
             ));
         }
-        if self.is_kw(Kw::Impl) {
+        if self.is_punct(Punct::Star) {
             self.bump();
-            self.ident()?;
+            self.eat_kw(Kw::Const);
+            self.eat_kw(Kw::Mut);
+            if self.is_punct(Punct::LBracket) {
+                self.bump();
+                let _e0 = self.ident()?;
+                if self.eat_punct(Punct::Semicolon) {
+                    let mut lv9: i64 = -1;
+                    let mut ls9: String = String::new();
+                    self.parse_array_len_spec(&mut lv9, &mut ls9)?;
+                }
+                self.expect_punct(Punct::RBracket, "']' im rohzeiger-ret-typ")?;
+            } else {
+                let _r0 = self.ident()?;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    let _r1 = self.ident()?;
+                }
+                if self.is_punct(Punct::Lt) {
+                    self.skip_generic_args()?;
+                }
+            }
+            return Ok((
+                Ty::I32,
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                Vec::new(),
+                false,
+                PayloadTy::Unit,
+                PayloadTy::Unit,
+            ));
+        }
+        if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "Box")
+            && self.peek_punct(1) == Some(Punct::Lt)
+            && matches!(self.tok_at(self.pos + 2), Some(Tok::Ident(d)) if d == "dyn")
+        {
+            self.bump();
+            self.bump();
+            self.bump();
+            let mut trn: String = self.ident()?;
             while self.is_punct(Punct::PathSep) {
                 self.bump();
-                self.ident()?;
+                trn = self.ident()?;
             }
+            self.parse_dyn_bindings(&trn)?;
+            self.close_generic()?;
+            return Ok((
+                Ty::I32,
+                format!("\u{1}dyn {}", trn),
+                Ty::Unit,
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                Vec::new(),
+                false,
+                PayloadTy::Unit,
+                PayloadTy::Unit,
+            ));
+        }
+        if self.is_kw(Kw::Impl) {
+            self.bump();
+            let mut trn_i: String = self.ident()?;
+            while self.is_punct(Punct::PathSep) {
+                self.bump();
+                trn_i = self.ident()?;
+            }
+            let mut has_item: bool = false;
+            let mut item_i32: bool = false;
             if self.is_punct(Punct::Lt) {
-                self.skip_generic_args()?;
+                self.bump();
+                loop {
+                    if self.is_punct(Punct::Gt) {
+                        self.bump();
+                        break;
+                    }
+                    if self.is_punct(Punct::Shr) {
+                        self.toks[self.pos].tok = Tok::Punct(Punct::Gt);
+                        self.bump();
+                        break;
+                    }
+                    let mut bn0: String = String::new();
+                    if let Some(Tok::Ident(b0)) = self.tok_at(self.pos) {
+                        bn0 = b0;
+                        self.bump();
+                    }
+                    let mut bty0: Ty = Ty::Unit;
+                    if self.eat_punct(Punct::Assign) {
+                        bty0 = self.parse_ty()?;
+                    }
+                    if bn0 == "Item" {
+                        has_item = true;
+                        if bty0 == Ty::I32 {
+                            item_i32 = true;
+                        }
+                    }
+                    if self.eat_punct(Punct::Comma) {
+                        continue;
+                    }
+                    if self.is_punct(Punct::Gt) {
+                        self.bump();
+                        break;
+                    }
+                    if self.is_punct(Punct::Shr) {
+                        self.toks[self.pos].tok = Tok::Punct(Punct::Gt);
+                        self.bump();
+                        break;
+                    }
+                    break;
+                }
             }
             while self.eat_punct(Punct::Plus) {
                 self.ident()?;
@@ -11816,12 +12776,42 @@ impl Parser {
                     self.ident()?;
                 }
                 if self.is_punct(Punct::Lt) {
+                    self.bump();
                     self.skip_generic_args()?;
                 }
+            }
+            if trn_i == "Iterator" && has_item && item_i32 {
+                return Ok((
+                    Ty::Unit,
+                    String::new(),
+                    Ty::Unit,
+                    String::new(),
+                    Ty::I32,
+                    String::from("\u{1}iterret"),
+                    Vec::new(),
+                    false,
+                    PayloadTy::Unit,
+                    PayloadTy::Unit,
+                ));
             }
             return Ok((
                 Ty::Unit,
                 String::from("\u{1}impl"),
+                Ty::Unit,
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                Vec::new(),
+                false,
+                PayloadTy::Unit,
+                PayloadTy::Unit,
+            ));
+        }
+        let mut fnsig: String = String::new();
+        if self.try_parse_fnptr_ty(&mut fnsig)? {
+            return Ok((
+                Ty::I32,
+                format!("\u{1}fnptrret:{}", fnsig),
                 Ty::Unit,
                 String::new(),
                 Ty::Unit,
@@ -12154,6 +13144,84 @@ impl Parser {
         ));
     }
 
+    fn try_parse_fnptr_ty(&mut self, sig_out: &mut String) -> Result<bool, ParseError> {
+        *sig_out = String::new();
+        let save: usize = self.pos;
+        if matches!(self.tok_at(self.pos), Some(Tok::Kw(Kw::Unsafe))) {
+            self.bump();
+        }
+        let mut is_ext: bool = false;
+        if matches!(self.tok_at(self.pos), Some(Tok::Kw(Kw::Extern))) {
+            self.bump();
+            is_ext = true;
+        } else if let Some(Tok::Ident(n1)) = self.tok_at(self.pos) {
+            if n1 == "extern" {
+                self.bump();
+                is_ext = true;
+            }
+        }
+        if !is_ext {
+            self.pos = save;
+            return Ok(false);
+        }
+        let mut abi_ok: bool = false;
+        if let Some(Tok::Str(s0)) = self.tok_at(self.pos) {
+            if s0 == "C" {
+                self.bump();
+                abi_ok = true;
+            }
+        }
+        if !abi_ok || !self.is_kw(Kw::Fn) {
+            self.pos = save;
+            return Ok(false);
+        }
+        self.bump();
+        self.expect_punct(Punct::LParen, "'(' im fnptr-typ")?;
+        let mut pts: Vec<String> = Vec::new();
+        if !self.is_punct(Punct::RParen) {
+            loop {
+                let p0: String = self.ident()?;
+                let mut pn: String = p0;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    pn = self.ident()?;
+                }
+                pts.push(pn);
+                if self.eat_punct(Punct::Comma) {
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect_punct(Punct::RParen, "')' im fnptr-typ")?;
+        let mut rt: String = String::from("()");
+        if self.eat_punct(Punct::Arrow) {
+            let r0: String = self.ident()?;
+            let mut r2: String = r0;
+            while self.is_punct(Punct::PathSep) {
+                self.bump();
+                r2 = self.ident()?;
+            }
+            rt = r2;
+            if self.is_punct(Punct::Lt) {
+                self.skip_generic_args()?;
+            }
+        }
+        let mut sig: String = String::new();
+        let mut i: usize = 0;
+        while i < pts.len() {
+            if i > 0 {
+                sig.push(',');
+            }
+            sig.push_str(&pts[i]);
+            i += 1;
+        }
+        sig.push_str("->");
+        sig.push_str(&rt);
+        *sig_out = sig;
+        Ok(true)
+    }
+
     fn parse_param_ty(
         &mut self,
     ) -> Result<(Ty, Ty, String, String, Ty, String, bool), ParseError> {
@@ -12163,6 +13231,55 @@ impl Parser {
             if self.eat_kw(Kw::Mut) {
                 mut_ref = true;
             }
+        }
+        let mut fsigp: String = String::new();
+        if self.try_parse_fnptr_ty(&mut fsigp)? {
+            return Ok((
+                Ty::I32,
+                Ty::Unit,
+                format!("\u{1}fnptp:{}", fsigp),
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                mut_ref,
+            ));
+        }
+        if self.is_punct(Punct::Star) {
+            self.bump();
+            self.eat_kw(Kw::Const);
+            self.eat_kw(Kw::Mut);
+            let mut arrp: bool = false;
+            if self.is_punct(Punct::LBracket) {
+                self.bump();
+                arrp = true;
+            }
+            let q0: String = self.ident()?;
+            let mut pointee: String = q0;
+            if arrp {
+                if self.eat_punct(Punct::Semicolon) {
+                    let mut plv: i64 = -1;
+                    let mut pls: String = String::new();
+                    self.parse_array_len_spec(&mut plv, &mut pls)?;
+                }
+                self.expect_punct(Punct::RBracket, "']' im rohzeiger-param")?;
+            } else {
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    pointee = self.ident()?;
+                }
+                if self.is_punct(Punct::Lt) {
+                    self.skip_generic_args()?;
+                }
+            }
+            return Ok((
+                Ty::I32,
+                Ty::Unit,
+                format!("\u{1}ptrp:{}", pointee),
+                String::new(),
+                Ty::Unit,
+                String::new(),
+                mut_ref,
+            ));
         }
         let is_opt = matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "Option")
             && self.peek_punct(1) == Some(Punct::Lt);
@@ -12288,9 +13405,130 @@ impl Parser {
         Ok((self.parse_ty()?, Ty::Unit, String::new(), String::new(), Ty::Unit, String::new(), mut_ref))
     }
 
+    fn parse_extern_imports(
+        &mut self,
+        module: &str,
+        out: &mut Vec<ImportDecl>,
+    ) -> Result<(), ParseError> {
+        self.bump();
+        self.bump();
+        self.expect_punct(Punct::LBrace, "'{' nach extern \"C\"")?;
+        while !self.is_punct(Punct::RBrace) {
+            if !self.more() {
+                return Err(self.err_here("'}' nach extern-imports fehlt"));
+            }
+            if matches!(self.tok_at(self.pos), Some(Tok::Attr(_))) {
+                self.bump();
+                continue;
+            }
+            self.eat_kw(Kw::Fn);
+            let nm: String = self.ident()?;
+            self.expect_punct(Punct::LParen, "'(' nach import-name")?;
+            let mut params: Vec<Ty> = Vec::new();
+            if !self.is_punct(Punct::RParen) {
+                loop {
+                    let _pn: String = self.ident()?;
+                    self.expect_punct(Punct::Colon, "':' im import-parameter")?;
+                    let pt: Ty = self.parse_ty()?;
+                    params.push(pt);
+                    if self.eat_punct(Punct::Comma) {
+                        continue;
+                    }
+                    break;
+                }
+            }
+            self.expect_punct(Punct::RParen, "')' nach import-parametern")?;
+            let mut ret: Ty = Ty::Unit;
+            if self.eat_punct(Punct::Arrow) {
+                ret = self.parse_ty()?;
+            }
+            self.expect_punct(Punct::Semicolon, "';' nach import-deklaration")?;
+            out.push(ImportDecl {
+                name: nm,
+                module: module.to_string(),
+                params,
+                ret,
+            });
+        }
+        self.expect_punct(Punct::RBrace, "'}' nach extern-imports")?;
+        Ok(())
+    }
+
+    fn parse_dyn_bindings(&mut self, trn: &str) -> Result<(), ParseError> {
+        let mut bound: Vec<String> = Vec::new();
+        if self.is_punct(Punct::Lt) {
+            self.bump();
+            let mut depth: i32 = 0;
+            loop {
+                if !self.more() {
+                    return Err(self.err_here("'>' nach dyn-bindings fehlt"));
+                }
+                if self.is_punct(Punct::Lt) {
+                    depth += 1;
+                    self.bump();
+                    continue;
+                }
+                if self.is_punct(Punct::Shr) {
+                    if depth >= 1 {
+                        self.bump();
+                        depth -= 2;
+                        continue;
+                    }
+                    self.toks[self.pos].tok = Tok::Punct(Punct::Gt);
+                    self.bump();
+                    break;
+                }
+                if self.is_punct(Punct::Gt) {
+                    self.bump();
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    continue;
+                }
+                if depth == 0 {
+                    if let Some(Tok::Ident(n0)) = self.tok_at(self.pos) {
+                        if self.peek_punct(1) == Some(Punct::Assign)
+                            || self.peek_punct(1) == Some(Punct::Gt)
+                            || self.peek_punct(1) == Some(Punct::Comma)
+                            || self.peek_punct(1) == Some(Punct::Shr)
+                        {
+                            bound.push(n0);
+                        }
+                    }
+                    if self.is_punct(Punct::Comma) {
+                        self.bump();
+                        continue;
+                    }
+                }
+                self.bump();
+            }
+        }
+        let mut i: usize = 0;
+        while i < self.trait_assoc_tr.len() {
+            let tr0: String = self.trait_assoc_tr[i].clone();
+            if tr0 == trn {
+                let nm: String = self.trait_assoc_name[i].clone();
+                let mut have: bool = false;
+                let mut b: usize = 0;
+                while b < bound.len() {
+                    if bound[b] == nm {
+                        have = true;
+                    }
+                    b += 1;
+                }
+                if !have {
+                    return Err(self.err_here(&format!(
+                        "assoziierten typ '{nm}' im dyn-typ '{trn}' binden (E0191)"
+                    )));
+                }
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
     fn parse_fn(&mut self) -> Result<FuncDecl, ParseError> {
-        self.rc_cloned_rc = false;
-        self.rc_cloned_arc = false;
         let mut export = false;
         let mut vis_pub = false;
         let mut vis_scope: String = String::new();
@@ -12554,7 +13792,27 @@ impl Parser {
         if is_async {
             self.async_depth += 1;
         }
+        let mut iter_ret_f: bool = false;
+        if ret_vec_name == "\u{1}iterret" {
+            ret_vec_name = String::new();
+            iter_ret_f = true;
+        }
+        self.iter_ret = iter_ret_f;
+        let mut ret_scalar0: bool = false;
+        if ret == Ty::I32 || ret == Ty::I64 || ret == Ty::F32 || ret == Ty::F64 || ret == Ty::Bool {
+            if ret_name.is_empty()
+                && ret_vec_name.is_empty()
+                && ret_opt_name.is_empty()
+                && ret_tuple.is_empty()
+                && !ret_res
+            {
+                ret_scalar0 = true;
+            }
+        }
+        self.ret_scalar_ctx = ret_scalar0;
         let body = self.parse_fn_body()?;
+        self.ret_scalar_ctx = false;
+        self.iter_ret = false;
         if is_async {
             self.async_depth -= 1;
         }
@@ -13006,12 +14264,7 @@ impl Parser {
                     return Ok(*expr);
                 }
             }
-            return Ok(Expr::If {
-                cond: self.px(Expr::BoolLit(true)),
-                then_block: stmts,
-                else_block: Vec::new(),
-                else_has: false,
-            });
+            return Ok(Expr::Block { body: stmts });
         }
         self.parse_expr()
     }
@@ -13074,6 +14327,53 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    fn push_vvec_synth(&mut self, name: &str) {
+        let mut i: usize = 0;
+        while i < self.synth_structs.len() {
+            let sd0: StructDecl = self.synth_structs[i].clone();
+            if sd0.name == name {
+                return;
+            }
+            i += 1;
+        }
+        self.synth_structs.push(StructDecl {
+            derive_mask: 0,
+            name: name.to_string(),
+            tparams: Vec::new(),
+            const_names: Vec::new(),
+            field_arr: Vec::new(),
+            fields: vec![
+                (String::from("p"), Ty::I32),
+                (String::from("l"), Ty::I32),
+                (String::from("c"), Ty::I32),
+            ],
+            field_names: vec![
+                String::from("p"),
+                String::from("l"),
+                String::from("c"),
+            ],
+            field_tys: vec![Ty::I32, Ty::I32, Ty::I32],
+            field_custom: vec![None, None, None],
+            field_custom_flat: vec![
+                String::new(),
+                String::new(),
+                String::new(),
+            ],
+            field_vec: vec![Ty::Unit, Ty::Unit, Ty::Unit],
+            field_vec_name: vec![
+                String::new(),
+                String::new(),
+                String::new(),
+            ],
+            field_opt_elem: vec![Ty::Unit, Ty::Unit, Ty::Unit],
+            field_opt_name: vec![
+                String::new(),
+                String::new(),
+                String::new(),
+            ],
+        });
     }
 
     fn parse_vec_elem2(&mut self) -> Result<(Ty, String), ParseError> {
@@ -13157,6 +14457,14 @@ impl Parser {
                     self.close_generic()?;
                     return Ok((Ty::I32, format!("__opt_{}", Ty::name(oelem))));
                 }
+                if !oname.is_empty() && !oname.starts_with('@') {
+                    if self.struct_names.contains(&oname) || self.enum_names.contains(&oname) {
+                        let on0: String = oname.clone();
+                        self.opt_vec_names.push(on0);
+                    }
+                    self.close_generic()?;
+                    return Ok((Ty::I32, format!("__opt_{oname}")));
+                }
                 self.pos = start;
             }
             if n == "Vec" && self.peek_punct(1) == Some(Punct::Lt) {
@@ -13171,7 +14479,9 @@ impl Parser {
                     } else {
                         ivname
                     };
-                    return Ok((Ty::I32, format!("@vvec({nm})")));
+                    let marker: String = format!("@vvec({nm})");
+                    self.push_vvec_synth(&marker);
+                    return Ok((Ty::I32, marker));
                 }
                 self.pos = start;
             }
@@ -13190,6 +14500,16 @@ impl Parser {
                     } else if let Some(s0) = parse_type_name(&in0) {
                         self.bump();
                         be = s0;
+                        okb = true;
+                    } else if in0 == "dyn" {
+                        self.bump();
+                        let mut trn0: String = self.ident()?;
+                        while self.is_punct(Punct::PathSep) {
+                            self.bump();
+                            trn0 = self.ident()?;
+                        }
+                        self.parse_dyn_bindings(&trn0)?;
+                        bn = format!("\u{1}dyn {}", trn0);
                         okb = true;
                     } else if in0 != "Option" && in0 != "Vec" && in0 != "Box" {
                         self.bump();
@@ -13328,6 +14648,7 @@ impl Parser {
             return;
         }
         self.synth_structs.push(StructDecl {
+            derive_mask: 0,
             name: ename,
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -13399,6 +14720,7 @@ impl Parser {
             return;
         }
         self.synth_structs.push(StructDecl {
+            derive_mask: 0,
             name: ename,
             tparams: Vec::new(),
             const_names: Vec::new(),
@@ -13507,6 +14829,7 @@ impl Parser {
                 fa1 += 1;
             }
             self.synth_structs[i] = StructDecl {
+                derive_mask: 0,
                 name: name.clone(),
                 tparams: Vec::new(),
                 const_names: Vec::new(),
@@ -14039,6 +15362,49 @@ impl Parser {
             return Err(self.err_here(&format!("unbekanntes const '{name}'")));
         }
         self.expect_punct(Punct::Colon, "':' hinter const-name")?;
+        if self.is_punct(Punct::LBracket) {
+            self.bump();
+            let ety: Ty = self.parse_ty()?;
+            self.expect_punct(Punct::Semicolon, "';' in array-const-typ")?;
+            let ltok: TokPos = self.bump();
+            let mut alen: i64 = -1;
+            if let Tok::Int(v, _) = ltok.tok {
+                alen = v;
+            }
+            if alen < 0 {
+                return Err(self.err_here("array-const-laenge muss eine nichtnegative zahl sein"));
+            }
+            self.expect_punct(Punct::RBracket, "']' nach array-const-typ")?;
+            self.expect_punct(Punct::Assign, "'=' hinter array-const-typ")?;
+            self.expect_punct(Punct::LBracket, "'[' fuer array-const-wert")?;
+            let mut items: Vec<Expr> = Vec::new();
+            if !self.is_punct(Punct::RBracket) {
+                loop {
+                    let it0: Expr = self.parse_const_expr()?;
+                    items.push(it0);
+                    if self.eat_punct(Punct::Comma) {
+                        if self.is_punct(Punct::RBracket) {
+                            break;
+                        }
+                        continue;
+                    }
+                    break;
+                }
+            }
+            self.expect_punct(Punct::RBracket, "']' nach array-const-wert")?;
+            self.expect_punct(Punct::Semicolon, "';' nach array-const-wert")?;
+            if items.len() as i64 != alen {
+                return Err(self.err_here(
+                    "array-const: anzahl der elemente passt nicht zur laenge",
+                ));
+            }
+            out.push(ConstDecl {
+                name,
+                ty: ety,
+                expr: Expr::VecLit { items },
+            });
+            return Ok(());
+        }
         if self.is_punct(Punct::Amp) {
             self.bump();
             let tn: String = self.ident()?;
@@ -14067,6 +15433,20 @@ impl Parser {
                 expr: Expr::StrLit { value: sval },
             });
             return Ok(());
+        }
+        if let Some(Tok::Ident(sn0)) = self.tok_at(self.pos) {
+            if self.struct_names.contains(&sn0) {
+                self.bump();
+                self.expect_punct(Punct::Assign, "'=' hinter struct-const-typ")?;
+                let sexpr: Expr = self.parse_const_expr()?;
+                self.expect_punct(Punct::Semicolon, "';' nach struct-const")?;
+                out.push(ConstDecl {
+                    name,
+                    ty: Ty::Unit,
+                    expr: sexpr,
+                });
+                return Ok(());
+            }
         }
         let ty = self.parse_ty()?;
         self.expect_punct(Punct::Assign, "'=' hinter const-typ")?;
@@ -14136,6 +15516,9 @@ impl Parser {
                 value: *value,
                 suffix: suffix_ty(*suffix),
             }),
+            Tok::Str(value) => Ok(Expr::StrLit {
+                value: value.clone(),
+            }),
             Tok::Kw(Kw::True) => Ok(Expr::BoolLit(true)),
             Tok::Kw(Kw::False) => Ok(Expr::BoolLit(false)),
             Tok::Punct(Punct::LParen) => {
@@ -14144,6 +15527,29 @@ impl Parser {
                 Ok(expr)
             }
             Tok::Ident(name) => {
+                if name == "vec" && self.is_punct(Punct::Not) {
+                    self.bump();
+                    if !self.is_punct(Punct::LBracket) {
+                        return Err(self.err_here("vec!-const erwartet '['"));
+                    }
+                    self.bump();
+                    let mut citems: Vec<Expr> = Vec::new();
+                    if !self.is_punct(Punct::RBracket) {
+                        loop {
+                            let it0: Expr = self.parse_const_expr()?;
+                            citems.push(it0);
+                            if self.eat_punct(Punct::Comma) {
+                                if self.is_punct(Punct::RBracket) {
+                                    break;
+                                }
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    self.expect_punct(Punct::RBracket, "']' nach vec!-const")?;
+                    return Ok(Expr::VecLit { items: citems });
+                }
                 let mut segs0: Vec<String> = Vec::new();
                 segs0.push(name.clone());
                 while self.is_punct(Punct::PathSep) {
@@ -14174,6 +15580,32 @@ impl Parser {
                         });
                     }
                 }
+                if segs0.len() >= 2 {
+                    let ek: String = segs0[segs0.len() - 2].clone();
+                    let ev: String = segs0[segs0.len() - 1].clone();
+                    if ek == "ErrorKind" {
+                        let mut kv: i64 = 4;
+                        if ev == "NotFound" {
+                            kv = 0;
+                        }
+                        if ev == "PermissionDenied" {
+                            kv = 1;
+                        }
+                        if ev == "AlreadyExists" {
+                            kv = 2;
+                        }
+                        if ev == "InvalidInput" {
+                            kv = 3;
+                        }
+                        if ev == "Unsupported" {
+                            kv = 5;
+                        }
+                        return Ok(Expr::IntLit {
+                            value: kv,
+                            suffix: Ty::Unit,
+                        });
+                    }
+                }
                 if segs0.len() == 2 && self.enum_names.contains(&segs0[0]) {
                     let mut eargs: Vec<Expr> = Vec::new();
                     if self.is_punct(Punct::LParen) {
@@ -14193,6 +15625,55 @@ impl Parser {
                         name: segs0[0].clone(),
                         variant: segs0[1].clone(),
                         args: eargs,
+                    });
+                }
+                if segs0.len() == 1
+                    && self.struct_names.contains(&segs0[0])
+                    && self.is_punct(Punct::LBrace)
+                {
+                    self.bump();
+                    let mut sfields: Vec<(String, u32)> = Vec::new();
+                    loop {
+                        if self.is_punct(Punct::RBrace) {
+                            self.bump();
+                            break;
+                        }
+                        let fname: String = self.ident()?;
+                        self.expect_punct(Punct::Colon, "':' im struct-const-literal")?;
+                        let fv: Expr = self.parse_const_expr()?;
+                        let fid: u32 = self.px(fv);
+                        sfields.push((fname, fid));
+                        if self.eat_punct(Punct::Comma) {
+                            continue;
+                        }
+                        self.expect_punct(Punct::RBrace, "',' oder '}' im struct-const-literal")?;
+                        break;
+                    }
+                    return Ok(Expr::StructLit {
+                        name: segs0[0].clone(),
+                        fields: sfields,
+                        base: crate::ast::NO_EXPR,
+                    });
+                }
+                if segs0.len() == 2
+                    && (segs0[0] == "Vec"
+                        || segs0[0] == "VecDeque"
+                        || segs0[0] == "LinkedList"
+                        || segs0[0] == "BinaryHeap")
+                    && segs0[1] == "new"
+                    && self.is_punct(Punct::LParen)
+                {
+                    self.bump();
+                    self.expect_punct(Punct::RParen, "')' nach Vec::new()")?;
+                    let cap_e: Expr = Expr::IntLit {
+                        value: 0,
+                        suffix: Ty::Unit,
+                    };
+                    let cap_id: u32 = self.px(cap_e);
+                    return Ok(Expr::VecNew {
+                        elem: Ty::Unit,
+                        name: String::new(),
+                        cap: cap_id,
                     });
                 }
                 if segs0.len() == 2 {
@@ -14299,9 +15780,9 @@ impl Parser {
                 }
                 if !is_tail_blk {
                     let inner = self.parse_block_tail(false)?;
-                    for s in inner.into_iter() {
-                        block.push(s);
-                    }
+                    block.push(Stmt::Expr {
+                        expr: Box::new(Expr::Block { body: inner }),
+                    });
                     continue;
                 }
             }
@@ -14394,6 +15875,28 @@ impl Parser {
             _ => return false,
         }
         self.value_block_free(&mut i)
+    }
+
+    fn chain_store_name(&mut self, e: &Expr) -> Option<String> {
+        let ec: Expr = e.clone();
+        if let Expr::MethodCall { var, method, args } = &ec {
+            if method == "\u{1}drefadd" && args.len() == 1 && !var.is_empty() {
+                let a0: Expr = args[0].clone();
+                let oid: u32 = self.px(a0);
+                return Some(format!("\u{1}dsadd:{}:{}", var, oid));
+            }
+        }
+        None
+    }
+
+    fn parse_rhs_deref(&mut self) -> Result<Expr, ParseError> {
+        let saved: bool = self.deref_ok;
+        if self.is_punct(Punct::Star) {
+            self.deref_ok = true;
+        }
+        let e: Expr = self.parse_expr()?;
+        self.deref_ok = saved;
+        Ok(e)
     }
 
     fn parse_stmt(&mut self, allow_tail: bool) -> Result<Stmt, ParseError> {
@@ -14586,26 +16089,111 @@ impl Parser {
             let mut arr_len_ann: i64 = -1;
             let mut arr_len_sym: String = String::new();
             if self.eat_punct(Punct::Colon) {
+                let mut fnp_done: bool = false;
+                let mut fsig0: String = String::new();
+                if self.try_parse_fnptr_ty(&mut fsig0)? {
+                    ty = Some(Ty::I32);
+                    ty_name = Some(format!("\u{1}fnptr:{}:{}", fsig0, name));
+                    fnp_done = true;
+                }
+                if !fnp_done {
                 if self.is_punct(Punct::Amp) {
                     self.bump();
                     self.eat_kw(Kw::Mut);
                 }
-                if self.is_punct(Punct::LParen) {
+                if self.is_punct(Punct::Star) {
+                    self.bump();
+                    self.eat_kw(Kw::Const);
+                    self.eat_kw(Kw::Mut);
+                    let mut arr_pointee: bool = false;
+                    if self.is_punct(Punct::LBracket) {
+                        self.bump();
+                        arr_pointee = true;
+                    }
+                    let en0: String = self.ident()?;
+                    if arr_pointee {
+                        if self.eat_punct(Punct::Semicolon) {
+                            let mut dlen: i64 = -1;
+                            let mut dsym: String = String::new();
+                            self.parse_array_len_spec(&mut dlen, &mut dsym)?;
+                        }
+                        self.expect_punct(Punct::RBracket, "']' im rohzeiger-array-typ")?;
+                    }
+                    let mut en: String = en0;
+                    while self.is_punct(Punct::PathSep) {
+                        self.bump();
+                        en = self.ident()?;
+                    }
+                    if en == "Box" && self.peek_punct(0) == Some(Punct::Lt) {
+                        self.bump();
+                        let _ib: String = self.ident()?;
+                        self.expect_punct(Punct::Gt, "'>' nach Box")?;
+                        en = String::from("i32");
+                    }
+                    let et0: Option<Ty> = parse_type_name(&en);
+                    let mut etv: Ty = Ty::Unit;
+                    if let Some(x0) = et0 {
+                        etv = x0;
+                    }
+                    if etv == Ty::Unit {
+                        ty = Some(Ty::I32);
+                        ty_name = Some(format!("\u{1}ptrn:{}:{}", en, name));
+                    } else {
+                        if etv != Ty::I32
+                            && etv != Ty::I64
+                            && etv != Ty::F32
+                            && etv != Ty::F64
+                            && etv != Ty::Bool
+                        {
+                            return Err(self.err_here(
+                                "rohzeiger nur auf skalar (i32/i64/f32/f64/bool)",
+                            ));
+                        }
+                        ty = Some(Ty::I32);
+                        ty_name = Some(format!("\u{1}ptr:{}:{}", Ty::name(etv), name));
+                    }
+                } else if self.is_punct(Punct::LParen) {
                     let tn1: String = self.parse_tuple_type_struct()?;
                     ty_name = Some(tn1);
                 } else if self.is_punct(Punct::LBracket) {
                     self.bump();
+                    let mut fsig_a: String = String::new();
+                    if self.try_parse_fnptr_ty(&mut fsig_a)? {
+                        if self.eat_punct(Punct::Semicolon) {
+                            self.parse_array_len_spec(&mut arr_len_ann, &mut arr_len_sym)?;
+                        }
+                        self.expect_punct(Punct::RBracket, "']' im array-typ")?;
+                        vec_elem = Some(Ty::I32);
+                        vec_name = format!("\u{1}fnptv:{}", fsig_a);
+                        if !arr_len_sym.is_empty() {
+                            opt_name = arr_len_sym.clone();
+                        } else if arr_len_ann >= 0 {
+                            opt_name = format!("{}", arr_len_ann);
+                        }
+                    } else {
                     let etn: String = self.ident()?;
                     let mut elem_ty: Ty = Ty::Unit;
                     let mut elem_ok: bool = false;
+                    let mut elem_named: String = String::new();
                     if etn == "u8" {
                         elem_ty = Ty::U8;
                         elem_ok = true;
                     } else if let Some(et) = parse_type_name(&etn) {
                         elem_ty = et;
                         elem_ok = true;
+                    } else {
+                        elem_named = etn.clone();
                     }
-                    if !elem_ok || !Ty::is_num(elem_ty) && elem_ty != Ty::Bool && elem_ty != Ty::U8 {
+                    if !elem_ok && elem_named.is_empty() {
+                        return Err(self.err_here(
+                            "array-element-typ nicht unterstützt (nur skalar)",
+                        ));
+                    }
+                    if elem_ok
+                        && !Ty::is_num(elem_ty)
+                        && elem_ty != Ty::Bool
+                        && elem_ty != Ty::U8
+                    {
                         return Err(self.err_here(
                             "array-element-typ nicht unterstützt (nur skalar)",
                         ));
@@ -14620,7 +16208,13 @@ impl Parser {
                     } else if arr_len_ann >= 0 {
                         opt_name = format!("{}", arr_len_ann);
                     }
-                    vec_name = String::new();
+                    vec_name = elem_named;
+                    }
+                } else if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "dyn") {
+                    self.bump();
+                    let trn: String = self.ident()?;
+                    self.parse_dyn_bindings(&trn)?;
+                    ty_name = Some(format!("\u{1}dyn {}", trn));
                 } else {
                     let mut t: String = self.ident()?;
                     while self.is_punct(Punct::PathSep) {
@@ -14694,6 +16288,9 @@ impl Parser {
                         }
                         self.expect_punct(Punct::Gt, "'>'")?;
                         ty = Some(itv);
+                        if t == "Rc" || t == "Arc" {
+                            ty_name = Some(String::from("\u{1}rc"));
+                        }
                     } else if t == "MaybeUninit" && self.peek_punct(0) == Some(Punct::Lt) {
                         self.expect_punct(Punct::Lt, "'<'")?;
                         let iname: String = self.ident()?;
@@ -14733,6 +16330,104 @@ impl Parser {
                                     "ManuallyDrop nur für skalar/String/struct/enum",
                                 ));
                             }
+                        }
+                    } else if t == "Box" && self.peek_punct(0) == Some(Punct::Lt) {
+                        self.bump();
+                        if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "Box")
+                            && self.peek_punct(1) == Some(Punct::Lt)
+                        {
+                            self.bump();
+                            self.bump();
+                            let in2: String = self.ident()?;
+                            let mut it2: Ty = Ty::Unit;
+                            if let Some(x2) = parse_type_name(&in2) {
+                                it2 = x2;
+                            }
+                            self.close_generic()?;
+                            self.close_generic()?;
+                            if it2 == Ty::Unit && self.struct_names.contains(&in2) {
+                                ty = None;
+                                ty_name = Some(format!("\u{1}boxs2:{}:{}", in2, name));
+                            } else {
+                                if it2 != Ty::I32
+                                    && it2 != Ty::I64
+                                    && it2 != Ty::F32
+                                    && it2 != Ty::F64
+                                    && it2 != Ty::Bool
+                                {
+                                    return Err(self.err_here(
+                                        "Box<Box<T>> nur fuer skalar/struct (i32/i64/f32/f64/bool)",
+                                    ));
+                                }
+                                ty = Some(Ty::I32);
+                                ty_name = Some(format!("\u{1}box2:{}:{}", Ty::name(it2), name));
+                            }
+                        } else if self.is_punct(Punct::LBracket) {
+                        self.bump();
+                        let ben: String = self.ident()?;
+                        let mut bet: Ty = Ty::Unit;
+                        if let Some(xb) = parse_type_name(&ben) {
+                            bet = xb;
+                        }
+                        if !Ty::is_num(bet) && bet != Ty::Bool {
+                            return Err(self.err_here(
+                                "Box<[T; N]> nur fuer skalar (i32/i64/f32/f64/bool)",
+                            ));
+                        }
+                        let mut blen: i64 = -1;
+                        let mut bsym: String = String::new();
+                        if self.eat_punct(Punct::Semicolon) {
+                            self.parse_array_len_spec(&mut blen, &mut bsym)?;
+                        }
+                        self.expect_punct(Punct::RBracket, "']' im Box-array-typ")?;
+                        self.close_generic()?;
+                        if blen < 0 {
+                            return Err(self.err_here(
+                                "Box<[T; N]>: literale array-laenge noetig",
+                            ));
+                        }
+                        ty = Some(Ty::I32);
+                        ty_name = Some(format!(
+                            "\u{1}boxarr:{}:{}:{}",
+                            Ty::name(bet),
+                            blen,
+                            name
+                        ));
+                        } else {
+                        let iname: String = self.ident()?;
+                        let mut itv: Ty = Ty::Unit;
+                        if let Some(x0) = parse_type_name(&iname) {
+                            itv = x0;
+                        }
+                        if iname == "dyn" {
+                            let mut trn: String = self.ident()?;
+                            while self.is_punct(Punct::PathSep) {
+                                self.bump();
+                                trn = self.ident()?;
+                            }
+                            self.parse_dyn_bindings(&trn)?;
+                            self.expect_punct(Punct::Gt, "'>' nach Box<dyn ...>")?;
+                            ty = None;
+                            ty_name = Some(format!("\u{1}dyn {}", trn));
+                        } else if itv == Ty::Unit && self.struct_names.contains(&iname) {
+                            self.expect_punct(Punct::Gt, "'>' nach Box")?;
+                            ty = None;
+                            ty_name = Some(format!("\u{1}boxs:{}:{}", iname, name));
+                        } else {
+                            if itv != Ty::I32
+                                && itv != Ty::I64
+                                && itv != Ty::F32
+                                && itv != Ty::F64
+                                && itv != Ty::Bool
+                            {
+                                return Err(self.err_here(
+                                    "Box-lokale nur fuer skalar/struct (i32/i64/f32/f64/bool)",
+                                ));
+                            }
+                            self.expect_punct(Punct::Gt, "'>' nach Box")?;
+                            ty = Some(Ty::I32);
+                            ty_name = Some(format!("\u{1}box:{}:{}", Ty::name(itv), name));
+                        }
                         }
                     } else if t == "Option" && self.peek_punct(0) == Some(Punct::Lt) {
                         self.expect_punct(Punct::Lt, "'<'")?;
@@ -14826,6 +16521,7 @@ impl Parser {
                                     req_name = format!("__const_ereq#{}#{}", t, cval);
                                 }
                                 self.synth_structs.push(StructDecl {
+                                    derive_mask: 0,
                                     name: req_name,
                                     tparams: Vec::new(),
                                     const_names: Vec::new(),
@@ -14852,6 +16548,7 @@ impl Parser {
                         }
                     }
                 }
+                }
             }
             let mut init: Option<Expr> = None;
             if self.eat_punct(Punct::Assign) {
@@ -14862,6 +16559,9 @@ impl Parser {
                     && opt_elem.is_none()
                     && opt_name.is_empty();
                 self.deref_ok = scalar_ann;
+                if self.is_punct(Punct::Star) {
+                    self.deref_ok = true;
+                }
                 let mut iv = self.parse_expr()?;
                 self.deref_ok = false;
                 if ty_name.is_some() || !vec_name.is_empty() || !opt_name.is_empty() {
@@ -15014,7 +16714,11 @@ impl Parser {
         if self.eat_kw(Kw::Return) {
             let mut value: Option<Expr> = None;
             if !(self.is_punct(Punct::Semicolon) || self.is_punct(Punct::RBrace)) {
+                if self.is_punct(Punct::Star) && self.ret_scalar_ctx {
+                    self.deref_ok = true;
+                }
                 value = Some(self.parse_expr()?);
+                self.deref_ok = false;
             }
             self.eat_punct(Punct::Semicolon);
             if let Some(v) = value {
@@ -15024,7 +16728,10 @@ impl Parser {
         }
         if self.eat_kw(Kw::While) {
             self.struct_free += 1;
+            let saved_do2: bool = self.deref_ok;
+            self.deref_ok = true;
             let cond = self.parse_expr()?;
+            self.deref_ok = saved_do2;
             self.struct_free -= 1;
             let body = self.parse_block()?;
             return Ok(Stmt::While { cond: Box::new(cond), body });
@@ -15266,10 +16973,17 @@ impl Parser {
             is_assign_lhs = true;
         }
         if is_assign_lhs {
+            let mut dmv: String = String::new();
             if let Expr::MethodCall { var, method, args } = &expr {
                 if method == "\u{1}deref" && args.is_empty() {
-                    expr = Expr::Var(format!("\u{1}dm{}", var));
+                    dmv = format!("\u{1}dm{}", var);
                 }
+                if method == "\u{1}derefU" && args.is_empty() {
+                    dmv = format!("\u{1}dmU{}", var);
+                }
+            }
+            if !dmv.is_empty() {
+                expr = Expr::Var(dmv);
             }
         }
         if self.is_punct(Punct::Dot) {
@@ -15277,7 +16991,7 @@ impl Parser {
                 self.bump();
                 let subfield = self.ident()?;
                 self.expect_punct(Punct::Assign, "'=' nach feld-index-zuweisung")?;
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::StoreIndexField {
                     var: var.clone(),
@@ -15290,16 +17004,31 @@ impl Parser {
         }
         if let Some(op) = self.compound_assign_op() {
             self.bump();
-            let rhs = self.parse_expr()?;
+            let rhs = self.parse_rhs_deref()?;
             self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
+            let mut lhs_e: Expr = expr.clone();
+            if let Expr::FieldIndex { var, field, idx } = &expr {
+                if field == "\u{1}deref" {
+                    lhs_e = Expr::FieldIndex {
+                        var: var.clone(),
+                        field: String::from("\u{1}derefU"),
+                        idx: idx.clone(),
+                    };
+                }
+            }
             match &expr {
                 Expr::Var(name) => {
                     let mut lhs_id: u32 = self.px(Expr::Var(name.clone()));
                     if name.starts_with("\u{1}dm") {
-                        let dv: String = name[3..name.len()].to_string();
+                        let mut dv: String = name[3..name.len()].to_string();
+                        let mut dmeth: String = String::from("\u{1}deref");
+                        if name.starts_with("\u{1}dmU") {
+                            dv = name[4..name.len()].to_string();
+                            dmeth = String::from("\u{1}derefU");
+                        }
                         let mk: Expr = Expr::MethodCall {
                             var: dv,
-                            method: String::from("\u{1}deref"),
+                            method: dmeth,
                             args: Vec::new(),
                         };
                         lhs_id = self.px(mk);
@@ -15317,7 +17046,7 @@ impl Parser {
                 Expr::FieldGet { var, field } => {
                     let value: Expr = Expr::Binary {
                         op,
-                        lhs: self.px(expr.clone()),
+                        lhs: self.px(lhs_e.clone()),
                         rhs: self.px(rhs),
                     };
                     return Ok(Stmt::AssignField {
@@ -15329,7 +17058,7 @@ impl Parser {
                 Expr::Index { var, idx } => {
                     let value: Expr = Expr::Binary {
                         op,
-                        lhs: self.px(expr.clone()),
+                        lhs: self.px(lhs_e.clone()),
                         rhs: self.px(rhs),
                     };
                     return Ok(Stmt::StoreIndex {
@@ -15341,7 +17070,7 @@ impl Parser {
                 Expr::FieldIndex { var, field, idx } => {
                     let value: Expr = Expr::Binary {
                         op,
-                        lhs: self.px(expr.clone()),
+                        lhs: self.px(lhs_e.clone()),
                         rhs: self.px(rhs),
                     };
                     return Ok(Stmt::StoreFieldIndex {
@@ -15354,7 +17083,7 @@ impl Parser {
                 Expr::ElemField { var, idx, field } => {
                     let value: Expr = Expr::Binary {
                         op,
-                        lhs: self.px(expr.clone()),
+                        lhs: self.px(lhs_e.clone()),
                         rhs: self.px(rhs),
                     };
                     return Ok(Stmt::StoreElemField {
@@ -15462,7 +17191,7 @@ impl Parser {
         }
         if self.eat_punct(Punct::Assign) {
             if let Expr::Index { var, idx } = &expr {
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::StoreIndex {
                     var: var.clone(),
@@ -15471,7 +17200,7 @@ impl Parser {
                 });
             }
             if let Expr::FieldIndex { var, field, idx } = &expr {
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::StoreFieldIndex {
                     var: var.clone(),
@@ -15481,7 +17210,7 @@ impl Parser {
                 });
             }
             if let Expr::ElemField { var, idx, field } = &expr {
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::StoreElemField {
                     var: var.clone(),
@@ -15491,7 +17220,7 @@ impl Parser {
                 });
             }
             if let Expr::FieldElemField { var, field, idx, subfield } = &expr {
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::StoreFieldElemField {
                     var: var.clone(),
@@ -15512,7 +17241,7 @@ impl Parser {
             } = &expr
             {
                 if sub.is_empty() && sub2.is_empty() && *idx3 == NO_EXPR {
-                    let value = self.parse_expr()?;
+                    let value = self.parse_rhs_deref()?;
                     self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                     if vfield.is_empty() {
                         return Ok(Stmt::StoreIndex2 {
@@ -15533,7 +17262,7 @@ impl Parser {
                 return Err(self.err_here("index-zuweisung mit subfeld nicht unterstützt"));
             }
             if let Expr::FieldGet { var, field } = &expr {
-                let value = self.parse_expr()?;
+                let value = self.parse_rhs_deref()?;
                 self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
                 return Ok(Stmt::AssignField {
                     var: var.clone(),
@@ -15548,9 +17277,16 @@ impl Parser {
                 is_var = true;
             }
             if !is_var {
+                let chn = self.chain_store_name(&expr);
+                if let Some(cn) = chn {
+                    name = cn;
+                    is_var = true;
+                }
+            }
+            if !is_var {
                 return Err(self.err_here("zuweisung nur an variablen"));
             }
-            let value = self.parse_expr()?;
+            let value = self.parse_rhs_deref()?;
             self.expect_punct(Punct::Semicolon, "';' nach zuweisung")?;
             return Ok(Stmt::Assign { name, value: Box::new(value) });
         }
@@ -15611,7 +17347,26 @@ impl Parser {
                 "verschachtelung zu tief (mehr als 64 ebenen)",
             ));
         }
-        let v = self.parse_bin(L_OR)?;
+        let mut v = self.parse_bin(L_OR)?;
+        if self.iter_ret
+            && self.struct_free == 0
+            && (self.is_punct(Punct::DotDot) || self.is_punct(Punct::DotDotEq))
+        {
+            let inclusive: bool = self.eat_punct(Punct::DotDotEq);
+            if !inclusive {
+                self.expect_punct(Punct::DotDot, "'..'")?;
+            }
+            self.struct_free += 1;
+            let end0 = self.parse_bin(L_OR)?;
+            self.struct_free -= 1;
+            let s_id: u32 = self.px(v);
+            let e_id: u32 = self.px(end0);
+            v = Expr::Range {
+                start: s_id,
+                end: e_id,
+                inclusive,
+            };
+        }
         self.nest -= 1;
         Ok(v)
     }
@@ -15627,7 +17382,12 @@ impl Parser {
                 break;
             }
             self.bump();
+            let saved_do2: bool = self.deref_ok;
+            if self.is_punct(Punct::Star) {
+                self.deref_ok = true;
+            }
             let rhs = self.parse_bin(level + 1)?;
+            self.deref_ok = saved_do2;
             lhs = Expr::Binary {
                 op,
                 lhs: self.px(lhs),
@@ -15639,7 +17399,13 @@ impl Parser {
 
     fn parse_field_value_or_shorthand(&mut self, fname: String) -> Result<Expr, ParseError> {
         if self.eat_punct(Punct::Colon) {
-            return self.parse_expr();
+            let saved_do3: bool = self.deref_ok;
+            if self.is_punct(Punct::Star) {
+                self.deref_ok = true;
+            }
+            let v = self.parse_expr()?;
+            self.deref_ok = saved_do3;
+            return Ok(v);
         }
         Ok(Expr::Var(fname))
     }
@@ -15686,6 +17452,9 @@ impl Parser {
         if method == "replace" && args.len() != 2 {
             return;
         }
+        if method == "replacen" && args.len() != 3 {
+            return;
+        }
         let mut pos: i32 = -1;
         if method == "split"
             || method == "rsplit"
@@ -15699,6 +17468,7 @@ impl Parser {
             || method == "strip_prefix"
             || method == "strip_suffix"
             || method == "replace"
+            || method == "replacen"
         {
             pos = 0;
         } else if method == "splitn" || method == "rsplitn" {
@@ -15727,17 +17497,129 @@ impl Parser {
     fn parse_unary_and_cast(&mut self) -> Result<Expr, ParseError> {
         if self.is_punct(Punct::Amp) {
             self.bump();
-            self.eat_kw(Kw::Mut);
-            return self.parse_unary_and_cast();
+            let mut is_mut_ref: bool = false;
+            if self.eat_kw(Kw::Mut) {
+                is_mut_ref = true;
+            }
+            let inner: Expr = self.parse_unary_and_cast()?;
+            {
+                let mut fv0: String = String::new();
+                let mut ff0: String = String::new();
+                if let Expr::FieldGet { var: fv1, field: ff1 } = &inner {
+                    fv0 = fv1.clone();
+                    ff0 = ff1.clone();
+                }
+                if !fv0.is_empty() {
+                    let mut sn1: String = String::new();
+                    let mut vi0: usize = 0;
+                    while vi0 < self.var_struct_keys.len() {
+                        if self.var_struct_keys[vi0] == fv0 {
+                            sn1 = self.var_struct_vals[vi0].clone();
+                        }
+                        vi0 += 1;
+                    }
+                    if !sn1.is_empty() && self.packed_names.iter().any(|n| *n == sn1) {
+                        return Err(self.err_here(
+                            "referenz auf feld einer repr(packed)-struct ist nicht ausgerichtet (E0793)",
+                        ));
+                    }
+                }
+                let _ = ff0;
+            }
+            if self.last_cast_ptr {
+                let etv: Ty = self.last_cast_elem;
+                let mut cvar: String = String::new();
+                let mut have_c: bool = false;
+                let io: Expr = inner.clone();
+                if let Expr::Cast { expr: cid, .. } = io {
+                    let ca: Expr = self.exprs[cid as usize].clone();
+                    if let Expr::Var(v0) = &ca {
+                        cvar = v0.clone();
+                        have_c = true;
+                    }
+                }
+                if have_c {
+                    let mut method0: String = format!("\u{1}addr:{}:{}", Ty::name(etv), cvar);
+                    if is_mut_ref {
+                        method0 = format!("\u{1}addrm:{}:{}", Ty::name(etv), cvar);
+                    }
+                    return Ok(Expr::MethodCall {
+                        var: cvar,
+                        method: method0,
+                        args: Vec::new(),
+                    });
+                }
+            }
+            return Ok(inner);
         }
         if self.is_punct(Punct::Star) {
             self.bump();
             let inner: Expr = self.parse_unary_and_cast()?;
-            if self.deref_ok {
+            if self.deref_ok || self.in_unsafe {
+                let inn0: Expr = inner.clone();
+                if let Expr::Chain { recv, method: cm, args: ca } = &inn0 {
+                    if (cm == "add"
+                        || cm == "offset"
+                        || cm == "wrapping_add"
+                        || cm == "wrapping_offset")
+                        && ca.len() == 1
+                    {
+                        let r0: Expr = self.exprs[*recv as usize].clone();
+                        if let Expr::Var(v0) = &r0 {
+                            let a0: Expr = ca[0].clone();
+                            return Ok(Expr::MethodCall {
+                                var: v0.clone(),
+                                method: String::from("\u{1}drefadd"),
+                                args: vec![a0],
+                            });
+                        }
+                    }
+                }
+                if let Expr::MethodCall { var: bv0, method: cm0, args: ca0 } = &inn0 {
+                    if (cm0 == "add"
+                        || cm0 == "offset"
+                        || cm0 == "wrapping_add"
+                        || cm0 == "wrapping_offset")
+                        && ca0.len() == 1
+                        && !bv0.is_empty()
+                    {
+                        let a0: Expr = ca0[0].clone();
+                        return Ok(Expr::MethodCall {
+                            var: bv0.clone(),
+                            method: String::from("\u{1}drefadd"),
+                            args: vec![a0],
+                        });
+                    }
+                }
+                let mut d2: bool = false;
+                let mut d2v: String = String::new();
+                if let Expr::MethodCall { var, method, args } = &inner {
+                    if args.is_empty()
+                        && (method == "\u{1}deref" || method == "\u{1}derefU")
+                    {
+                        d2 = true;
+                        d2v = var.clone();
+                    }
+                }
+                if d2 {
+                    let mut m2: String = String::from("\u{1}deref2");
+                    if self.in_unsafe {
+                        m2 = String::from("\u{1}deref2U");
+                    }
+                    return Ok(Expr::MethodCall {
+                        var: d2v,
+                        method: m2,
+                        args: Vec::new(),
+                    });
+                }
                 if let Expr::Var(n) = &inner {
+                    let mut dmeth: String = String::from("\u{1}deref");
+                    if self.in_unsafe {
+                        dmeth = String::from("\u{1}derefU");
+                    }
                     return Ok(Expr::MethodCall {
                         var: n.clone(),
-                        method: String::from("\u{1}deref"),
+                        method: dmeth,
                         args: Vec::new(),
                     });
                 }
@@ -15836,6 +17718,21 @@ impl Parser {
                     sub2: String::new(),
                     idx3: NO_EXPR,
                 };
+            } else if let Expr::MethodCall { var, method, args } = &primary {
+                if args.is_empty()
+                    && (method == "\u{1}deref" || method == "\u{1}derefU")
+                {
+                    elem_index = false;
+                    primary = Expr::FieldIndex {
+                        var: var.clone(),
+                        field: String::from("\u{1}deref"),
+                        idx: self.px(idx),
+                    };
+                } else {
+                    return Err(
+                        self.err_here("indexierung braucht vec-variable oder vec-feld direkt vor '['")
+                    );
+                }
             } else {
                 return Err(
                     self.err_here("indexierung braucht vec-variable oder vec-feld direkt vor '['")
@@ -16015,13 +17912,20 @@ impl Parser {
                 };
                 continue;
             }
-            if self.is_punct(Punct::Dot)
-                && matches!(
-                    self.tok_at(self.pos + 1),
-                    Some(Tok::Ident(_))
-                )
-                && matches!(self.tok_at(self.pos + 2), Some(Tok::Punct(Punct::LParen)))
-            {
+            let mut dot_meth: bool = false;
+            if self.is_punct(Punct::Dot) {
+                if let Some(Tok::Ident(mn0)) = self.tok_at(self.pos + 1) {
+                    if matches!(self.tok_at(self.pos + 2), Some(Tok::Punct(Punct::LParen))) {
+                        dot_meth = true;
+                    }
+                    if mn0 == "parse"
+                        && matches!(self.tok_at(self.pos + 2), Some(Tok::Punct(Punct::PathSep)))
+                    {
+                        dot_meth = true;
+                    }
+                }
+            }
+            if dot_meth {
                 self.bump();
                 let mut method = self.ident()?;
                 if method == "parse"
@@ -16054,7 +17958,31 @@ impl Parser {
                     args.push(Expr::StrLit { value: String::from("/") });
                 }
                 let mut collapsed: bool = false;
-                if (method == "next" || method == "last") && args.is_empty() {
+                if method == "nth" && args.len() == 1 {
+                    let mut rbase: Option<Expr> = None;
+                    if let Expr::MethodCall { var: rv, method: im, args: ia } = &primary {
+                        if (im == "chars" || im == "bytes") && ia.is_empty() {
+                            rbase = Some(Expr::Var(rv.clone()));
+                        }
+                    }
+                    if let Expr::FieldMethodCall { var: fv, field: ff, method: im, args: ia } = &primary {
+                        if (im == "chars" || im == "bytes") && ia.is_empty() {
+                            rbase = Some(Expr::FieldGet {
+                                var: fv.clone(),
+                                field: ff.clone(),
+                            });
+                        }
+                    }
+                    if let Some(rbe) = rbase {
+                        let karg: Expr = args[0].clone();
+                        primary = Expr::Call {
+                            name: String::from("__wrs_chars_nth"),
+                            args: vec![rbe, karg],
+                        };
+                        collapsed = true;
+                    }
+                }
+                if !collapsed && (method == "next" || method == "last") && args.is_empty() {
                     if let Expr::MethodCall { var: rv, method: im, args: ia } = &primary {
                         if (im == "iter" || im == "into_iter" || im == "iter_mut")
                             && ia.is_empty()
@@ -16090,6 +18018,22 @@ impl Parser {
                     Some(Tok::Punct(Punct::LParen))
                 )
             {
+                let mut df: bool = false;
+                let mut dvar: String = String::new();
+                if let Expr::MethodCall { var, method, args } = &primary {
+                    if args.is_empty()
+                        && (method == "\u{1}deref" || method == "\u{1}derefU")
+                    {
+                        dvar = var.clone();
+                        df = true;
+                    }
+                }
+                if df {
+                    self.bump();
+                    let dfld: String = self.ident()?;
+                    primary = Expr::Var(format!("\u{1}dfield:{}:{}", dvar, dfld));
+                    continue;
+                }
                 let mut cf: bool = false;
                 let mut cvar: String = String::new();
                 let mut cidx: u32 = NO_EXPR;
@@ -16124,8 +18068,48 @@ impl Parser {
     }
 
     fn parse_cast_suffix(&mut self, mut expr: Expr) -> Result<Expr, ParseError> {
+        self.last_cast_ptr = false;
+        self.last_cast_elem = Ty::Unit;
         while self.is_kw(Kw::As) {
             self.bump();
+            if self.is_punct(Punct::Star) {
+                self.bump();
+                self.eat_kw(Kw::Const);
+                self.eat_kw(Kw::Mut);
+                let tn0: String = self.ident()?;
+                let mut tn: String = tn0;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    tn = self.ident()?;
+                }
+                let et0: Option<Ty> = parse_type_name(&tn);
+                let mut etv: Ty = Ty::Unit;
+                if let Some(x0) = et0 {
+                    etv = x0;
+                }
+                if etv == Ty::Unit && self.struct_names.contains(&tn) {
+                    self.last_cast_ptr = true;
+                    self.last_cast_elem = Ty::Unit;
+                } else {
+                    if etv != Ty::I32
+                        && etv != Ty::I64
+                        && etv != Ty::F32
+                        && etv != Ty::F64
+                        && etv != Ty::Bool
+                    {
+                        return Err(self.err_here(
+                            "rohzeiger-cast nur auf skalar/struct (i32/i64/f32/f64/bool)",
+                        ));
+                    }
+                    self.last_cast_ptr = true;
+                    self.last_cast_elem = etv;
+                }
+                expr = Expr::Cast {
+                    expr: self.px(expr),
+                    ty: Ty::I32,
+                };
+                continue;
+            }
             let ty = self.parse_ty()?;
             expr = Expr::Cast {
                 expr: self.px(expr),
@@ -16152,7 +18136,12 @@ impl Parser {
                 inclusive,
             });
         }
+        let saved_do: bool = self.deref_ok;
+        if self.is_punct(Punct::Star) {
+            self.deref_ok = true;
+        }
         let e = self.parse_expr()?;
+        self.deref_ok = saved_do;
         if self.is_punct(Punct::DotDot) || self.is_punct(Punct::DotDotEq) {
             let inclusive = self.eat_punct(Punct::DotDotEq);
             if !inclusive {
@@ -16170,7 +18159,7 @@ impl Parser {
                 inclusive,
             });
         }
-        Ok(self.deref_marker_unwrap(e))
+        Ok(e)
     }
 
     fn parse_primary_or_expr(&mut self, started_if: bool) -> Result<Expr, ParseError> {
@@ -16201,7 +18190,10 @@ impl Parser {
                 if !self.is_punct(Punct::LBrace) {
                     return Err(self.err_here("'unsafe' nur mit block unterstützt"));
                 }
+                let saved_u: bool = self.in_unsafe;
+                self.in_unsafe = true;
                 let body: Vec<Stmt> = self.parse_block_tail(true)?;
+                self.in_unsafe = saved_u;
                 Ok(Expr::Block { body })
             }
             Tok::Punct(Punct::Pipe) => self.parse_closure(),
@@ -16283,6 +18275,7 @@ impl Parser {
                 if self.eat_punct(Punct::RParen) {
                     return Ok(Expr::TupleLit { items: Vec::new() });
                 }
+                let had_star: bool = self.is_punct(Punct::Star);
                 let first = self.parse_expr()?;
                 if self.eat_punct(Punct::Comma) {
                     let mut items: Vec<Expr> = vec![first];
@@ -16302,13 +18295,40 @@ impl Parser {
                     return Ok(Expr::TupleLit { items });
                 }
                 self.expect_punct(Punct::RParen, "')'")?;
+                if had_star && self.is_punct(Punct::LBracket) {
+                    let mut mv: String = String::new();
+                    if let Expr::Var(n0) = &first {
+                        mv = n0.clone();
+                    }
+                    if !mv.is_empty() {
+                        return Ok(Expr::MethodCall {
+                            var: mv,
+                            method: String::from("\u{1}deref"),
+                            args: Vec::new(),
+                        });
+                    }
+                }
                 Ok(first)
             }
             Tok::Ident(name) => self.parse_primary_ident(name.clone(), start_pos),
-            Tok::Kw(Kw::Move) => Err(self.err_at(
-                self.pos.saturating_sub(1),
-                "'move' wird nur bei 'async move { .. }' unterstützt (teilmenge)",
-            )),
+            Tok::Kw(Kw::Move) => {
+                if self.is_punct(Punct::OrOr) {
+                    self.bump();
+                    let body = self.parse_closure_body()?;
+                    Ok(Expr::Closure {
+                        params: Vec::new(),
+                        tuple: false,
+                        body: self.px(body),
+                    })
+                } else if self.is_punct(Punct::Pipe) {
+                    self.parse_closure()
+                } else {
+                    Err(self.err_at(
+                        self.pos.saturating_sub(1),
+                        "'move' wird nur bei 'async move { .. }' oder move-Closures unterstützt (teilmenge)",
+                    ))
+                }
+            }
             _other => Err(self.err_at(
                 self.pos.saturating_sub(1),
                 "unerwartetes token",
@@ -16423,6 +18443,86 @@ impl Parser {
             };
             return Ok(true);
         }
+        if kind == "size_of" || kind == "align_of" {
+            if self.peek_punct(pre) == Some(Punct::LBracket) {
+                let mut esz: i64 = 0;
+                let mut eal: i64 = 0;
+                let mut eok: bool = false;
+                if let Some(Tok::Ident(en0)) = self.tok_at(self.pos + pre + 1) {
+                    let (s1, a1) = c_size_align_name(&en0);
+                    if s1 > 0 {
+                        esz = s1 as i64;
+                        eal = a1 as i64;
+                        eok = true;
+                    }
+                    if !eok {
+                        let mut ri3: usize = 0;
+                        while ri3 < self.repr_names.len() {
+                            if self.repr_names[ri3] == en0 {
+                                esz = self.repr_sizes[ri3];
+                                eal = self.repr_aligns[ri3];
+                                eok = true;
+                            }
+                            ri3 += 1;
+                        }
+                    }
+                }
+                let mut nlen: i64 = -1;
+                if self.peek_punct(pre + 2) == Some(Punct::Semicolon) {
+                    if let Some(Tok::Int(nv, _)) = self.tok_at(self.pos + pre + 3) {
+                        nlen = nv;
+                    }
+                }
+                if eok && nlen >= 0 && self.peek_punct(pre + 4) == Some(Punct::RBracket) {
+                    let mut ci3: usize = 0;
+                    while ci3 < pre {
+                        self.bump();
+                        ci3 += 1;
+                    }
+                    self.bump();
+                    self.bump();
+                    self.bump();
+                    self.bump();
+                    self.bump();
+                    self.expect_punct(Punct::Gt, "'>' nach size_of/align_of-array")?;
+                    self.expect_punct(Punct::LParen, "'(' nach size_of/align_of")?;
+                    self.expect_punct(Punct::RParen, "')' nach size_of/align_of")?;
+                    let mut val2: i64 = esz * nlen;
+                    if kind == "align_of" {
+                        val2 = eal;
+                    }
+                    *out = Expr::IntLit {
+                        value: val2,
+                        suffix: Ty::Unit,
+                    };
+                    return Ok(true);
+                }
+            }
+            let mut ri: usize = 0;
+            while ri < self.repr_names.len() {
+                if self.repr_names[ri] == tn {
+                    let mut val: i64 = self.repr_sizes[ri];
+                    if kind == "align_of" {
+                        val = self.repr_aligns[ri];
+                    }
+                    let mut ci2: usize = 0;
+                    while ci2 < pre {
+                        self.bump();
+                        ci2 += 1;
+                    }
+                    self.bump();
+                    self.expect_punct(Punct::Gt, "'>' nach size_of/align_of-typ")?;
+                    self.expect_punct(Punct::LParen, "'(' nach size_of/align_of")?;
+                    self.expect_punct(Punct::RParen, "')' nach size_of/align_of")?;
+                    *out = Expr::IntLit {
+                        value: val,
+                        suffix: Ty::Unit,
+                    };
+                    return Ok(true);
+                }
+                ri += 1;
+            }
+        }
         if tn != "i32" && tn != "i64" && tn != "f32" && tn != "f64" && tn != "bool" {
             return Ok(false);
         }
@@ -16502,6 +18602,59 @@ impl Parser {
             value: val,
             suffix: Ty::Unit,
         })
+    }
+
+    fn parse_rc_cell_path(
+        &mut self,
+        hsegs: &Vec<String>,
+        hsl: usize,
+        out: &mut Expr,
+    ) -> Result<bool, ParseError> {
+        if hsl >= 2 && hsegs[hsl - 1] == "new" {
+            let cname: String = hsegs[hsl - 2].clone();
+            if cname == "Rc" || cname == "Arc" {
+                self.expect_punct(Punct::LParen, "'(' nach Rc/Cell::new")?;
+                let arg = self.parse_expr()?;
+                self.expect_punct(Punct::RParen, "')' nach Rc/Cell::new")?;
+                *out = Expr::Call {
+                    name: String::from("\u{1}rc_new"),
+                    args: vec![arg],
+                };
+                return Ok(true);
+            }
+            if cname == "Cell" || cname == "RefCell" || cname == "ManuallyDrop" {
+                self.expect_punct(Punct::LParen, "'(' nach Rc/Cell::new")?;
+                let arg = self.parse_expr()?;
+                self.expect_punct(Punct::RParen, "')' nach Rc/Cell::new")?;
+                *out = arg;
+                return Ok(true);
+            }
+        }
+        if hsl >= 2 && (hsegs[hsl - 1] == "clone" || hsegs[hsl - 1] == "strong_count") {
+            let cname2: String = hsegs[hsl - 2].clone();
+            if cname2 == "Rc" || cname2 == "Arc" {
+                self.expect_punct(Punct::LParen, "'(' nach Rc::clone")?;
+                if self.is_punct(Punct::Amp) {
+                    self.bump();
+                    self.eat_kw(Kw::Mut);
+                }
+                let arg2 = self.parse_expr()?;
+                self.expect_punct(Punct::RParen, "')' nach Rc::clone")?;
+                if hsegs[hsl - 1] == "strong_count" {
+                    *out = Expr::Call {
+                        name: String::from("\u{1}rc_count"),
+                        args: vec![arg2],
+                    };
+                    return Ok(true);
+                }
+                *out = Expr::Call {
+                    name: String::from("\u{1}rc_clone"),
+                    args: vec![arg2],
+                };
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn parse_primary_ident(
@@ -16686,10 +18839,7 @@ impl Parser {
         if name == "unreachable" && self.is_punct(Punct::Not) {
             self.bump();
             self.expect_punct(Punct::LParen, "'(' nach unreachable")?;
-            if !self.is_punct(Punct::RParen) {
-                let _m = self.parse_expr()?;
-            }
-            self.expect_punct(Punct::RParen, "')' nach unreachable")?;
+            self.skip_macro_tail()?;
             return Ok(Expr::Unreachable);
         }
         if name == "vec" && self.is_punct(Punct::Not) && self.peek_punct(1) == Some(Punct::LBracket) {
@@ -16868,6 +19018,11 @@ impl Parser {
             let mut hsegs: Vec<String> = vec![name.clone()];
             while self.is_punct(Punct::PathSep) {
                 self.bump();
+                if self.is_punct(Punct::Lt) {
+                    self.bump();
+                    self.skip_generic_args()?;
+                    break;
+                }
                 hsegs.push(self.ident()?);
             }
             let hsl = hsegs.len();
@@ -16886,14 +19041,9 @@ impl Parser {
                     }),
                 });
             }
-            if hsl >= 2 && hsegs[hsl - 1] == "new" {
-                let cname: String = hsegs[hsl - 2].clone();
-                if cname == "Rc" || cname == "Arc" || cname == "Cell" || cname == "RefCell" || cname == "ManuallyDrop" {
-                    self.expect_punct(Punct::LParen, "'(' nach Rc/Cell::new")?;
-                    let arg = self.parse_expr()?;
-                    self.expect_punct(Punct::RParen, "')' nach Rc/Cell::new")?;
-                    return Ok(arg);
-                }
+            let mut rce: Expr = Expr::Unreachable;
+            if self.parse_rc_cell_path(&hsegs, hsl, &mut rce)? {
+                return Ok(rce);
             }
             if hsl >= 2 && hsegs[hsl - 1] == "into_inner" && hsegs[hsl - 2] == "ManuallyDrop" {
                 self.expect_punct(Punct::LParen, "'(' nach ManuallyDrop::into_inner")?;
@@ -16910,40 +19060,6 @@ impl Parser {
                 let carg = self.parse_expr()?;
                 self.expect_punct(Punct::RParen, "')' nach Cow::Owned")?;
                 return Ok(carg);
-            }
-            if hsl >= 2 && (hsegs[hsl - 1] == "clone" || hsegs[hsl - 1] == "strong_count") {
-                let cname2: String = hsegs[hsl - 2].clone();
-                if cname2 == "Rc" || cname2 == "Arc" {
-                    self.expect_punct(Punct::LParen, "'(' nach Rc::clone")?;
-                    if self.is_punct(Punct::Amp) {
-                        self.bump();
-                        self.eat_kw(Kw::Mut);
-                    }
-                    let arg2 = self.parse_expr()?;
-                    self.expect_punct(Punct::RParen, "')' nach Rc::clone")?;
-                    if hsegs[hsl - 1] == "strong_count" {
-                        let blocked: bool = if cname2 == "Rc" {
-                            self.rc_cloned_rc
-                        } else {
-                            self.rc_cloned_arc
-                        };
-                        if blocked {
-                            return Err(self.err_here(
-                                "'strong_count' nach 'clone' nicht unterstützt (kein Refcount-Tracking)",
-                            ));
-                        }
-                        return Ok(Expr::IntLit {
-                            value: 1,
-                            suffix: Ty::Unit,
-                        });
-                    }
-                    if cname2 == "Rc" {
-                        self.rc_cloned_rc = true;
-                    } else {
-                        self.rc_cloned_arc = true;
-                    }
-                    return Ok(arg2);
-                }
             }
             self.pos = entry_pos;
         }
@@ -17030,6 +19146,7 @@ impl Parser {
                     cvi += 1;
                 }
                 self.synth_structs.push(StructDecl {
+                    derive_mask: 0,
                     name: reqn,
                     tparams: Vec::new(),
                     const_names: Vec::new(),
@@ -17145,6 +19262,11 @@ impl Parser {
             let mut segs: Vec<String> = vec![name.clone()];
             while self.is_punct(Punct::PathSep) {
                 self.bump();
+                if self.is_punct(Punct::Lt) {
+                    self.bump();
+                    self.skip_generic_args()?;
+                    break;
+                }
                 segs.push(self.ident()?);
             }
             if segs.len() >= 2 && segs[0] != "crate" && segs[0] != "self" && segs[0] != "super" {
@@ -17350,6 +19472,32 @@ impl Parser {
                     });
                 }
             }
+            if segs.len() >= 2 {
+                let ek: String = segs[segs.len() - 2].clone();
+                let ev: String = segs[segs.len() - 1].clone();
+                if ek == "ErrorKind" {
+                    let mut kv: i64 = 4;
+                    if ev == "NotFound" {
+                        kv = 0;
+                    }
+                    if ev == "PermissionDenied" {
+                        kv = 1;
+                    }
+                    if ev == "AlreadyExists" {
+                        kv = 2;
+                    }
+                    if ev == "InvalidInput" {
+                        kv = 3;
+                    }
+                    if ev == "Unsupported" {
+                        kv = 5;
+                    }
+                    return Ok(Expr::IntLit {
+                        value: kv,
+                        suffix: Ty::Unit,
+                    });
+                }
+            }
             if segs.len() == 2
                 && (segs[0] == "crate" || segs[0] == "self" || segs[0] == "super")
             {
@@ -17376,9 +19524,21 @@ impl Parser {
             }
             if segs.len() == 2 {
                 let call_name = format!("{}::{}", segs[0], segs[1]);
+                if call_name == "Duration::ZERO" {
+                    return Ok(Expr::Call {
+                        name: call_name,
+                        args,
+                    });
+                }
                 let known_method = self.methods.iter().any(|n| *n == call_name);
                 let known_enum = self.enum_names.iter().any(|n| *n == segs[0]);
                 if known_method || (!known_enum && has_args) {
+                    if call_name == "fs::canonicalize" {
+                        self.saw_canonicalize = true;
+                    }
+                    if call_name == "env::var" {
+                        self.saw_env_var = true;
+                    }
                     return Ok(Expr::Call {
                         name: call_name,
                         args,
@@ -17420,6 +19580,38 @@ impl Parser {
                     }
                     full.push_str(&segs[fi]);
                     fi += 1;
+                }
+                if full.starts_with("std::fs::") {
+                    let cut: String = full[5..full.len()].to_string();
+                    full = cut;
+                }
+                if full.starts_with("std::env::") {
+                    let cut2: String = full[5..full.len()].to_string();
+                    full = cut2;
+                }
+                if full.starts_with("std::time::") {
+                    let rest: String = full[11..full.len()].to_string();
+                    if rest.starts_with("Duration::")
+                        || rest.starts_with("Instant::")
+                        || rest.starts_with("SystemTime::")
+                    {
+                        full = rest;
+                    }
+                }
+                if full.starts_with("time::") {
+                    let rest: String = full[6..full.len()].to_string();
+                    if rest.starts_with("Duration::")
+                        || rest.starts_with("Instant::")
+                        || rest.starts_with("SystemTime::")
+                    {
+                        full = rest;
+                    }
+                }
+                if full == "fs::canonicalize" {
+                    self.saw_canonicalize = true;
+                }
+                if full == "env::var" {
+                    self.saw_env_var = true;
                 }
                 return Ok(Expr::Call {
                     name: full,
@@ -17481,6 +19673,38 @@ impl Parser {
                 }
             }
             self.expect_punct(Punct::RBrace, "'}'")?;
+            let mut un_idx: i32 = -1;
+            let mut ui: usize = 0;
+            while ui < self.union_names.len() {
+                if self.union_names[ui] == name {
+                    un_idx = ui as i32;
+                }
+                ui += 1;
+            }
+            if un_idx >= 0 {
+                let ui2: usize = un_idx as usize;
+                let s0: usize = self.union_field_off[ui2] as usize;
+                let mut s1: usize = self.union_field_names_flat.len();
+                if ui2 + 1 < self.union_field_off.len() {
+                    s1 = self.union_field_off[ui2 + 1] as usize;
+                }
+                let mut ufi: usize = s0;
+                while ufi < s1 {
+                    let fnm2: String = self.union_field_names_flat[ufi].clone();
+                    let mut have_f: bool = false;
+                    if fields.iter().any(|(n, _): &(String, u32)| *n == fnm2) {
+                        have_f = true;
+                    }
+                    if !have_f {
+                        let zid: u32 = self.px(Expr::IntLit {
+                            value: 0,
+                            suffix: Ty::Unit,
+                        });
+                        fields.push((fnm2, zid));
+                    }
+                    ufi += 1;
+                }
+            }
             return Ok(Expr::StructLit {
                 name: name.clone(),
                 fields,
@@ -17935,6 +20159,86 @@ impl Parser {
         })
     }
 
+    fn matches_nested_lit(
+        &mut self,
+        en: &str,
+        vn: &str,
+    ) -> Result<Expr, ParseError> {
+        let mut args: Vec<Expr> = Vec::new();
+        if self.is_punct(Punct::LParen) {
+            if self.peek_punct(1) == Some(Punct::DotDot) {
+                return Err(self.err_here(
+                    "verschachteltes matches!-muster mit '..' wird nicht unterstützt",
+                ));
+            }
+            self.bump();
+            let mut handled: bool = false;
+            let t1 = self.tok_at(self.pos);
+            if let Some(Tok::Ident(nm)) = &t1 {
+                if nm == "_" && self.peek_punct(1) == Some(Punct::RParen) {
+                    self.bump();
+                    self.bump();
+                    args.push(Expr::Var(String::from("\u{1}pw")));
+                    handled = true;
+                }
+            }
+            if !handled {
+                let ti = self.tok_at(self.pos);
+                if let Some(Tok::Int(v, s)) = ti {
+                    if self.peek_punct(1) == Some(Punct::RParen) {
+                        self.bump();
+                        self.bump();
+                        args.push(Expr::IntLit {
+                            value: v,
+                            suffix: suffix_ty(s),
+                        });
+                        handled = true;
+                    }
+                }
+            }
+            if !handled {
+                let ts = self.tok_at(self.pos);
+                if let Some(Tok::Str(w)) = ts {
+                    if self.peek_punct(1) == Some(Punct::RParen) {
+                        self.bump();
+                        self.bump();
+                        args.push(Expr::StrLit { value: w });
+                        handled = true;
+                    }
+                }
+            }
+            if !handled {
+                let tn = self.tok_at(self.pos);
+                if let Some(Tok::Ident(first)) = tn {
+                    if self.peek_punct(1) == Some(Punct::PathSep) {
+                        self.bump();
+                        self.bump();
+                        let inner_var: String = self.ident()?;
+                        let inner_lit: Expr = self.matches_nested_lit(&first, &inner_var)?;
+                        args.push(inner_lit);
+                        self.expect_punct(Punct::RParen, "')' nach innerem muster")?;
+                        handled = true;
+                    } else if self.peek_punct(1) == Some(Punct::RParen) {
+                        self.bump();
+                        self.bump();
+                        args.push(Expr::Var(String::from("\u{1}pw")));
+                        handled = true;
+                    }
+                }
+            }
+            if !handled {
+                return Err(self.err_here(
+                    "verschachteltes matches!-muster nicht unterstützt",
+                ));
+            }
+        }
+        Ok(Expr::EnumLit {
+            name: en.to_string(),
+            variant: vn.to_string(),
+            args,
+        })
+    }
+
     fn parse_matches_macro(&mut self) -> Result<Expr, ParseError> {
         self.expect_punct(Punct::Not, "'!' nach matches")?;
         self.expect_punct(Punct::LParen, "'(' nach matches!")?;
@@ -18166,6 +20470,41 @@ impl Parser {
                 }
                 let mut lit_done: bool = false;
                 if self.is_punct(Punct::LParen) {
+                    let mut pn1: String = String::new();
+                    let mut pv1: String = String::new();
+                    let mut path_ok: bool = false;
+                    let tp1 = self.tok_at(self.pos + 1);
+                    if let Some(Tok::Ident(n1)) = &tp1 {
+                        if self.peek_punct(2) == Some(Punct::PathSep) {
+                            let tp3 = self.tok_at(self.pos + 3);
+                            if let Some(Tok::Ident(n3)) = &tp3 {
+                                pn1 = n1.clone();
+                                pv1 = n3.clone();
+                                path_ok = true;
+                            }
+                        }
+                    }
+                    if path_ok {
+                        self.bump();
+                        self.bump();
+                        self.bump();
+                        self.bump();
+                        let inner_lit: Expr = self.matches_nested_lit(&pn1, &pv1)?;
+                        self.expect_punct(Punct::RParen, "')' nach innerem muster")?;
+                        let el = Expr::EnumLit {
+                            name: en.clone(),
+                            variant: vn.clone(),
+                            args: vec![inner_lit],
+                        };
+                        alts.push(Expr::Binary {
+                            op: BinOp::Eq,
+                            lhs: self.px(inner.clone()),
+                            rhs: self.px(el),
+                        });
+                        lit_done = true;
+                    }
+                }
+                if !lit_done && self.is_punct(Punct::LParen) {
                     let mut in_name: String = String::new();
                     let mut in_var: String = String::new();
                     let mut nunit: bool = false;
@@ -19301,6 +21640,19 @@ impl Parser {
     }
 
     fn parse_match_call_pat(&mut self) -> Result<MatchPat, ParseError> {
+        if self.is_punct(Punct::LParen) {
+            self.bump();
+            let n0: String = self.parse_bind_ident()?;
+            self.expect_punct(Punct::Comma, "',' im tupel-muster")?;
+            let n1: String = self.parse_bind_ident()?;
+            self.expect_punct(Punct::RParen, "')' im tupel-muster")?;
+            let mut items: Vec<Expr> = Vec::new();
+            items.push(Expr::Var(n0));
+            items.push(Expr::Var(n1));
+            let tup: Expr = Expr::TupleLit { items };
+            let id: u32 = self.px(tup);
+            return Ok(MatchPat::SomeLit(id));
+        }
         let first = self.ident()?;
         if first == "_" {
             return Ok(MatchPat::Wild);
@@ -19320,6 +21672,14 @@ impl Parser {
             if self.is_punct(Punct::LParen) && self.peek_punct(1) == Some(Punct::RParen) {
                 self.bump();
                 self.bump();
+            } else if matches!(self.tok_at(self.pos), Some(Tok::Ident(_)))
+                && self.peek_punct(1) == Some(Punct::PathSep)
+            {
+                self.ident()?;
+                while self.is_punct(Punct::PathSep) {
+                    self.bump();
+                    self.ident()?;
+                }
             } else {
                 bind = self.ident()?;
             }
@@ -19503,7 +21863,11 @@ impl Parser {
                 && !self.is_punct(Punct::RBrace)
                 && !self.is_punct(Punct::Comma)
             {
+                if self.is_punct(Punct::Star) && self.ret_scalar_ctx {
+                    self.deref_ok = true;
+                }
                 value = Some(self.parse_expr()?);
+                self.deref_ok = false;
             }
             self.eat_punct(Punct::Semicolon);
             if let Some(v) = value {
@@ -19524,7 +21888,7 @@ impl Parser {
         let e = self.parse_expr()?;
         if let Some(op) = self.compound_assign_op() {
             self.bump();
-            let rhs = self.parse_expr()?;
+            let rhs = self.parse_rhs_deref()?;
             self.eat_punct(Punct::Semicolon);
             let value: Expr = Expr::Binary {
                 op,
@@ -19572,8 +21936,15 @@ impl Parser {
             }
         }
         if self.eat_punct(Punct::Assign) {
-            let rhs = self.parse_expr()?;
+            let rhs = self.parse_rhs_deref()?;
             self.eat_punct(Punct::Semicolon);
+            let chn0 = self.chain_store_name(&e);
+            if let Some(cn0) = chn0 {
+                return Ok(vec![Stmt::Assign {
+                    name: cn0,
+                    value: Box::new(rhs),
+                }]);
+            }
             match &e {
                 Expr::Var(name) => {
                     return Ok(vec![Stmt::Assign {
@@ -20823,7 +23194,10 @@ impl Parser {
 
     fn parse_if_expr(&mut self) -> Result<Expr, ParseError> {
         self.struct_free += 1;
+        let saved_do: bool = self.deref_ok;
+        self.deref_ok = true;
         let cond = self.parse_expr()?;
+        self.deref_ok = saved_do;
         self.struct_free -= 1;
         let then_block = self.parse_block_tail(true)?;
         let mut else_block: Vec<Stmt> = Vec::new();

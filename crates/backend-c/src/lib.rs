@@ -15,7 +15,8 @@ fn cty(t: Ty) -> &'static str {
 fn elem_bytes(t: Ty) -> u32 {
     match t {
         Ty::U8 => 1,
-        Ty::I64 | Ty::F64 | Ty::Str => 8,
+        Ty::I64 | Ty::F64 => 8,
+        Ty::Str => 12,
         _ => 4,
     }
 }
@@ -143,7 +144,7 @@ extern void abort(void);
 
 #define RT_MEM_SIZE (64u * 1024u * 1024u)
 static unsigned char rt_mem[RT_MEM_SIZE];
-static int32_t rt_hp = 0;
+static int32_t rt_hp = 1024;
 
 static void rt_trap(const char *msg) {
 #if defined(RT_FREESTANDING)
@@ -533,7 +534,10 @@ impl<'a> Emit<'a> {
                 _ => format!("((int32_t){v})"),
             }),
             TExpr::FloatLit(t, v) => {
-                let text = format!("{v}");
+                let mut text = format!("{v}");
+                if !text.contains('.') && v.abs() >= 1.0e19 {
+                    text = format!("{v:e}");
+                }
                 if *t == Ty::F32 {
                     Ok(format!("((float){text})"))
                 } else {
@@ -960,6 +964,9 @@ impl<'a> Emit<'a> {
                 }
                 Ok(s)
             }
+            TStmt::InitVt { .. } => Err(String::from(
+                "C-Backend: vtable-dispatch (InitVt) nicht unterstützt",
+            )),
             TStmt::InitStr { base, lit } => {
                 let id = self.lit;
                 self.lit += 1;
@@ -1046,13 +1053,17 @@ impl<'a> Emit<'a> {
                 let p = self.expr(ptr)?;
                 let l = self.expr(len)?;
                 let mut s = format!(
-                    "rt_vec_grow(&l{base}, &l{}, &l{}, 8);\n",
+                    "rt_vec_grow(&l{base}, &l{}, &l{}, 12);\n",
                     base + 1,
                     base + 2
                 );
-                s.push_str(&format!("rt_store_i32(l{base} + l{} * 8, (int32_t)({p}));\n", base + 1));
+                s.push_str(&format!("rt_store_i32(l{base} + l{} * 12, (int32_t)({p}));\n", base + 1));
                 s.push_str(&format!(
-                    "rt_store_i32(l{base} + l{} * 8 + 4, (int32_t)({l}));\n",
+                    "rt_store_i32(l{base} + l{} * 12 + 4, (int32_t)({l}));\n",
+                    base + 1
+                ));
+                s.push_str(&format!(
+                    "rt_store_i32(l{base} + l{} * 12 + 8, 0);\n",
                     base + 1
                 ));
                 s.push_str(&format!("l{} += 1;\n", base + 1));

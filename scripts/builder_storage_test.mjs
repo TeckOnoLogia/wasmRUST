@@ -87,10 +87,21 @@ ok(
 );
 ok('versions: unknown id', V.getVersion('fehlt') === null);
 
-const exported = JSON.parse(V.exportVersions());
+const exportedText = V.exportVersions();
+const exported = JSON.parse(exportedText);
 ok(
     'versions: export',
     exported.schema === 1 && exported.kind === 'wasmrust-builder-versions' && Array.isArray(exported.versions) && exported.versions.length === 8
+);
+V.clearVersions();
+const imported = V.importVersions(exportedText);
+ok(
+    'versions: import',
+    imported.ok === true && imported.count === 8 && V.listVersions().length === 8 && V.listVersions()[0].files['src/lib.rs'] === 'fn v9() {}'
+);
+ok(
+    'versions: import reject',
+    V.importVersions('{"kind":"falsch"}').ok === false && V.importVersions('kein json').ok === false && V.listVersions().length === 8
 );
 
 V.deleteVersion(last.id);
@@ -158,10 +169,44 @@ ok(
     'telemetry: export',
     tExport.schema === 1 && tExport.kind === 'wasmrust-builder-telemetry' && tExport.enabled === true && tExport.events.length === 50
 );
+T.recordEvent('build-error', {
+    phase: 'compile',
+    errorLen: 7,
+    source: 'fn geheim() {}',
+    url: 'https://example.invalid/x',
+    name: 'privat',
+    errorText: 'fehlertext',
+});
+const er = JSON.parse(T.exportErrorReport());
+ok(
+    'telemetry: error report',
+    er.schema === 1 && er.kind === 'wasmrust-builder-error-report' && er.enabled === true && er.events.length === 1 && er.events[0].kind === 'build-error'
+);
+ok(
+    'telemetry: error report no PII',
+    !!er.events[0] &&
+        er.events[0].source === undefined &&
+        er.events[0].url === undefined &&
+        er.events[0].name === undefined &&
+        er.events[0].errorText === undefined
+);
 T.clearEvents();
 ok('telemetry: clear', T.listEvents().length === 0);
 T.setTelemetryEnabled(false);
 ok('telemetry: off again', T.telemetryEnabled() === false);
+T.setTelemetryEnabled(true);
+T.recordEvent('build-start', { inputBytes: 1 });
+ok(
+    'telemetry: clear all data',
+    T.clearTelemetryData() === true && T.telemetryEnabled() === false && T.listEvents().length === 0
+);
+ok('telemetry: clear all data no storage', (() => {
+    const saved = globalThis.localStorage;
+    globalThis.localStorage = undefined;
+    const r = T.clearTelemetryData() === false;
+    globalThis.localStorage = saved;
+    return r;
+})());
 
 // --- keine externen Dienste ----------------------------------------------
 const sources = ['examples/builder_web/versions.mjs', 'examples/builder_web/telemetry.mjs'].map((p) =>

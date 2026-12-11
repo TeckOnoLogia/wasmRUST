@@ -193,18 +193,32 @@ const supported = [
     { api: 'spawn (executor subset)', kind: 'intrinsic', re: /\bspawn\(/ },
     { api: 'join! (executor subset)', kind: 'macro', re: /join!\(/ },
     { api: 'yield_now().await (Poll)', kind: 'intrinsic', re: /yield_now\(\)/ },
+    { api: 'String::rsplitn', kind: 'method', re: /\.rsplitn\(/ },
+    { api: 'Map::iter().next()', kind: 'method', re: /\.iter\(\)\.next\(\)/ },
+    { api: 'Map::entry().and_modify', kind: 'method', re: /\.and_modify\(/ },
+    { api: 'associated types (GATs)', kind: 'language', re: /type [A-Z][A-Za-z0-9_]*(<[^>]*>)?[^;{]*[=;]/ },
+    { api: 'async state machine', kind: 'language', re: /async (fn|move|\{)/ },
+    { api: 'std::env', kind: 'intrinsic', re: /env::(var|var_os|args|args_os|current_dir)/ },
+    { api: 'std::time', kind: 'intrinsic', re: /Duration::|Instant::|SystemTime::/ },
+    { api: 'Path::new/PathBuf::from', kind: 'intrinsic', re: /Path::new|PathBuf::from/ },
+    { api: 'fs::Metadata (len/is_file/is_dir)', kind: 'intrinsic', re: /fs::metadata\(/ },
+    { api: 'String::get_mut(range) + make_ascii_case', kind: 'method', re: /\.get_mut\([^)]*\.\./ },
+    { api: 'std::net (wasm bind/connect Err)', kind: 'intrinsic', re: /TcpListener::bind|TcpStream::connect/ },
+    { api: 'std::thread (wasm trap/current)', kind: 'intrinsic', re: /thread::(sleep|spawn|current)/ },
+    { api: 'unsafe pointer semantics (read/write/add/sub/deref)', kind: 'intrinsic', re: /std::ptr::(read|write)|\.sub\(/ },
 ];
 
-const unsupported = [
-    'String::get_mut', 'String::rsplitn',
-
-    'HashMap::iter().next()', 'HashMap::entry().and_modify (String defaults)',
-    'Rc/Arc refcount + Drop',
-    'real trait object vtables', 'associated types (GATs)',
-    'async state machine/spawn',
-    'std::env', 'std::time', 'std::thread', 'std::net', 'Path/Metadata',
-    'unsafe pointer semantics', 'proc-macros', 'build.rs',
+const boundaries = [
+    {
+        feature: 'proc-macros',
+        reason: 'requires rustc-side macro expansion; the cargo-free selfhost path excludes them and the T4 gate rejects lib.proc-macro (forced only with --allow-unsupported)',
+    },
+    {
+        feature: 'build.rs',
+        reason: 'build scripts need cargo/rustc; the cargo-free selfhost path excludes them and the T4 gate rejects build.rs (forced only with --allow-unsupported)',
+    },
 ];
+const unsupported = [];
 
 const used = supported.map((e) => {
     const hits = corpus.filter((f) => e.re.test(f.text)).map((f) => f.name);
@@ -227,11 +241,13 @@ const report = {
     corpus: { programs: corpus.length, test_files: testCorpus.length },
     supported: used,
     unsupported,
+    boundaries,
     counts: {
         supported_entries: used.length,
         verified_entries: verified,
         unverified_entries: used.length - verified,
         unsupported_entries: unsupported.length,
+        boundary_entries: boundaries.length,
     },
 };
 
@@ -239,6 +255,7 @@ writeFileSync('compat/j2-std-report.json', JSON.stringify(report, null, 2) + '\n
 const unv = used.filter((e) => !e.verified).map((e) => e.api);
 console.log(
     'J2: ' + used.length + ' APIs (' + verified + ' with corpus evidence), ' +
-    unsupported.length + ' open -> compat/j2-std-report.json',
+    unsupported.length + ' open, ' + boundaries.length +
+    ' documented boundaries -> compat/j2-std-report.json',
 );
 if (unv.length > 0) console.log('  without corpus evidence: ' + unv.join(', '));

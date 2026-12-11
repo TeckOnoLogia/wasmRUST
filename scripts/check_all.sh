@@ -31,8 +31,11 @@ node --stack-size=4000 scripts/arena_stage_probe.mjs
 echo "== browser smoke (web path) =="
 node scripts/browser_smoke.mjs
 
-echo "== conformance (rust100) =="
-$CARGO test -p compiler --test rust100_compare -- --ignored
+echo "== static fallback page =="
+node scripts/fallback_page_test.mjs
+
+echo "== conformance (rust100 + corpus report) =="
+./scripts/corpus.sh --report
 
 echo "== compat (Phase 0) =="
 node scripts/compat_baseline_test.mjs
@@ -57,8 +60,10 @@ if command -v node >/dev/null 2>&1; then
     node scripts/deps_matrix.mjs >/tmp/f2.log 2>&1 && tail -1 /tmp/f2.log
     node scripts/fuzz_smoke.mjs >/tmp/i3.log 2>&1 && tail -1 /tmp/i3.log
     node scripts/builder_zip.mjs >/tmp/h5.log 2>&1 && tail -1 /tmp/h5.log
+    node scripts/sdk_test.mjs >/tmp/b5.log 2>&1 && tail -1 /tmp/b5.log
     if [ -f release/ATTESTATION.json ]; then
         node scripts/release_verify.mjs >/tmp/i4.log 2>&1 && tail -1 /tmp/i4.log
     fi
+    node scripts/dashboard.mjs --strict --audit >/tmp/dashboard.log 2>&1 && tail -2 /tmp/dashboard.log
 fi
 echo "== ALL GREEN =="

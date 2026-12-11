@@ -62,6 +62,9 @@ if (!skipReleaseVerify) {
         });
         i4 = readMaybe('compat/i4-release.json');
         check('release_verify', i4?.ok === true, 'release_verify not ok');
+        check('i4_cross_assets', i4?.checks?.cross_assets === true, 'i4: cross assets missing');
+        check('i4_cross_artifacts', i4?.checks?.cross_artifacts === true, 'i4: cross artifacts missing');
+        check('i4_ci_workflows', i4?.checks?.ci_workflows === true, 'i4: CI workflows missing');
     } catch (e) {
         const msg = String(e.stderr ?? e.message ?? e).slice(0, 400);
         check('release_verify', false, 'release_verify failed: ' + msg);
