@@ -667,6 +667,11 @@ fn callee_names(body: &str, known: &std::collections::HashSet<String>) -> Vec<St
 
 #[test]
 fn differential_native_vs_wasm() {
+    if cfg!(windows) {
+        eprintln!("skip differential_native_vs_wasm: windows native rustc oracle not supported in CI");
+        return;
+    }
+
     assert!(node_ok(), "node ist erforderlich (wasm-ausfuehrung)");
     assert!(rustc_ok(), "rustc ist erforderlich (native-orakel)");
     let dir = std::env::temp_dir().join("wasmrustwasm_differential");

@@ -1,5 +1,13 @@
 use std::fs;
 
+fn link_extra() -> &'static [&'static str] {
+    if cfg!(target_os = "linux") {
+        &["-lm"]
+    } else {
+        &[]
+    }
+}
+
 #[test]
 #[ignore]
 fn native_c_fib() {
@@ -29,6 +37,7 @@ pub extern "C" fn run(n: i32) -> i32 {
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -94,6 +103,7 @@ pub extern "C" fn run(n: i32) -> i32 {
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -201,6 +211,7 @@ pub extern "C" fn gross21() -> i64 { gross(21) }
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -344,6 +355,7 @@ pub extern "C" fn vecitem() -> i32 {
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -405,6 +417,7 @@ pub extern "C" fn mutvec() -> i32 {
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -465,6 +478,7 @@ pub extern "C" fn oob() -> i32 {
         let out = std::process::Command::new("clang")
             .arg("-std=c11")
             .arg("-O1")
+        .args(link_extra())
             .arg("-o")
             .arg(&bin)
             .arg(&cs)
@@ -527,6 +541,7 @@ pub extern "C" fn f32calc9() -> f32 {
     let out = std::process::Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+        .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)

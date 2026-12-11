@@ -2,6 +2,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn link_extra() -> &'static [&'static str] {
+    if cfg!(target_os = "linux") {
+        &["-lm"]
+    } else {
+        &[]
+    }
+}
+
 fn tool_ok(cmd: &str) -> bool {
     matches!(Command::new(cmd).arg("--version").output(), Ok(o) if o.status.success())
 }
@@ -19,6 +27,7 @@ fn build_c(prog: &compiler::typecheck::Program, dir: &Path) -> PathBuf {
     let out = Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+    .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)
@@ -256,6 +265,7 @@ fn c_und_wasm_i64() {
     let out = Command::new("clang")
         .arg("-std=c11")
         .arg("-O1")
+    .args(link_extra())
         .arg("-o")
         .arg(&bin)
         .arg(&cs)

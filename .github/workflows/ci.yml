@@ -76,7 +76,7 @@ jobs:
           if [ "$status" -ne 0 ]; then
             {
               echo '### Compiler test failures'
-              grep -E '^failures:|^    [a-zA-Z0-9_:]+$|panicked at|FAILED' compiler-test.log | tail -100
+              grep -E '^failures:|^    [a-zA-Z0-9_:]+$|panicked at|FAILED|error\[|^error:' compiler-test.log | tail -100
             } >> "$GITHUB_STEP_SUMMARY" || true
           fi
           exit "$status"
@@ -93,7 +93,7 @@ jobs:
           if [ "$status" -ne 0 ]; then
             {
               echo '### CLI test failures'
-              grep -E '^failures:|^    [a-zA-Z0-9_:]+$|panicked at|FAILED' cli-test.log | tail -100
+              grep -E '^failures:|^    [a-zA-Z0-9_:]+$|panicked at|FAILED|error\[|^error:' cli-test.log | tail -100
             } >> "$GITHUB_STEP_SUMMARY" || true
           fi
           exit "$status"

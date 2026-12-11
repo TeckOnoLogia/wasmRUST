@@ -611,6 +611,9 @@ pub(crate) fn build_core(input: &str, opts: &NativeOpts) -> Result<String, Strin
             format!("-Wl,-install_name,@rpath/lib{name}.{ext}"),
         );
     }
+    if cfg!(target_os = "linux") {
+        lib_args.insert(2, String::from("-lm"));
+    }
     if cfg!(target_os = "windows") {
         for e in export_names.iter() {
             lib_args.push(format!("-Wl,/EXPORT:{e}"));
@@ -644,7 +647,7 @@ pub(crate) fn build_core(input: &str, opts: &NativeOpts) -> Result<String, Strin
         std::fs::write(&stub, main_stub(&safe)).map_err(|e| format!("{}: {e}", stub.display()))?;
         add_artifact(&mut arts, "stub", &stub)?;
         let bin_path = Path::new(&opts.out_dir).join(&name);
-        let bin_args: Vec<String> = vec![
+        let mut bin_args: Vec<String> = vec![
             String::from("-std=c11"),
             String::from("-O2"),
             String::from("-o"),
@@ -652,6 +655,9 @@ pub(crate) fn build_core(input: &str, opts: &NativeOpts) -> Result<String, Strin
             c_path.to_string_lossy().to_string(),
             stub.to_string_lossy().to_string(),
         ];
+        if cfg!(target_os = "linux") {
+            bin_args.insert(1, String::from("-lm"));
+        }
         tool(&opts.cc, &bin_args)?;
         add_artifact(&mut arts, "binary", &bin_path)?;
         bin_text = format!(" bin={}", bin_path.display());
