@@ -35,6 +35,19 @@ if [ "$MUSL_ARCH" = "aarch64" ]; then
     $SUDO apt-get update -qq
     $SUDO apt-get install -y -qq musl-dev:amd64 >/dev/null || true
 fi
+if [ "$MUSL_ARCH" = "x86_64" ]; then
+    # arm64-musl-Header fuer Cross-Objekte (aarch64-unknown-linux-musl);
+    # arm64-Pakete kommen auf amd64-Hosts aus ports.ubuntu.com.
+    CODENAME="$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-jammy}")"
+    $SUDO dpkg --add-architecture arm64
+    if [ -f /etc/apt/sources.list ]; then
+        $SUDO sed -i 's/^deb /deb [arch=amd64,i386] /' /etc/apt/sources.list || true
+    fi
+    echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $CODENAME main restricted universe multiverse" \
+        | $SUDO tee /etc/apt/sources.list.d/arm64.list >/dev/null
+    $SUDO apt-get update -qq || true
+    $SUDO apt-get install -y -qq musl-dev:arm64 >/dev/null || true
+fi
 
 REAL_CLANG="$(command -v clang || true)"
 if [ -z "$REAL_CLANG" ]; then

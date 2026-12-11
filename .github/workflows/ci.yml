@@ -109,7 +109,14 @@ jobs:
       - name: native repro
         if: runner.os != 'Windows'
         shell: bash
-        run: node scripts/native_repro.mjs
+        run: |
+          set +e
+          node scripts/native_repro.mjs 2>&1 | tee native-repro.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            { echo '### native repro failures'; tail -30 native-repro.log; } >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          exit "$status"
       - name: native matrix
         if: runner.os != 'Windows'
         shell: bash
