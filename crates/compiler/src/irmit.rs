@@ -1854,6 +1854,7 @@ impl<'a> IrEm<'a> {
                 n,
                 mut_back,
             } => {
+
                 let sb: usize = self.scratch_next;
                 if self.callee_exists(func) {
                     let meta: IrMeta = self.callee_meta2(func);

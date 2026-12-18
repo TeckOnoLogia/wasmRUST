@@ -282,12 +282,12 @@ pub extern "C" fn run(n: i32) -> i32 {
 #[test]
 fn format_float_zero_flag_lehnt_ab() {
     let err = compiler::compile(
-        "fn f(n: i32) -> i32 { let x: f64 = 1.5; let s: String = format!(\"{:08}\", x); s.len() as i32 + n }",
+        "fn f(n: i32) -> i32 { let x: f64 = 1.5; let s: String = format!(\"{:08x}\", x); s.len() as i32 + n }",
     )
     .err()
-    .expect("float mit zero-flag muss abgelehnt werden");
+    .expect("float mit hex-spec muss abgelehnt werden");
     assert!(
-        err.msg.contains("zero-flag"),
+        err.msg.contains("nur für i32-argumente"),
         "msg: {}",
         err.msg
     );
@@ -495,7 +495,7 @@ fn debug_float_grenze_trappt() {
     let src = r#"
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
-    let s: String = format!("{:?}", 1e22);
+    let s: String = format!("{:?}", 1e23);
     s.len() as i32 + n * 0
 }
 "#;
@@ -562,7 +562,7 @@ fn display_float_grenze_trappt() {
     let src = r#"
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
-    let s: String = format!("{}", 1e22);
+    let s: String = format!("{}", 1e23);
     s.len() as i32 + n * 0
 }
 "#;

@@ -1,4 +1,4 @@
-# wasmRUST 2.704 — ready-to-use compiler
+# wasmRUST 2.909 — ready-to-use compiler
 
 > **Status: Early Preview.** Defined Rust subset, not full Rust. Native
 > binaries are unsigned; see SHA256SUMS for checksums. Public snapshots:
@@ -16,7 +16,7 @@ Source code, tests, and detailed documentation live in the repository.
 - package.json — makes wasmrust.js an ES module in Node
 - SHA256SUMS, BUILD-INFO.txt, VERSION, LICENSE
 
-Wasm: compiler.wasm (26173645 bytes, SHA256 7bb7234acbd5f8a927224de2e97ba0c97fbca4c5b9853cf9d5c2027c8f8f9eca)
+Wasm: compiler.wasm (24988943 bytes, SHA256 f953a87cb16fe0d01b80214d21602c81ec5721f9ef92bff1dddb558fbcb6d8ba)
 
 ## Node
 

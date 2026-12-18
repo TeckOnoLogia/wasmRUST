@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j2-std-report",
-  "generated": "2026-12-11T19:41:12.158Z",
+  "generated": "2026-12-18T20:50:51.047Z",
   "release": "1.100.0",
   "matrix": {
     "modules": 1032,
@@ -920,7 +920,8 @@
         "std_roundup_a"
       ],
       "tests": [
-        "collections"
+        "collections",
+        "regressions"
       ],
       "verified": true
     },
@@ -1092,7 +1093,8 @@
       "tests": [
         "collections",
         "differential",
-        "regressions"
+        "regressions",
+        "selfhost"
       ],
       "verified": true
     },
@@ -1161,6 +1163,7 @@
         "differential",
         "regressions",
         "rust100_compare",
+        "selfhost",
         "t3_corpus",
         "t3_native"
       ],
@@ -1426,7 +1429,9 @@
       "corpus": [
         "collections_range_roundup"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -1440,7 +1445,8 @@
         "app_recipe"
       ],
       "tests": [
-        "differential"
+        "differential",
+        "regressions"
       ],
       "verified": true
     },
@@ -1490,6 +1496,7 @@
         "utf8_valid_up_to"
       ],
       "tests": [
+        "regressions",
         "e2e"
       ],
       "verified": true
@@ -1589,7 +1596,9 @@
       "corpus": [
         "string_from_utf8"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -2725,6 +2734,7 @@
       "tests": [
         "common/mod",
         "differential",
+        "regressions",
         "e2e"
       ],
       "verified": true
@@ -3019,7 +3029,6 @@
       ],
       "tests": [
         "common/mod",
-        "compile_fail",
         "generics",
         "iterators",
         "regressions"
@@ -3873,6 +3882,7 @@
       ],
       "tests": [
         "format",
+        "regressions",
         "traits"
       ],
       "verified": true
@@ -4023,7 +4033,8 @@
         "debug_pretty"
       ],
       "tests": [
-        "format"
+        "format",
+        "regressions"
       ],
       "verified": true
     },
@@ -4351,6 +4362,7 @@
         "cfg_write"
       ],
       "tests": [
+        "differential",
         "regressions",
         "e2e",
         "toolchain"
@@ -4694,7 +4706,9 @@
         "strings_rsplitn_filter_anyall",
         "strings_rsplitn_iter"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {

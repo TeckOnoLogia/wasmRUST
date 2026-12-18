@@ -33,7 +33,7 @@ ZIP/Rust project
 
 `node scripts/platform_matrix.mjs` checks all targets (magic + machine +
 static archive + package manifest) and writes `compat/j4-platform.json`.
-As of v2.704: **9/9** objects/archives/manifests; with managed Zig 0.13.0
+As of v2.909: **9/9** objects/archives/manifests; with managed Zig 0.13.0
 **7/9 shared+link**. The two MSVC targets remain a documented skip without a
 Windows SDK/CRT (`shared: skip (msvc/Windows-SDK)`). Without Zig,
 objects/archives/manifests are still produced and shared/link are documented as

@@ -17,7 +17,7 @@
 | Size/memory | `tests/size_report.rs`, `budget_check.mjs`, `arena_stage_probe.mjs` | slot sizes, guest peak, budgets |
 
 As of v2.626: **849 tests** (0 failed, 11 ignored); the largest suite is
-`regressions` with **490** cases, plus **158** compile-fail and **56**
+`regressions` with **490** cases, plus **157** compile-fail and **56**
 CLI E2E.
 
 ## Quick commands
@@ -79,7 +79,7 @@ Categories:
 - `cf` — compile-fail corpus (`tests/compile_fail.rs`), must be 100% green.
 
 The report lands in `compat/corpus-report.json`. As of v2.626: **469/469**
-(t0 297, t1 98, t2 59, t3 15), cf 158. In addition: oracle **276**
+(t0 297, t1 98, t2 59, t3 15), cf 157. In addition: oracle **276**
 (212 green / 0 red / 32 rejected / 32 extension), apps **50/50**, security
 **480 cases / 474 PASS / 0 FINDING / 6 INFO** (strict green), Prep
 **294 expected** (269/5/20), T3 vendor **114 cases** (114 green, 0 open),
@@ -186,9 +186,10 @@ checks `c2 == c3`:
 cargo +1.100.0 test -p compiler --test selfhost selfhost_fixpoint -- --ignored --nocapture
 ```
 
-As of v2.704: fixpoint **26,172,995 B / 133.5 s** (c2==c3); selfhost `whole`
-**26,167,988 B**; guest **972/1301 MiB** (reserve ~747 MiB). The dist artifact is
-**26,173,645 B** (SHA `7bb7234a…`). The fixpoint is the strongest
+As of v2.909: fixpoint **24,988,267 B / 74.1 s** in the release profile
+(c2==c3; c1 24,988,943); selfhost `whole` **24,983,286 B**; guest
+**974/1293 MiB** (reserve ~755 MiB). The dist artifact is
+**24,988,943 B** (SHA `f953a87c…`). The fixpoint is the strongest
 proof that the compiler masters its own subset.
 
 ## Browser smoke

@@ -133,6 +133,8 @@ pub fn is_builtin_macro(nm: &str) -> bool {
         || nm == "print"
         || nm == "println"
         || nm == "offset_of"
+        || nm == "addr_of"
+        || nm == "addr_of_mut"
 }
 
 pub fn lex(src: &str) -> Result<Vec<TokPos>, LexError> {
@@ -149,7 +151,7 @@ pub fn lex_with_flag(src: &str) -> Result<LexOut, LexError> {
         save_line: 1,
         save_col: 1,
     };
-    let tcap: usize = src.len() / 3 + 64;
+    let tcap: usize = src.len() / 4 + 64;
     let mut toks: Vec<TokPos> = Vec::with_capacity(tcap);
     let mut has_mr: bool = false;
     let mut unknown_bang: bool = false;
@@ -932,32 +934,7 @@ impl<'a> Lexer<'a> {
                     }
                 }
             }
-            let mut f: f64 = mant_u as f64;
-            let mut p: f64 = 1.0;
-            let mut ap: i32 = e;
-            if ap < 0 {
-                ap = 0 - ap;
-            }
-            let mut ei: i32 = 0;
-            while ei < ap && ei < 400 {
-                p = p * 10.0;
-                ei += 1;
-            }
-            if e >= 0 {
-                f = f * p;
-            } else if e >= -308 {
-                f = f / p;
-            } else {
-                f = f / 1.0e308;
-                let rem: i32 = (0 - e) - 308;
-                let mut q: f64 = 1.0;
-                let mut qi: i32 = 0;
-                while qi < rem && qi < 400 {
-                    q = q * 10.0;
-                    qi += 1;
-                }
-                f = f / q;
-            }
+            let f: f64 = float_scale(mant_u, e);
             if let Some(t) = suffix_ty {
                 if !matches!(t, Ty::F32 | Ty::F64) {
                     return Err(self.err("int suffix an float literal"));
@@ -975,6 +952,362 @@ impl<'a> Lexer<'a> {
         }
         Ok(Tok::Int(value, sfxo))
     }
+}
+
+
+fn big32_cmp(a: &Vec<u64>, b: &Vec<u64>) -> i32 {
+    let mut la: i32 = a.len() as i32;
+    while la > 1 && a[(la - 1) as usize] == 0 {
+        la = la - 1;
+    }
+    let mut lb: i32 = b.len() as i32;
+    while lb > 1 && b[(lb - 1) as usize] == 0 {
+        lb = lb - 1;
+    }
+    if la != lb {
+        if la < lb {
+            return -1;
+        }
+        return 1;
+    }
+    let mut i: i32 = la - 1;
+    while i >= 0 {
+        if a[i as usize] != b[i as usize] {
+            if a[i as usize] < b[i as usize] {
+                return -1;
+            }
+            return 1;
+        }
+        i = i - 1;
+    }
+    0
+}
+
+fn big32_sub(a: &mut Vec<u64>, b: &Vec<u64>) {
+    let mut borrow: i64 = 0;
+    let n: i32 = a.len() as i32;
+    let mut i: i32 = 0;
+    while i < n {
+        let mut bv: i64 = 0;
+        if i < b.len() as i32 {
+            bv = b[i as usize] as i64;
+        }
+        let mut v: i64 = (a[i as usize] as i64) - bv - borrow;
+        if v < 0 {
+            v = v + 4294967296;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        a[i as usize] = v as u64;
+        i = i + 1;
+    }
+}
+
+fn float_scale(mant_u: u64, e: i32) -> f64 {
+    if e >= 0 {
+        return dec_float_pos(mant_u, e);
+    }
+    dec_float_neg(mant_u, 0 - e)
+}
+
+fn big32_bitlen(l: &Vec<u64>) -> i32 {
+    let mut n: i32 = l.len() as i32;
+    while n > 0 {
+        let v: u64 = l[(n - 1) as usize];
+        if v != 0 {
+            let mut b: i32 = 0;
+            let mut x: u64 = v;
+            while x > 0 {
+                b = b + 1;
+                x = x >> 1;
+            }
+            return (n - 1) * 32 + b;
+        }
+        n = n - 1;
+    }
+    0
+}
+
+fn big32_shr1(l: &mut Vec<u64>) {
+    let n: i32 = l.len() as i32;
+    let mut carry: u64 = 0;
+    let mut i: i32 = n - 1;
+    while i >= 0 {
+        let cur: u64 = l[i as usize];
+        let nv: u64 = (cur >> 1) | (carry << 31);
+        carry = cur & 1u64;
+        l[i as usize] = nv & 4294967295u64;
+        i = i - 1;
+    }
+}
+
+fn big32_shl_bits(l: &Vec<u64>, s: i32) -> Vec<u64> {
+    let limb: i32 = s / 32;
+    let bit: i32 = s % 32;
+    let mut out: Vec<u64> = Vec::new();
+    let mut i: i32 = 0;
+    while i < limb {
+        out.push(0u64);
+        i = i + 1;
+    }
+    if bit == 0 {
+        let mut j: i32 = 0;
+        while j < l.len() as i32 {
+            out.push(l[j as usize]);
+            j = j + 1;
+        }
+        return out;
+    }
+    let mut carry: u64 = 0;
+    let mut j2: i32 = 0;
+    while j2 < l.len() as i32 {
+        let v: u64 = (l[j2 as usize] << (bit as i64)) | carry;
+        out.push(v & 4294967295u64);
+        carry = v >> 32;
+        j2 = j2 + 1;
+    }
+    if carry > 0 {
+        out.push(carry);
+    }
+    out
+}
+
+fn dec_float_neg(mant_u: u64, k: i32) -> f64 {
+    if mant_u == 0u64 {
+        return 0.0;
+    }
+    let mut dl: Vec<u64> = Vec::new();
+    dl.push(1u64);
+    let mut ki: i32 = 0;
+    while ki < k {
+        let mut carry: u64 = 0;
+        let ln: i32 = dl.len() as i32;
+        let mut i: i32 = 0;
+        while i < ln {
+            let v: u64 = dl[i as usize] * 10u64 + carry;
+            carry = v >> 32;
+            dl[i as usize] = v & 4294967295u64;
+            i = i + 1;
+        }
+        if carry > 0 {
+            dl.push(carry);
+        }
+        ki = ki + 1;
+    }
+    let mut rl: Vec<u64> = Vec::new();
+    let mut mm: u64 = mant_u;
+    while mm > 0 {
+        rl.push(mm & 4294967295u64);
+        mm = mm >> 32;
+    }
+    let blr: i32 = big32_bitlen(&rl);
+    let bld: i32 = big32_bitlen(&dl);
+    let a: i32 = 60 + bld - blr;
+    let rl2: Vec<u64> = big32_shl_bits(&rl, a);
+    rl = rl2;
+    let td: Vec<u64> = big32_shl_bits(&dl, 60);
+    let mut tv: Vec<u64> = Vec::new();
+    let mut ti: i32 = 0;
+    while ti < td.len() as i32 {
+        tv.push(td[ti as usize]);
+        ti = ti + 1;
+    }
+    let mut q: u64 = 0;
+    let mut qb: i32 = 60;
+    while qb >= 0 {
+        if big32_cmp(&rl, &tv) >= 0 {
+            big32_sub(&mut rl, &tv);
+            q = q | (1u64 << (qb as i64));
+        }
+        big32_shr1(&mut tv);
+        qb = qb - 1;
+    }
+    let mut sticky: bool = false;
+    let ln2: i32 = rl.len() as i32;
+    let mut si: i32 = 0;
+    while si < ln2 {
+        if rl[si as usize] != 0 {
+            sticky = true;
+        }
+        si = si + 1;
+    }
+    let mut blq: i32 = 0;
+    let mut qx: u64 = q;
+    while qx > 0 {
+        blq = blq + 1;
+        qx = qx >> 1;
+    }
+    let e: i32 = blq - 1 - a;
+    if e >= -1022 {
+        let sbits: i32 = blq - 53;
+        let mut q53: u64 = q >> (sbits as i64);
+        let mask: u64 = (1u64 << (sbits as i64)) - 1u64;
+        let dropped: u64 = q & mask;
+        let half: u64 = 1u64 << ((sbits - 1) as i64);
+        let mut up: bool = false;
+        if dropped > half {
+            up = true;
+        } else if dropped == half {
+            if sticky || (q53 & 1u64) == 1u64 {
+                up = true;
+            }
+        }
+        let mut en: i32 = e;
+        if up {
+            q53 = q53 + 1u64;
+            if q53 >= 9007199254740992u64 {
+                q53 = q53 >> 1;
+                en = en + 1;
+            }
+        }
+        let bits: u64 = (((en + 1023) as u64) << 52) | (q53 - 4503599627370496u64);
+        return f64::from_bits(bits);
+    }
+    if e < -1075 {
+        return 0.0;
+    }
+    if e == -1075 {
+        let mut ql: Vec<u64> = Vec::new();
+        let mut qv: u64 = q;
+        while qv > 0 {
+            ql.push(qv & 4294967295u64);
+            qv = qv >> 32;
+        }
+        let qbig: Vec<u64> = big32_shl_bits(&ql, 1075);
+        let mut one: Vec<u64> = Vec::new();
+        one.push(1u64);
+        let pbig: Vec<u64> = big32_shl_bits(&one, a);
+        let c: i32 = big32_cmp(&qbig, &pbig);
+        if c > 0 {
+            return f64::from_bits(1u64);
+        }
+        if c < 0 {
+            return 0.0;
+        }
+        if sticky {
+            return f64::from_bits(1u64);
+        }
+        return 0.0;
+    }
+    let kb: i32 = e + 1075;
+    let sb2: i32 = blq - kb;
+    let mut qk: u64 = q >> (sb2 as i64);
+    let mask2: u64 = (1u64 << (sb2 as i64)) - 1u64;
+    let dropped2: u64 = q & mask2;
+    let half2: u64 = 1u64 << ((sb2 - 1) as i64);
+    let mut up2: bool = false;
+    if dropped2 > half2 {
+        up2 = true;
+    } else if dropped2 == half2 {
+        if sticky || (qk & 1u64) == 1u64 {
+            up2 = true;
+        }
+    }
+    if up2 {
+        qk = qk + 1u64;
+    }
+    if qk == 0u64 {
+        return 0.0;
+    }
+    if qk >= 4503599627370496u64 {
+        return f64::from_bits(1u64 << 52);
+    }
+    f64::from_bits(qk)
+}
+fn dec_float_pos(mant_u: u64, e: i32) -> f64 {
+    let mut limbs: Vec<u64> = Vec::new();
+    let mut mm: u64 = mant_u;
+    while mm > 0 {
+        limbs.push(mm & 4294967295u64);
+        mm = mm >> 32;
+    }
+    if limbs.len() == 0 {
+        limbs.push(0u64);
+    }
+    let mut ei: i32 = 0;
+    while ei < e {
+        let mut carry: u64 = 0;
+        let mut i: i32 = 0;
+        let ln: i32 = limbs.len() as i32;
+        while i < ln {
+            let v: u64 = limbs[i as usize] * 10u64 + carry;
+            carry = v >> 32;
+            limbs[i as usize] = v & 4294967295u64;
+            i = i + 1;
+        }
+        if carry > 0 {
+            limbs.push(carry);
+        }
+        ei = ei + 1;
+    }
+    let lc: i32 = limbs.len() as i32;
+    let mut bl: i32 = 0;
+    let mut ti: i32 = lc - 1;
+    while ti >= 0 {
+        let tv: u64 = limbs[ti as usize];
+        if tv > 0 {
+            let mut tb: i32 = 0;
+            let mut x: u64 = tv;
+            while x > 0 {
+                tb = tb + 1;
+                x = x >> 1;
+            }
+            bl = ti * 32 + tb;
+            ti = -1;
+        } else {
+            ti = ti - 1;
+        }
+    }
+    if bl <= 53 {
+        let mut nv: u64 = 0;
+        let mut li: i32 = lc - 1;
+        while li >= 0 {
+            nv = (nv << 32) | limbs[li as usize];
+            li = li - 1;
+        }
+        return nv as f64;
+    }
+    let s: i32 = bl - 53;
+    if s > 971 {
+        let mut inf: f64 = 1.0e308;
+        inf = inf * 10.0;
+        return inf;
+    }
+    let mut half: u64 = 0;
+    let mut sticky: bool = false;
+    let mut di: i32 = 0;
+    while di < s {
+        let bit: u64 = limbs[0] & 1u64;
+        if di == s - 1 {
+            half = bit;
+        } else if bit == 1u64 {
+            sticky = true;
+        }
+        let mut carry: u64 = 0;
+        let mut i2: i32 = lc - 1;
+        while i2 >= 0 {
+            let cur: u64 = limbs[i2 as usize];
+            let nv2: u64 = (cur >> 1) | (carry << 31);
+            carry = cur & 1u64;
+            limbs[i2 as usize] = nv2;
+            i2 = i2 - 1;
+        }
+        di = di + 1;
+    }
+    let mut qv: u64 = 0;
+    let mut li2: i32 = lc - 1;
+    while li2 >= 0 {
+        qv = (qv << 32) | limbs[li2 as usize];
+        li2 = li2 - 1;
+    }
+    if half == 1u64 && (sticky || (qv & 1u64) == 1u64) {
+        qv = qv + 1u64;
+    }
+    let mut f: f64 = qv as f64;
+    let p2: f64 = f64::from_bits(((s + 1023) as u64) << 52);
+    f = f * p2;
+    f
 }
 
 fn is_two_char(a: u8, b: u8) -> bool {

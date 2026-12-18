@@ -1928,7 +1928,7 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
-fn for_filter_mit_take_lehnt_ab() {
+fn for_filter_enumerate_rev_lehnt_ab() {
     let src = r#"fn make() -> Vec<i32> {
     let mut v: Vec<i32> = Vec::new();
     v.push(1);
@@ -1939,13 +1939,13 @@ fn for_filter_mit_take_lehnt_ab() {
 pub extern "C" fn run(n: i32) -> i32 {
     let v: Vec<i32> = make();
     let mut s: i32 = 0;
-    for x in v.iter().filter(|y| **y > 0).take(2) {
-        s = s + *x;
+    for (i, x) in v.iter().filter(|y| **y > 0).enumerate().rev().take(2) {
+        s = s + i as i32 + *x;
     }
     s + n * 0
 }
 "#;
-    fails(src, "take/skip zusammen mit map/filter");
+    fails(src, "rev' nach 'enumerate'/'step_by' mit filter nicht unterstützt");
 }
 
 #[test]
@@ -1983,7 +1983,7 @@ pub extern "C" fn run(n: i32) -> i32 {
 fn format_float_zero_flag_compile_fail() {
     let src = r#"fn f(n: i32) -> i32 {
     let x: f64 = 1.5;
-    let s: String = format!("{:08}", x);
+    let s: String = format!("{:08x}", x);
     s.len() as i32 + n
 }
 
@@ -1992,7 +1992,7 @@ pub extern "C" fn run(n: i32) -> i32 {
     f(n)
 }
 "#;
-    fails(src, "zero-flag");
+    fails(src, "nur für i32-argumente unterstützt");
 }
 
 #[test]
@@ -2237,43 +2237,6 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 "#;
     fails(src, "bound 'Nope' wird nicht unterstützt");
-}
-
-#[test]
-fn chain_rev_mit_take_lehnt_ab() {
-    let src = r#"fn make(n: i32) -> Vec<i32> {
-    let mut v: Vec<i32> = Vec::new();
-    v.push(n);
-    v
-}
-
-#[no_mangle]
-pub extern "C" fn run(n: i32) -> i32 {
-    let a: Vec<i32> = make(n);
-    let mut b: Vec<i32> = Vec::new();
-    b.push(3);
-    let mut s: i32 = 0;
-    for x in a.iter().chain(b.iter()).rev().take(1) {
-        s = s + *x;
-    }
-    s
-}
-"#;
-    fails(src, "take'/'skip' zusammen mit 'rev'");
-}
-
-#[test]
-fn chain_rev_sum_mit_take_lehnt_ab() {
-    let src = r#"#[no_mangle]
-pub extern "C" fn run(n: i32) -> i32 {
-    let mut a: Vec<i32> = Vec::new();
-    a.push(n);
-    let mut b: Vec<i32> = Vec::new();
-    b.push(3);
-    a.iter().chain(b.iter()).rev().take(1).sum()
-}
-"#;
-    fails(src, "take/skip zusammen mit rev nicht unterstützt");
 }
 
 #[test]
@@ -3101,4 +3064,19 @@ fn result_annotation_string_passt_nicht() {
         "fn f(n: i32) -> Result<i32, i32> { Ok(n) }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {\n    let res: Result<String, i32> = f(n);\n    if res.is_ok() { n } else { 0 }\n}\n",
         "Result-annotation passt nicht",
     );
+}
+
+#[test]
+fn rev_nach_step_by_lehnt_ab() {
+    let src = r#"#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4];
+    let mut r: i32 = 0;
+    for x in v.iter().step_by(2).rev() {
+        r += *x;
+    }
+    r + n
+}
+"#;
+    fails(src, "'rev' nach 'step_by' nicht unterstützt");
 }

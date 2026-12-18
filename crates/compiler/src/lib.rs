@@ -211,31 +211,486 @@ fn src_has_strict_ffi(src: &str) -> bool {
     src.contains(m.as_str())
 }
 
-pub fn prepare(src: &str) -> Result<crate::ast::AstProgram, crate::parser::ParseError> {
-    let mut prog: crate::ast::AstProgram = prepare_inner(src)?;
-    if src_has_strict_ffi(src) {
-        prog.ffi_strict = true;
+fn src_has_path_ends(src: &str) -> bool {
+    let mut e: String = String::from(".ends");
+    e.push('_');
+    e.push_str("with(");
+    let mut st: String = String::from(".start");
+    st.push('s');
+    st.push('_');
+    st.push_str("with(");
+    let mut sp: String = String::from(".strip");
+    sp.push('_');
+    sp.push_str("prefix(");
+    let mut fnm: String = String::from(".file");
+    fnm.push('_');
+    fnm.push_str("name(");
+    let mut fst: String = String::from(".file");
+    fst.push('_');
+    fst.push_str("stem(");
+    let mut par: String = String::from(".par");
+    par.push_str("ent(");
+    let mut ext: String = String::from(".exte");
+    ext.push_str("nsion(");
+    if !src.contains(e.as_str())
+        && !src.contains(st.as_str())
+        && !src.contains(sp.as_str())
+        && !src.contains(fnm.as_str())
+        && !src.contains(fst.as_str())
+        && !src.contains(par.as_str())
+        && !src.contains(ext.as_str())
+    {
+        return false;
     }
+    let mut p1: String = String::from("Path::new");
+    p1.push('(');
+    if src.contains(p1.as_str()) {
+        return true;
+    }
+    let mut p2: String = String::from("PathBuf::new");
+    p2.push('(');
+    if src.contains(p2.as_str()) {
+        return true;
+    }
+    let mut p2b: String = String::from("PathBuf::from");
+    p2b.push('(');
+    if src.contains(p2b.as_str()) {
+        return true;
+    }
+    let mut p3: String = String::from("env::current");
+    p3.push('_');
+    p3.push_str("dir(");
+    src.contains(p3.as_str())
+}
+
+fn path_helpers() -> String {
+    let mut s: String = String::new();
+    s.push_str("fn __wrs_path_ends_with(a: &str, b: &str) -> bool {\n");
+    s.push_str("    if b.len() == 0 {\n");
+    s.push_str("        return true;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let bb = b.as_bytes();\n");
+    s.push_str("    let al: i32 = ab.len() as i32;\n");
+    s.push_str("    let bl: i32 = bb.len() as i32;\n");
+    s.push_str("    let abs_a: bool = al > 0 && ab[0] as i32 == 47;\n");
+    s.push_str("    let abs_b: bool = bl > 0 && bb[0] as i32 == 47;\n");
+    s.push_str("    if abs_b && !abs_a {\n");
+    s.push_str("        return false;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut si: i32 = al;\n");
+    s.push_str("    let mut ci: i32 = bl;\n");
+    s.push_str("    while ci > 0 {\n");
+    s.push_str("        while ci > 0 && bb[(ci - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            ci = ci - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if ci == 0 {\n");
+    s.push_str("            break;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut cs: i32 = ci - 1;\n");
+    s.push_str("        while cs > 0 && bb[(cs - 1) as usize] as i32 != 47 {\n");
+    s.push_str("            cs = cs - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let clen: i32 = ci - cs;\n");
+    s.push_str("        if clen == 1 && bb[cs as usize] as i32 == 46 && !(cs == 0 && !abs_b) {\n");
+    s.push_str("            ci = cs;\n");
+    s.push_str("            continue;\n");
+    s.push_str("        }\n");
+    s.push_str("        while si > 0 && ab[(si - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            si = si - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if si == 0 {\n");
+    s.push_str("            return false;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut ss: i32 = si - 1;\n");
+    s.push_str("        while ss > 0 && ab[(ss - 1) as usize] as i32 != 47 {\n");
+    s.push_str("            ss = ss - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let slen: i32 = si - ss;\n");
+    s.push_str("        if slen == 1 && ab[ss as usize] as i32 == 46 && !(ss == 0 && !abs_a) {\n");
+    s.push_str("            si = ss;\n");
+    s.push_str("            continue;\n");
+    s.push_str("        }\n");
+    s.push_str("        if slen != clen {\n");
+    s.push_str("            return false;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut k: i32 = 0;\n");
+    s.push_str("        while k < clen {\n");
+    s.push_str("            if ab[(ss + k) as usize] as i32 != bb[(cs + k) as usize] as i32 {\n");
+    s.push_str("                return false;\n");
+    s.push_str("            }\n");
+    s.push_str("            k = k + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        si = ss;\n");
+    s.push_str("        ci = cs;\n");
+    s.push_str("    }\n");
+    s.push_str("    if abs_b {\n");
+    s.push_str("        while si > 0 && ab[(si - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            si = si - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if si > 0 {\n");
+    s.push_str("            return false;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    true\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_starts_with(a: &str, b: &str) -> bool {\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let bb = b.as_bytes();\n");
+    s.push_str("    let al: i32 = ab.len() as i32;\n");
+    s.push_str("    let bl: i32 = bb.len() as i32;\n");
+    s.push_str("    if bl == 0 {\n");
+    s.push_str("        return true;\n");
+    s.push_str("    }\n");
+    s.push_str("    let abs_a: bool = al > 0 && ab[0] as i32 == 47;\n");
+    s.push_str("    let abs_b: bool = bl > 0 && bb[0] as i32 == 47;\n");
+    s.push_str("    if abs_a != abs_b {\n");
+    s.push_str("        return false;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut sp: i32 = 0;\n");
+    s.push_str("    let mut bp: i32 = 0;\n");
+    s.push_str("    if abs_a {\n");
+    s.push_str("        while sp < al && ab[sp] as i32 == 47 {\n");
+    s.push_str("            sp = sp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        while bp < bl && bb[bp] as i32 == 47 {\n");
+    s.push_str("            bp = bp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    loop {\n");
+    s.push_str("        let mut b_ok: bool = false;\n");
+    s.push_str("        let mut bs: i32 = 0;\n");
+    s.push_str("        let mut blen: i32 = 0;\n");
+    s.push_str("        while !b_ok {\n");
+    s.push_str("            while bp < bl && bb[bp] as i32 == 47 {\n");
+    s.push_str("                bp = bp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if bp >= bl {\n");
+    s.push_str("                return true;\n");
+    s.push_str("            }\n");
+    s.push_str("            bs = bp;\n");
+    s.push_str("            while bp < bl && bb[bp] as i32 != 47 {\n");
+    s.push_str("                bp = bp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            blen = bp - bs;\n");
+    s.push_str("            if blen == 1 && bb[bs] as i32 == 46 && !(bs == 0 && !abs_b) {\n");
+    s.push_str("                b_ok = false;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                b_ok = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut s_ok: bool = false;\n");
+    s.push_str("        let mut ss: i32 = 0;\n");
+    s.push_str("        let mut slen: i32 = 0;\n");
+    s.push_str("        while !s_ok {\n");
+    s.push_str("            while sp < al && ab[sp] as i32 == 47 {\n");
+    s.push_str("                sp = sp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if sp >= al {\n");
+    s.push_str("                return false;\n");
+    s.push_str("            }\n");
+    s.push_str("            ss = sp;\n");
+    s.push_str("            while sp < al && ab[sp] as i32 != 47 {\n");
+    s.push_str("                sp = sp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            slen = sp - ss;\n");
+    s.push_str("            if slen == 1 && ab[ss] as i32 == 46 && !(ss == 0 && !abs_a) {\n");
+    s.push_str("                s_ok = false;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                s_ok = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if slen != blen {\n");
+    s.push_str("            return false;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut k: i32 = 0;\n");
+    s.push_str("        while k < blen {\n");
+    s.push_str("            if ab[(ss + k) as usize] as i32 != bb[(bs + k) as usize] as i32 {\n");
+    s.push_str("                return false;\n");
+    s.push_str("            }\n");
+    s.push_str("            k = k + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_strip_prefix_off(a: &str, b: &str) -> i32 {\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let bb = b.as_bytes();\n");
+    s.push_str("    let al: i32 = ab.len() as i32;\n");
+    s.push_str("    let bl: i32 = bb.len() as i32;\n");
+    s.push_str("    if bl == 0 {\n");
+    s.push_str("        return 0;\n");
+    s.push_str("    }\n");
+    s.push_str("    let abs_a: bool = al > 0 && ab[0] as i32 == 47;\n");
+    s.push_str("    let abs_b: bool = bl > 0 && bb[0] as i32 == 47;\n");
+    s.push_str("    if abs_a != abs_b {\n");
+    s.push_str("        return -1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut sp: i32 = 0;\n");
+    s.push_str("    let mut bp: i32 = 0;\n");
+    s.push_str("    if abs_a {\n");
+    s.push_str("        while sp < al && ab[sp] as i32 == 47 {\n");
+    s.push_str("            sp = sp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        while bp < bl && bb[bp] as i32 == 47 {\n");
+    s.push_str("            bp = bp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut done: bool = false;\n");
+    s.push_str("    while !done {\n");
+    s.push_str("        let mut b_ok: bool = false;\n");
+    s.push_str("        let mut bs: i32 = 0;\n");
+    s.push_str("        let mut blen: i32 = 0;\n");
+    s.push_str("        while !b_ok {\n");
+    s.push_str("            while bp < bl && bb[bp] as i32 == 47 {\n");
+    s.push_str("                bp = bp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if bp >= bl {\n");
+    s.push_str("                done = true;\n");
+    s.push_str("                break;\n");
+    s.push_str("            }\n");
+    s.push_str("            bs = bp;\n");
+    s.push_str("            while bp < bl && bb[bp] as i32 != 47 {\n");
+    s.push_str("                bp = bp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            blen = bp - bs;\n");
+    s.push_str("            if blen == 1 && bb[bs] as i32 == 46 && !(bs == 0 && !abs_b) {\n");
+    s.push_str("                b_ok = false;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                b_ok = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if done {\n");
+    s.push_str("            break;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut s_ok: bool = false;\n");
+    s.push_str("        let mut ss: i32 = 0;\n");
+    s.push_str("        let mut slen: i32 = 0;\n");
+    s.push_str("        while !s_ok {\n");
+    s.push_str("            while sp < al && ab[sp] as i32 == 47 {\n");
+    s.push_str("                sp = sp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if sp >= al {\n");
+    s.push_str("                return -1;\n");
+    s.push_str("            }\n");
+    s.push_str("            ss = sp;\n");
+    s.push_str("            while sp < al && ab[sp] as i32 != 47 {\n");
+    s.push_str("                sp = sp + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            slen = sp - ss;\n");
+    s.push_str("            if slen == 1 && ab[ss] as i32 == 46 && !(ss == 0 && !abs_a) {\n");
+    s.push_str("                s_ok = false;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                s_ok = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if slen != blen {\n");
+    s.push_str("            return -1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut k: i32 = 0;\n");
+    s.push_str("        while k < blen {\n");
+    s.push_str("            if ab[(ss + k) as usize] as i32 != bb[(bs + k) as usize] as i32 {\n");
+    s.push_str("                return -1;\n");
+    s.push_str("            }\n");
+    s.push_str("            k = k + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    loop {\n");
+    s.push_str("        while sp < al && ab[sp] as i32 == 47 {\n");
+    s.push_str("            sp = sp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if sp >= al {\n");
+    s.push_str("            return sp;\n");
+    s.push_str("        }\n");
+    s.push_str("        let ss: i32 = sp;\n");
+    s.push_str("        while sp < al && ab[sp] as i32 != 47 {\n");
+    s.push_str("            sp = sp + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let slen: i32 = sp - ss;\n");
+    s.push_str("        if !(slen == 1 && ab[ss] as i32 == 46 && !(ss == 0 && !abs_a)) {\n");
+    s.push_str("            return ss;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    -1\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_trim_end(a: &str) -> i32 {\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let al: i32 = ab.len() as i32;\n");
+    s.push_str("    let abs_a: bool = al > 0 && ab[0] as i32 == 47;\n");
+    s.push_str("    let mut e: i32 = al;\n");
+    s.push_str("    loop {\n");
+    s.push_str("        while e > 0 && ab[(e - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            e = e - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if e == 0 {\n");
+    s.push_str("            return 0;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut ss: i32 = e - 1;\n");
+    s.push_str("        while ss > 0 && ab[(ss - 1) as usize] as i32 != 47 {\n");
+    s.push_str("            ss = ss - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let slen: i32 = e - ss;\n");
+    s.push_str("        if slen == 1 && ab[ss as usize] as i32 == 46 && !(ss == 0 && !abs_a) {\n");
+    s.push_str("            e = ss;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            return e;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    0\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_file_name_off(a: &str) -> i32 {\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let mut e: i32 = ab.len() as i32;\n");
+    s.push_str("    let mut res: i32 = -1;\n");
+    s.push_str("    let mut go: bool = true;\n");
+    s.push_str("    while go {\n");
+    s.push_str("        while e > 0 && ab[(e - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            e = e - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if e == 0 {\n");
+    s.push_str("            go = false;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            let mut s: i32 = e - 1;\n");
+    s.push_str("            while s > 0 && ab[(s - 1) as usize] as i32 != 47 {\n");
+    s.push_str("                s = s - 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            let cl: i32 = e - s;\n");
+    s.push_str("            if cl == 1 && ab[s as usize] as i32 == 46 {\n");
+    s.push_str("                e = s;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                if cl == 2 && ab[s as usize] as i32 == 46\n");
+    s.push_str("                    && ab[(s + 1) as usize] as i32 == 46\n");
+    s.push_str("                {\n");
+    s.push_str("                    res = -1;\n");
+    s.push_str("                } else {\n");
+    s.push_str("                    res = s;\n");
+    s.push_str("                }\n");
+    s.push_str("                go = false;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    res\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_file_stem_len(a: &str) -> i32 {\n");
+    s.push_str("    let off: i32 = __wrs_path_file_name_off(a);\n");
+    s.push_str("    if off < 0 {\n");
+    s.push_str("        return -1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let mut e: i32 = ab.len() as i32;\n");
+    s.push_str("    while e > 0 && ab[(e - 1) as usize] as i32 == 47 {\n");
+    s.push_str("        e = e - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let cl: i32 = e - off;\n");
+    s.push_str("    let mut dot: i32 = -1;\n");
+    s.push_str("    let mut k: i32 = off;\n");
+    s.push_str("    while k < e {\n");
+    s.push_str("        if ab[k as usize] as i32 == 46 {\n");
+    s.push_str("            dot = k;\n");
+    s.push_str("        }\n");
+    s.push_str("        k = k + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if dot <= off {\n");
+    s.push_str("        return cl;\n");
+    s.push_str("    }\n");
+    s.push_str("    dot - off\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_extension_off(a: &str) -> i32 {\n");
+    s.push_str("    let off: i32 = __wrs_path_file_name_off(a);\n");
+    s.push_str("    if off < 0 {\n");
+    s.push_str("        return -1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let mut e: i32 = ab.len() as i32;\n");
+    s.push_str("    while e > 0 && ab[(e - 1) as usize] as i32 == 47 {\n");
+    s.push_str("        e = e - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut dot: i32 = -1;\n");
+    s.push_str("    let mut k: i32 = off;\n");
+    s.push_str("    while k < e {\n");
+    s.push_str("        if ab[k as usize] as i32 == 46 {\n");
+    s.push_str("            dot = k;\n");
+    s.push_str("        }\n");
+    s.push_str("        k = k + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if dot <= off {\n");
+    s.push_str("        return -1;\n");
+    s.push_str("    }\n");
+    s.push_str("    dot + 1\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_path_parent_len(a: &str) -> i32 {\n");
+    s.push_str("    let ab = a.as_bytes();\n");
+    s.push_str("    let mut e: i32 = ab.len() as i32;\n");
+    s.push_str("    let mut res: i32 = -1;\n");
+    s.push_str("    let mut go: bool = true;\n");
+    s.push_str("    let mut skipped: bool = false;\n");
+    s.push_str("    while go {\n");
+    s.push_str("        while e > 0 && ab[(e - 1) as usize] as i32 == 47 {\n");
+    s.push_str("            e = e - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if e == 0 {\n");
+    s.push_str("            if skipped {\n");
+    s.push_str("                res = 0;\n");
+    s.push_str("            }\n");
+    s.push_str("            go = false;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            let mut s: i32 = e - 1;\n");
+    s.push_str("            while s > 0 && ab[(s - 1) as usize] as i32 != 47 {\n");
+    s.push_str("                s = s - 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            let cl: i32 = e - s;\n");
+    s.push_str("            if cl == 1 && ab[s as usize] as i32 == 46 {\n");
+    s.push_str("                e = s;\n");
+    s.push_str("                skipped = true;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                let mut pe: i32 = s;\n");
+    s.push_str("                while pe > 0 && ab[(pe - 1) as usize] as i32 == 47 {\n");
+    s.push_str("                    pe = pe - 1;\n");
+    s.push_str("                }\n");
+    s.push_str("                if pe == 0 {\n");
+    s.push_str("                    if s > 0 && ab[0] as i32 == 47 {\n");
+    s.push_str("                        res = 1;\n");
+    s.push_str("                    } else {\n");
+    s.push_str("                        res = 0;\n");
+    s.push_str("                    }\n");
+    s.push_str("                } else {\n");
+    s.push_str("                    res = pe;\n");
+    s.push_str("                }\n");
+    s.push_str("                go = false;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    res\n");
+    s.push_str("}\n");
+    s
+}
+
+pub fn prepare(src: &str) -> Result<crate::ast::AstProgram, crate::parser::ParseError> {
+    let strict: bool = src_has_strict_ffi(src);
     let need_parse: bool = src_has_parse(src);
     let need_bs: bool = src_has_bsearch(src);
     let need_nth: bool = src_has_nth(src);
-    if need_parse || need_bs || need_nth {
-        let mut extra: String = String::new();
-        if need_parse {
-            extra.push_str(&parse_helpers());
-        }
-        if need_bs {
-            extra.push_str(&bsearch_helpers());
-        }
-        if need_nth {
-            extra.push_str(&nth_helpers());
-        }
+    let need_pends: bool = src_has_path_ends(src);
+    let mut extra: String = String::new();
+    if need_parse {
+        extra.push_str(&parse_helpers());
+    }
+    if need_bs {
+        extra.push_str(&bsearch_helpers());
+    }
+    if need_nth {
+        extra.push_str(&nth_helpers());
+    }
+    if need_pends {
+        extra.push_str(&path_helpers());
+    }
+    let mut prog: crate::ast::AstProgram = if extra.is_empty() {
+        prepare_inner(src)?
+    } else {
         let combined: String = format!("{}\n{}\n", src, extra);
-        let mut prog2: crate::ast::AstProgram = prepare_inner(combined.as_str())?;
-        if src_has_strict_ffi(src) {
-            prog2.ffi_strict = true;
-        }
-        return Ok(prog2);
+        prepare_inner(combined.as_str())?
+    };
+    if strict {
+        prog.ffi_strict = true;
     }
     Ok(prog)
 }
@@ -251,6 +706,7 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
     let mut want_lossy: bool = false;
     let mut want_vup: bool = false;
     let mut want_elen: bool = false;
+    let mut dbg_specs: Vec<String> = Vec::new();
     let mut i: usize = 0;
     while i < n {
         if i + 2 < n && bs[i] == 123 && bs[i + 1] == 58 {
@@ -264,6 +720,40 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
                 want_fmt = true;
                 if lastb == 101 || lastb == 69 {
                     want_exp = true;
+                }
+                if lastb == b'?' && (i == 0 || bs[i - 1] != b'{') {
+                    want_dbg = true;
+                    let mut spec: String = String::new();
+                    let mut k: usize = i + 2;
+                    while k < j {
+                        spec.push(bs[k] as char);
+                        k += 1;
+                    }
+                    if spec != "?" && spec != "#?" {
+                        let mut ok: bool = spec.len() > 0 && spec.len() <= 48;
+                        let sb = spec.as_bytes();
+                        let mut sk: usize = 0;
+                        while sk < sb.len() {
+                            let c: u8 = sb[sk];
+                            if c == 123 || c == 125 || c < 32 {
+                                ok = false;
+                            }
+                            sk += 1;
+                        }
+                        if ok {
+                            let mut dup: bool = false;
+                            let mut di: usize = 0;
+                            while di < dbg_specs.len() {
+                                if dbg_specs[di] == spec {
+                                    dup = true;
+                                }
+                                di += 1;
+                            }
+                            if !dup {
+                                dbg_specs.push(spec);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -369,6 +859,17 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
             if a == 102 && b1 == 54 && c1 == 52 {
                 has_float = true;
             }
+            if a >= 48 && a <= 57 && b1 == 46 && c1 >= 48 && c1 <= 57 {
+                has_float = true;
+            }
+            if a >= 48 && a <= 57 && (b1 == 101 || b1 == 69) && c1 >= 48 && c1 <= 57 {
+                has_float = true;
+            }
+            if a >= 48 && a <= 57 && (b1 == 101 || b1 == 69) && (c1 == 43 || c1 == 45) {
+                if i + 3 < n && bs[i + 3] >= 48 && bs[i + 3] <= 57 {
+                    has_float = true;
+                }
+            }
             if a >= 48 && a <= 57 && (b1 == 46 || b1 == 101 || b1 == 69) && c1 >= 48 && c1 <= 57 {
                 has_float = true;
             }
@@ -392,11 +893,13 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
         let prog: crate::ast::AstProgram = crate::parser::parse(src)?;
         let containers: Vec<String> = scan_container_types(src);
         let mut helpers: String = dbg_float_helpers();
+        helpers = format!("{}{}", helpers, big_float_fmt_helpers());
+        helpers = format!("{}{}", helpers, small_float_fmt_helpers());
         if want_exp {
             helpers = format!("{}{}", helpers, exp_float_helpers());
         }
         helpers = format!("{}{}", helpers, dbg_pad_helper());
-        helpers = format!("{}{}", helpers, debug_helpers(&prog, &containers));
+        helpers = format!("{}{}", helpers, debug_helpers(&prog, &containers, &dbg_specs));
         let mut combined: String = format!("{}\n{}\n", src, helpers);
         if want_utf8 {
             combined = format!("{}{}", combined, utf8_src);
@@ -407,7 +910,12 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
         let mut combined: String = format!(
             "{}\n{}\n{}\n",
             src,
-            dbg_float_helpers(),
+            format!(
+                "{}{}{}",
+                dbg_float_helpers(),
+                big_float_fmt_helpers(),
+                small_float_fmt_helpers()
+            ),
             exp_float_helpers()
         );
         if want_utf8 {
@@ -416,10 +924,17 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
         return crate::parser::parse(&combined);
     }
     if want_fmt && has_float {
-        let mut combined: String = format!("{}\n{}\n", src, dbg_float_helpers());
+        let fl_helpers: String = format!(
+            "{}{}{}",
+            dbg_float_helpers(),
+            big_float_fmt_helpers(),
+            small_float_fmt_helpers()
+        );
         if want_utf8 {
-            combined = format!("{}{}", combined, utf8_src);
+            let combined: String = format!("{}\n{}\n{}", src, fl_helpers, utf8_src);
+            return crate::parser::parse(&combined);
         }
+        let combined: String = format!("{}\n{}\n", src, fl_helpers);
         return crate::parser::parse(&combined);
     }
     if want_utf8 {
@@ -427,6 +942,911 @@ fn prepare_inner(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Par
         return crate::parser::parse(&combined);
     }
     crate::parser::parse(src)
+}
+
+fn small_float_fmt_helpers() -> String {
+    let mut s: String = String::new();
+    s.push_str("fn __wrs_sm_trim(l: &mut Vec<i64>) {\n");
+    s.push_str("    let mut n: i32 = l.len() as i32;\n");
+    s.push_str("    while n > 1 && l[(n - 1) as usize] == 0 {\n");
+    s.push_str("        n = n - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if n < l.len() as i32 {\n");
+    s.push_str("        l.truncate(n as usize);\n");
+    s.push_str("    }\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_mul(l: &mut Vec<i64>, m: i64) {\n");
+    s.push_str("    let mut carry: i64 = 0;\n");
+    s.push_str("    let n: i32 = l.len() as i32;\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < n {\n");
+    s.push_str("        let v: i64 = l[i as usize] * m + carry;\n");
+    s.push_str("        carry = v / 1000000000;\n");
+    s.push_str("        l[i as usize] = v - carry * 1000000000;\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    while carry > 0 {\n");
+    s.push_str("        l.push(carry - (carry / 1000000000) * 1000000000);\n");
+    s.push_str("        carry = carry / 1000000000;\n");
+    s.push_str("    }\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_copy(v: &Vec<i64>) -> Vec<i64> {\n");
+    s.push_str("    let mut o: Vec<i64> = Vec::new();\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < v.len() as i32 {\n");
+    s.push_str("        o.push(v[i as usize]);\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    o\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_cmp(a: &Vec<i64>, b: &Vec<i64>) -> i32 {\n");
+    s.push_str("    let mut la: i32 = a.len() as i32;\n");
+    s.push_str("    while la > 1 && a[(la - 1) as usize] == 0 {\n");
+    s.push_str("        la = la - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut lb: i32 = b.len() as i32;\n");
+    s.push_str("    while lb > 1 && b[(lb - 1) as usize] == 0 {\n");
+    s.push_str("        lb = lb - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if la != lb {\n");
+    s.push_str("        if la < lb {\n");
+    s.push_str("            return -1;\n");
+    s.push_str("        }\n");
+    s.push_str("        return 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut i: i32 = la - 1;\n");
+    s.push_str("    while i >= 0 {\n");
+    s.push_str("        if a[i as usize] != b[i as usize] {\n");
+    s.push_str("            if a[i as usize] < b[i as usize] {\n");
+    s.push_str("                return -1;\n");
+    s.push_str("            }\n");
+    s.push_str("            return 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        i = i - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    0\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_add(a: &Vec<i64>, b: &Vec<i64>) -> Vec<i64> {\n");
+    s.push_str("    let mut out: Vec<i64> = Vec::new();\n");
+    s.push_str("    let mut n: i32 = a.len() as i32;\n");
+    s.push_str("    if b.len() as i32 > n {\n");
+    s.push_str("        n = b.len() as i32;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut carry: i64 = 0;\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < n {\n");
+    s.push_str("        let mut av: i64 = 0;\n");
+    s.push_str("        if i < a.len() as i32 {\n");
+    s.push_str("            av = a[i as usize];\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut bv: i64 = 0;\n");
+    s.push_str("        if i < b.len() as i32 {\n");
+    s.push_str("            bv = b[i as usize];\n");
+    s.push_str("        }\n");
+    s.push_str("        let v: i64 = av + bv + carry;\n");
+    s.push_str("        carry = v / 1000000000;\n");
+    s.push_str("        out.push(v - carry * 1000000000);\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if carry > 0 {\n");
+    s.push_str("        out.push(carry);\n");
+    s.push_str("    }\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_sub(a: &Vec<i64>, b: &Vec<i64>) -> Vec<i64> {\n");
+    s.push_str("    let mut out: Vec<i64> = Vec::new();\n");
+    s.push_str("    let n: i32 = a.len() as i32;\n");
+    s.push_str("    let mut borrow: i64 = 0;\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < n {\n");
+    s.push_str("        let mut bv: i64 = 0;\n");
+    s.push_str("        if i < b.len() as i32 {\n");
+    s.push_str("            bv = b[i as usize];\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut v: i64 = a[i as usize] - bv - borrow;\n");
+    s.push_str("        if v < 0 {\n");
+    s.push_str("            v = v + 1000000000;\n");
+    s.push_str("            borrow = 1;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            borrow = 0;\n");
+    s.push_str("        }\n");
+    s.push_str("        out.push(v);\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    __wrs_sm_trim(&mut out);\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_sm_digits(n0: &Vec<i64>) -> String {\n");
+    s.push_str("    let mut cur: Vec<i64> = __wrs_sm_copy(n0);\n");
+    s.push_str("    __wrs_sm_trim(&mut cur);\n");
+    s.push_str("    let mut rev: String = String::new();\n");
+    s.push_str("    loop {\n");
+    s.push_str("        let mut carry: i64 = 0;\n");
+    s.push_str("        let mut j: i32 = cur.len() as i32 - 1;\n");
+    s.push_str("        while j >= 0 {\n");
+    s.push_str("            let v: i64 = carry * 1000000000 + cur[j as usize];\n");
+    s.push_str("            cur[j as usize] = v / 10;\n");
+    s.push_str("            carry = v - (v / 10) * 10;\n");
+    s.push_str("            j = j - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        rev.push((48 + carry as i32) as char);\n");
+    s.push_str("        __wrs_sm_trim(&mut cur);\n");
+    s.push_str("        if cur.len() == 1 && cur[0] == 0 {\n");
+    s.push_str("            break;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let rb = rev.as_bytes();\n");
+    s.push_str("    let mut out: String = String::new();\n");
+    s.push_str("    let mut k: i32 = rev.len() as i32 - 1;\n");
+    s.push_str("    while k >= 0 {\n");
+    s.push_str("        out.push(rb[k as usize] as char);\n");
+    s.push_str("        k = k - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_dbgsmall(ax: f64, is32: i32, is_dbg: i32) -> String {\n");
+    s.push_str("    let bits: i64 = f64_bits(ax);\n");
+    s.push_str("    let exp: i32 = ((bits >> 52) as i32) & 2047;\n");
+    s.push_str("    let mut mant: i64 = bits & 4503599627370495;\n");
+    s.push_str("    let mut e64: i32 = -1074;\n");
+    s.push_str("    if exp > 0 {\n");
+    s.push_str("        mant = mant + 4503599627370496;\n");
+    s.push_str("        e64 = exp - 1075;\n");
+    s.push_str("    }\n");
+    s.push_str("    let k: i32 = 0 - e64;\n");
+    s.push_str("    let mut b: Vec<i64> = Vec::new();\n");
+    s.push_str("    b.push(1);\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < k {\n");
+    s.push_str("        __wrs_sm_mul(&mut b, 5);\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut n: Vec<i64> = Vec::new();\n");
+    s.push_str("    let mut mm: i64 = mant;\n");
+    s.push_str("    while mm > 0 {\n");
+    s.push_str("        n.push(mm % 1000000000);\n");
+    s.push_str("        mm = mm / 1000000000;\n");
+    s.push_str("    }\n");
+    s.push_str("    if n.len() as i32 == 0 {\n");
+    s.push_str("        n.push(0);\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut i5: i32 = 0;\n");
+    s.push_str("    while i5 < k {\n");
+    s.push_str("        __wrs_sm_mul(&mut n, 5);\n");
+    s.push_str("        i5 = i5 + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ds: String = __wrs_sm_digits(&n);\n");
+    s.push_str("    let db = ds.as_bytes();\n");
+    s.push_str("    let dn: i32 = db.len() as i32;\n");
+    s.push_str("    let e32f: i32 = e64 + 52;\n");
+    s.push_str("    let mut parity: i64 = mant & 1;\n");
+    s.push_str("    let mut powtwo: bool = false;\n");
+    s.push_str("    let mut ss: i32 = -1;\n");
+    s.push_str("    if is32 == 1 {\n");
+    s.push_str("        if e32f >= -126 {\n");
+    s.push_str("            let mut pv: i64 = mant;\n");
+    s.push_str("            let mut si: i32 = 0;\n");
+    s.push_str("            while si < 29 {\n");
+    s.push_str("                pv = pv / 2;\n");
+    s.push_str("                si = si + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            parity = pv % 2;\n");
+    s.push_str("            ss = 28;\n");
+    s.push_str("            if mant == 4503599627370496 {\n");
+    s.push_str("                powtwo = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        } else {\n");
+    s.push_str("            let sh: i32 = 926 - exp;\n");
+    s.push_str("            let mut pv: i64 = mant;\n");
+    s.push_str("            let mut si: i32 = 0;\n");
+    s.push_str("            while si < sh {\n");
+    s.push_str("                pv = pv / 2;\n");
+    s.push_str("                si = si + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            parity = pv % 2;\n");
+    s.push_str("            ss = 0 - 150 - e64;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        if exp > 0 && mant == 4503599627370496 {\n");
+    s.push_str("            powtwo = true;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut aa: i64 = 1;\n");
+    s.push_str("    if powtwo {\n");
+    s.push_str("        aa = 2;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut gg: i64 = 1;\n");
+    s.push_str("    let mut mval: Vec<i64> = __wrs_sm_copy(&n);\n");
+    s.push_str("    let mut u0: Vec<i64> = __wrs_sm_copy(&b);\n");
+    s.push_str("    if ss >= 0 {\n");
+    s.push_str("        let mut di: i32 = 0;\n");
+    s.push_str("        while di < ss {\n");
+    s.push_str("            __wrs_sm_mul(&mut u0, 2);\n");
+    s.push_str("            di = di + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        let mut di: i32 = 0;\n");
+    s.push_str("        while di < 0 - ss {\n");
+    s.push_str("            __wrs_sm_mul(&mut mval, 2);\n");
+    s.push_str("            di = di + 1;\n");
+    s.push_str("            gg = gg * 2;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let sf: i64 = gg * aa;\n");
+    s.push_str("    __wrs_sm_mul(&mut mval, aa);\n");
+    s.push_str("    let mut upper: Vec<i64> = __wrs_sm_copy(&u0);\n");
+    s.push_str("    __wrs_sm_mul(&mut upper, aa);\n");
+    s.push_str("    let mut haslow: bool = false;\n");
+    s.push_str("    let mut lowb: Vec<i64> = Vec::new();\n");
+    s.push_str("    if __wrs_sm_cmp(&mval, &u0) >= 0 {\n");
+    s.push_str("        lowb = __wrs_sm_sub(&mval, &u0);\n");
+    s.push_str("        haslow = true;\n");
+    s.push_str("    }\n");
+    s.push_str("    let upb: Vec<i64> = __wrs_sm_add(&mval, &upper);\n");
+    s.push_str("    let mut m: i32 = 1;\n");
+    s.push_str("    let mut found: bool = false;\n");
+    s.push_str("    let mut rsel: i32 = 0;\n");
+    s.push_str("    let mut dsel: i64 = 0;\n");
+    s.push_str("    let mut msel: i32 = 0;\n");
+    s.push_str("    while m <= 17 && m <= dn && !found {\n");
+    s.push_str("        let mut d: i64 = 0;\n");
+    s.push_str("        let mut j: i32 = 0;\n");
+    s.push_str("        while j < m {\n");
+    s.push_str("            d = d * 10 + ((db[j as usize] as i32) - 48) as i64;\n");
+    s.push_str("            j = j + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut r: i32 = dn - m;\n");
+    s.push_str("        if m < dn {\n");
+    s.push_str("            let nx: i32 = (db[m as usize] as i32) - 48;\n");
+    s.push_str("            let mut roundup: bool = false;\n");
+    s.push_str("            if nx > 5 {\n");
+    s.push_str("                roundup = true;\n");
+    s.push_str("            } else if nx == 5 {\n");
+    s.push_str("                let mut st: bool = false;\n");
+    s.push_str("                let mut q: i32 = m + 1;\n");
+    s.push_str("                while q < dn {\n");
+    s.push_str("                    if db[q as usize] != 48 {\n");
+    s.push_str("                        st = true;\n");
+    s.push_str("                    }\n");
+    s.push_str("                    q = q + 1;\n");
+    s.push_str("                }\n");
+    s.push_str("                if st {\n");
+    s.push_str("                    roundup = true;\n");
+    s.push_str("                } else if d % 2 == 1 {\n");
+    s.push_str("                    roundup = true;\n");
+    s.push_str("                }\n");
+    s.push_str("            }\n");
+    s.push_str("            if roundup {\n");
+    s.push_str("                d = d + 1;\n");
+    s.push_str("                let mut pw: i64 = 1;\n");
+    s.push_str("                let mut t2: i32 = 0;\n");
+    s.push_str("                while t2 < m {\n");
+    s.push_str("                    pw = pw * 10;\n");
+    s.push_str("                    t2 = t2 + 1;\n");
+    s.push_str("                }\n");
+    s.push_str("                if d >= pw {\n");
+    s.push_str("                    d = d / 10;\n");
+    s.push_str("                    r = r + 1;\n");
+    s.push_str("                }\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut ca: Vec<i64> = Vec::new();\n");
+    s.push_str("        let mut dd: i64 = d;\n");
+    s.push_str("        while dd > 0 {\n");
+    s.push_str("            ca.push(dd % 1000000000);\n");
+    s.push_str("            dd = dd / 1000000000;\n");
+    s.push_str("        }\n");
+    s.push_str("        if ca.len() as i32 == 0 {\n");
+    s.push_str("            ca.push(0);\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut p: i64 = 1;\n");
+    s.push_str("        let rm9: i32 = r % 9;\n");
+    s.push_str("        let mut ri: i32 = 0;\n");
+    s.push_str("        while ri < rm9 {\n");
+    s.push_str("            p = p * 10;\n");
+    s.push_str("            ri = ri + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        __wrs_sm_mul(&mut ca, p);\n");
+    s.push_str("        let z: i32 = r / 9;\n");
+    s.push_str("        let mut zi: i32 = 0;\n");
+    s.push_str("        while zi < z {\n");
+    s.push_str("            __wrs_sm_mul(&mut ca, 1000000000);\n");
+    s.push_str("            zi = zi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        __wrs_sm_mul(&mut ca, sf);\n");
+    s.push_str("        let cu: i32 = __wrs_sm_cmp(&ca, &upb);\n");
+    s.push_str("        let mut ok: bool = cu <= 0;\n");
+    s.push_str("        if ok && cu == 0 && parity != 0 {\n");
+    s.push_str("            ok = false;\n");
+    s.push_str("        }\n");
+    s.push_str("        if ok && haslow {\n");
+    s.push_str("            let cl: i32 = __wrs_sm_cmp(&ca, &lowb);\n");
+    s.push_str("            if cl < 0 {\n");
+    s.push_str("                ok = false;\n");
+    s.push_str("            }\n");
+    s.push_str("            if cl == 0 && parity != 0 {\n");
+    s.push_str("                ok = false;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if ok {\n");
+    s.push_str("            dsel = d;\n");
+    s.push_str("            rsel = r;\n");
+    s.push_str("            msel = m;\n");
+    s.push_str("            found = true;\n");
+    s.push_str("        }\n");
+    s.push_str("        m = m + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if !found {\n");
+    s.push_str("        unreachable!();\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut dd2: i64 = dsel;\n");
+    s.push_str("    let mut pw2: i64 = 1;\n");
+    s.push_str("    while pw2 * 10 <= dd2 {\n");
+    s.push_str("        pw2 = pw2 * 10;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut outd: String = String::new();\n");
+    s.push_str("    while pw2 >= 1 {\n");
+    s.push_str("        let dg: i64 = dd2 / pw2;\n");
+    s.push_str("        outd.push((48 + dg as i32) as char);\n");
+    s.push_str("        dd2 = dd2 - dg * pw2;\n");
+    s.push_str("        pw2 = pw2 / 10;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ob = outd.as_bytes();\n");
+    s.push_str("    let mut len2: i32 = outd.len() as i32;\n");
+    s.push_str("    while len2 > 1 && ob[(len2 - 1) as usize] == 48 {\n");
+    s.push_str("        len2 = len2 - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let e10: i32 = (msel - 1) + rsel - k;\n");
+    s.push_str("    let mut out: String = String::new();\n");
+    s.push_str("    if is_dbg == 1 {\n");
+    s.push_str("        out.push(ob[0] as char);\n");
+    s.push_str("        if len2 > 1 {\n");
+    s.push_str("            out.push('.');\n");
+    s.push_str("            let mut i3: i32 = 1;\n");
+    s.push_str("            while i3 < len2 {\n");
+    s.push_str("                out.push(ob[i3 as usize] as char);\n");
+    s.push_str("                i3 = i3 + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        out.push('e');\n");
+    s.push_str("        let mut ea: i32 = e10;\n");
+    s.push_str("        if ea < 0 {\n");
+    s.push_str("            out.push('-');\n");
+    s.push_str("            ea = 0 - ea;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut ep: i32 = 1;\n");
+    s.push_str("        while ep * 10 <= ea {\n");
+    s.push_str("            ep = ep * 10;\n");
+    s.push_str("        }\n");
+    s.push_str("        while ep >= 1 {\n");
+    s.push_str("            out.push((48 + ea / ep) as char);\n");
+    s.push_str("            ea = ea - (ea / ep) * ep;\n");
+    s.push_str("            ep = ep / 10;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        out.push_str(\"0.\");\n");
+    s.push_str("        let mut zc: i32 = 0 - e10 - 1;\n");
+    s.push_str("        while zc > 0 {\n");
+    s.push_str("            out.push('0');\n");
+    s.push_str("            zc = zc - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut i4: i32 = 0;\n");
+    s.push_str("        while i4 < len2 {\n");
+    s.push_str("            out.push(ob[i4 as usize] as char);\n");
+    s.push_str("            i4 = i4 + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("\n");
+    s.push_str("fn __wrs_precsmall(ax: f64, p: i32, upper: i32) -> String {\n");
+    s.push_str("    let bits: i64 = f64_bits(ax);\n");
+    s.push_str("    let exp: i32 = ((bits >> 52) as i32) & 2047;\n");
+    s.push_str("    let mut mant: i64 = bits & 4503599627370495;\n");
+    s.push_str("    let mut e64: i32 = -1074;\n");
+    s.push_str("    if exp > 0 {\n");
+    s.push_str("        mant = mant + 4503599627370496;\n");
+    s.push_str("        e64 = exp - 1075;\n");
+    s.push_str("    }\n");
+    s.push_str("    let k: i32 = 0 - e64;\n");
+    s.push_str("    let mut n: Vec<i64> = Vec::new();\n");
+    s.push_str("    let mut mm: i64 = mant;\n");
+    s.push_str("    while mm > 0 {\n");
+    s.push_str("        n.push(mm % 1000000000);\n");
+    s.push_str("        mm = mm / 1000000000;\n");
+    s.push_str("    }\n");
+    s.push_str("    if n.len() as i32 == 0 {\n");
+    s.push_str("        n.push(0);\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut i5: i32 = 0;\n");
+    s.push_str("    while i5 < k {\n");
+    s.push_str("        __wrs_sm_mul(&mut n, 5);\n");
+    s.push_str("        i5 = i5 + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let ds: String = __wrs_sm_digits(&n);\n");
+    s.push_str("    let db = ds.as_bytes();\n");
+    s.push_str("    let dn: i32 = ds.len() as i32;\n");
+    s.push_str("    let keep: i32 = p + 1;\n");
+    s.push_str("    let mut up: bool = false;\n");
+    s.push_str("    if dn > keep {\n");
+    s.push_str("        let d: i32 = (db[keep as usize] as i32) - 48;\n");
+    s.push_str("        if d > 5 {\n");
+    s.push_str("            up = true;\n");
+    s.push_str("        } else if d == 5 {\n");
+    s.push_str("            let mut rest: bool = false;\n");
+    s.push_str("            let mut q: i32 = keep + 1;\n");
+    s.push_str("            while q < dn {\n");
+    s.push_str("                if db[q as usize] != 48 {\n");
+    s.push_str("                    rest = true;\n");
+    s.push_str("                }\n");
+    s.push_str("                q = q + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            let last: i32 = (db[(keep - 1) as usize] as i32) - 48;\n");
+    s.push_str("            if rest || last % 2 == 1 {\n");
+    s.push_str("                up = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut digs: Vec<i32> = Vec::new();\n");
+    s.push_str("    let mut i: i32 = 0;\n");
+    s.push_str("    while i < keep {\n");
+    s.push_str("        let mut dg: i32 = 0;\n");
+    s.push_str("        if i < dn {\n");
+    s.push_str("            dg = (db[i as usize] as i32) - 48;\n");
+    s.push_str("        }\n");
+    s.push_str("        digs.push(dg);\n");
+    s.push_str("        i = i + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut e10: i32 = dn - 1 - k;\n");
+    s.push_str("    if up {\n");
+    s.push_str("        let mut j: i32 = keep - 1;\n");
+    s.push_str("        let mut done: bool = false;\n");
+    s.push_str("        while j >= 0 && !done {\n");
+    s.push_str("            if digs[j as usize] == 9 {\n");
+    s.push_str("                digs[j as usize] = 0;\n");
+    s.push_str("                j = j - 1;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                digs[j as usize] = digs[j as usize] + 1;\n");
+    s.push_str("                done = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if !done {\n");
+    s.push_str("            e10 = e10 + 1;\n");
+    s.push_str("            let mut z: i32 = 1;\n");
+    s.push_str("            while z < keep {\n");
+    s.push_str("                digs[z as usize] = 0;\n");
+    s.push_str("                z = z + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            digs[0] = 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut out: String = String::new();\n");
+    s.push_str("    out.push((48 + digs[0]) as char);\n");
+    s.push_str("    if p > 0 {\n");
+    s.push_str("        out.push('.');\n");
+    s.push_str("        let mut i2: i32 = 1;\n");
+    s.push_str("        while i2 < keep {\n");
+    s.push_str("            out.push((48 + digs[i2 as usize]) as char);\n");
+    s.push_str("            i2 = i2 + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    if upper == 1 {\n");
+    s.push_str("        out.push('E');\n");
+    s.push_str("    } else {\n");
+    s.push_str("        out.push('e');\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut ea: i32 = e10;\n");
+    s.push_str("    if ea < 0 {\n");
+    s.push_str("        out.push('-');\n");
+    s.push_str("        ea = 0 - ea;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut ep: i32 = 1;\n");
+    s.push_str("    while ep * 10 <= ea {\n");
+    s.push_str("        ep = ep * 10;\n");
+    s.push_str("    }\n");
+    s.push_str("    while ep >= 1 {\n");
+    s.push_str("        out.push((48 + ea / ep) as char);\n");
+    s.push_str("        ea = ea - (ea / ep) * ep;\n");
+    s.push_str("        ep = ep / 10;\n");
+    s.push_str("    }\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+
+    s
+}
+
+fn big_float_fmt_helpers() -> String {
+    let mut s: String = String::new();
+    s.push_str("fn __wrs_pad9(v: i64) -> String {\n");
+    s.push_str("    let mut s: String = String::new();\n");
+    s.push_str("    let mut d: i64 = 100000000;\n");
+    s.push_str("    while d >= 1 {\n");
+    s.push_str("        let dg: i64 = (v / d) % 10;\n");
+    s.push_str("        s.push((48 + dg as i32) as char);\n");
+    s.push_str("        d = d / 10;\n");
+    s.push_str("    }\n");
+    s.push_str("    s\n");
+    s.push_str("}\n");
+    s.push_str("\n");
+    s.push_str("fn __wrs_fmt_big(x: f64, prec: i32, neg: i32) -> String {\n");
+    s.push_str("    let bits: i64 = f64_bits(x);\n");
+    s.push_str("    let mut exp: i32 = ((bits >> 52) as i32) & 2047;\n");
+    s.push_str("    let mut mant: i64 = bits & 4503599627370495;\n");
+    s.push_str("    if exp > 0 {\n");
+    s.push_str("        mant = mant + 4503599627370496;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut e: i32 = exp - 1075;\n");
+    s.push_str("    let mut limbs: Vec<i64> = Vec::new();\n");
+    s.push_str("    let mut mm: i64 = mant;\n");
+    s.push_str("    while mm > 0 {\n");
+    s.push_str("        limbs.push(mm % 1000000000);\n");
+    s.push_str("        mm = mm / 1000000000;\n");
+    s.push_str("    }\n");
+    s.push_str("    if limbs.len() == 0 {\n");
+    s.push_str("        limbs.push(0);\n");
+    s.push_str("    }\n");
+    s.push_str("    while e > 0 {\n");
+    s.push_str("        let mut carry: i64 = 0;\n");
+    s.push_str("        let mut i: i32 = 0;\n");
+    s.push_str("        let ln: i32 = limbs.len() as i32;\n");
+    s.push_str("        while i < ln {\n");
+    s.push_str("            let v: i64 = limbs[i as usize] * 2 + carry;\n");
+    s.push_str("            carry = v / 1000000000;\n");
+    s.push_str("            limbs[i as usize] = v % 1000000000;\n");
+    s.push_str("            i = i + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if carry > 0 {\n");
+    s.push_str("            limbs.push(carry);\n");
+    s.push_str("        }\n");
+    s.push_str("        e = e - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut s: String = String::new();\n");
+    s.push_str("    if neg != 0 {\n");
+    s.push_str("        s.push('-');\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut li: i32 = limbs.len() as i32 - 1;\n");
+    s.push_str("    while li >= 0 {\n");
+    s.push_str("        let v2: i64 = limbs[li as usize];\n");
+    s.push_str("        if li == limbs.len() as i32 - 1 {\n");
+    s.push_str("            s.push_str(&format!(\"{}\", v2));\n");
+    s.push_str("        } else {\n");
+    s.push_str("            s.push_str(&__wrs_pad9(v2));\n");
+    s.push_str("        }\n");
+    s.push_str("        li = li - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if prec > 0 {\n");
+    s.push_str("        s.push('.');\n");
+    s.push_str("        let mut i2: i32 = 0;\n");
+    s.push_str("        while i2 < prec {\n");
+    s.push_str("            s.push('0');\n");
+    s.push_str("            i2 = i2 + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    s\n");
+    s.push_str("}\n");
+    s.push_str("\n");
+    s.push_str("fn __wrs_fmt_prec(x: f64, prec: i32) -> String {\n");
+    s.push_str("    let bits: i64 = f64_bits(x);\n");
+    s.push_str("    let neg: bool = (bits >> 63) != 0;\n");
+    s.push_str("    let exp: i32 = ((bits >> 52) as i32) & 2047;\n");
+    s.push_str("    let mut mant: i64 = bits & 4503599627370495;\n");
+    s.push_str("    let mut e: i32 = 0;\n");
+    s.push_str("    if exp == 0 {\n");
+    s.push_str("        if mant == 0 {\n");
+    s.push_str("            let mut zs: String = String::new();\n");
+    s.push_str("            if neg {\n");
+    s.push_str("                zs.push('-');\n");
+    s.push_str("            }\n");
+    s.push_str("            zs.push('0');\n");
+    s.push_str("            if prec > 0 {\n");
+    s.push_str("                zs.push('.');\n");
+    s.push_str("                let mut zi: i32 = 0;\n");
+    s.push_str("                while zi < prec {\n");
+    s.push_str("                    zs.push('0');\n");
+    s.push_str("                    zi = zi + 1;\n");
+    s.push_str("                }\n");
+    s.push_str("            }\n");
+    s.push_str("            return zs;\n");
+    s.push_str("        }\n");
+    s.push_str("        e = -1074;\n");
+    s.push_str("    } else {\n");
+    s.push_str("        mant = mant + 4503599627370496;\n");
+    s.push_str("        e = exp - 1075;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut limbs: Vec<i64> = Vec::new();\n");
+    s.push_str("    limbs.push(mant % 1000000000);\n");
+    s.push_str("    limbs.push(mant / 1000000000);\n");
+    s.push_str("    let mut pi: i32 = 0;\n");
+    s.push_str("    while pi < prec {\n");
+    s.push_str("        let mut carry: i64 = 0;\n");
+    s.push_str("        let mut li: i32 = 0;\n");
+    s.push_str("        while li < limbs.len() as i32 {\n");
+    s.push_str("            let v: i64 = limbs[li as usize] * 10 + carry;\n");
+    s.push_str("            limbs[li as usize] = v % 1000000000;\n");
+    s.push_str("            carry = v / 1000000000;\n");
+    s.push_str("            li = li + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        if carry > 0 {\n");
+    s.push_str("            limbs.push(carry);\n");
+    s.push_str("        }\n");
+    s.push_str("        pi = pi + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    if e >= 0 {\n");
+    s.push_str("        let mut gi: i32 = 0;\n");
+    s.push_str("        while gi < e {\n");
+    s.push_str("            let mut carry: i64 = 0;\n");
+    s.push_str("            let mut li: i32 = 0;\n");
+    s.push_str("            while li < limbs.len() as i32 {\n");
+    s.push_str("                let v: i64 = limbs[li as usize] * 2 + carry;\n");
+    s.push_str("                limbs[li as usize] = v % 1000000000;\n");
+    s.push_str("                carry = v / 1000000000;\n");
+    s.push_str("                li = li + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if carry > 0 {\n");
+    s.push_str("                limbs.push(carry);\n");
+    s.push_str("            }\n");
+    s.push_str("            gi = gi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        let k: i32 = 0 - e;\n");
+    s.push_str("        let mut any_low: bool = false;\n");
+    s.push_str("        let mut halfbit: bool = false;\n");
+    s.push_str("        let mut step: i32 = 0;\n");
+    s.push_str("        while step < k {\n");
+    s.push_str("            let mut carry: i64 = 0;\n");
+    s.push_str("            let mut li: i32 = limbs.len() as i32 - 1;\n");
+    s.push_str("            while li >= 0 {\n");
+    s.push_str("                let cur: i64 = carry * 1000000000 + limbs[li as usize];\n");
+    s.push_str("                limbs[li as usize] = cur / 2;\n");
+    s.push_str("                carry = cur % 2;\n");
+    s.push_str("                li = li - 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if step == k - 1 {\n");
+    s.push_str("                if carry != 0 {\n");
+    s.push_str("                    halfbit = true;\n");
+    s.push_str("                }\n");
+    s.push_str("            } else {\n");
+    s.push_str("                if carry != 0 {\n");
+    s.push_str("                    any_low = true;\n");
+    s.push_str("                }\n");
+    s.push_str("            }\n");
+    s.push_str("            step = step + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        let mut up: bool = false;\n");
+    s.push_str("        if halfbit {\n");
+    s.push_str("            if any_low {\n");
+    s.push_str("                up = true;\n");
+    s.push_str("            } else if limbs[0] % 2 != 0 {\n");
+    s.push_str("                up = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if up {\n");
+    s.push_str("            let mut carry: i64 = 1;\n");
+    s.push_str("            let mut li: i32 = 0;\n");
+    s.push_str("            while li < limbs.len() as i32 && carry != 0 {\n");
+    s.push_str("                let v: i64 = limbs[li as usize] + carry;\n");
+    s.push_str("                limbs[li as usize] = v % 1000000000;\n");
+    s.push_str("                carry = v / 1000000000;\n");
+    s.push_str("                li = li + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if carry > 0 {\n");
+    s.push_str("                limbs.push(carry);\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut top: i32 = limbs.len() as i32 - 1;\n");
+    s.push_str("    while top > 0 && limbs[top as usize] == 0 {\n");
+    s.push_str("        top = top - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut ds: String = String::new();\n");
+    s.push_str("    let mut ti: i32 = top;\n");
+    s.push_str("    while ti >= 0 {\n");
+    s.push_str("        let v: i64 = limbs[ti as usize];\n");
+    s.push_str("        if ti == top {\n");
+    s.push_str("            ds.push_str(&format!(\"{}\", v));\n");
+    s.push_str("        } else {\n");
+    s.push_str("            ds.push_str(&__wrs_pad9(v));\n");
+    s.push_str("        }\n");
+    s.push_str("        ti = ti - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut out: String = String::new();\n");
+    s.push_str("    if neg {\n");
+    s.push_str("        out.push('-');\n");
+    s.push_str("    }\n");
+    s.push_str("    let n: i32 = ds.len() as i32;\n");
+    s.push_str("    if prec == 0 {\n");
+    s.push_str("        out.push_str(ds.as_str());\n");
+    s.push_str("    } else if n <= prec {\n");
+    s.push_str("        out.push_str(\"0.\");\n");
+    s.push_str("        let mut zi: i32 = 0;\n");
+    s.push_str("        while zi < prec - n {\n");
+    s.push_str("            out.push('0');\n");
+    s.push_str("            zi = zi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("        out.push_str(ds.as_str());\n");
+    s.push_str("    } else {\n");
+    s.push_str("        let cut: usize = (n - prec) as usize;\n");
+    s.push_str("        out.push_str(&ds[0..cut]);\n");
+    s.push_str("        out.push('.');\n");
+    s.push_str("        out.push_str(&ds[cut..]);\n");
+    s.push_str("    }\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_fmt_prec_f32(x: f32, prec: i32) -> String {\n");
+    s.push_str("    __wrs_fmt_prec(x as f64, prec)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_exp_prec(x: f64, p: i32, upper: i32) -> String {\n");
+    s.push_str("    let bits: i64 = f64_bits(x);\n");
+    s.push_str("    let neg: bool = (bits >> 63) != 0;\n");
+    s.push_str("    let exp: i32 = ((bits >> 52) as i32) & 2047;\n");
+    s.push_str("    let mut mant: i64 = bits & 4503599627370495;\n");
+    s.push_str("    let mut e: i32 = 0;\n");
+    s.push_str("    if exp == 0 {\n");
+    s.push_str("        if mant == 0 {\n");
+    s.push_str("            let mut zs: String = String::new();\n");
+    s.push_str("            if neg {\n");
+    s.push_str("                zs.push('-');\n");
+    s.push_str("            }\n");
+    s.push_str("            zs.push('0');\n");
+    s.push_str("            if p > 0 {\n");
+    s.push_str("                zs.push('.');\n");
+    s.push_str("                let mut zi: i32 = 0;\n");
+    s.push_str("                while zi < p {\n");
+    s.push_str("                    zs.push('0');\n");
+    s.push_str("                    zi = zi + 1;\n");
+    s.push_str("                }\n");
+    s.push_str("            }\n");
+    s.push_str("            if upper == 1 {\n");
+    s.push_str("                zs.push('E');\n");
+    s.push_str("            } else {\n");
+    s.push_str("                zs.push('e');\n");
+    s.push_str("            }\n");
+    s.push_str("            zs.push('0');\n");
+    s.push_str("            return zs;\n");
+    s.push_str("        }\n");
+    s.push_str("        e = -1074;\n");
+    s.push_str("    } else {\n");
+    s.push_str("        mant = mant + 4503599627370496;\n");
+    s.push_str("        e = exp - 1075;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut limbs: Vec<i64> = Vec::new();\n");
+    s.push_str("    limbs.push(mant % 1000000000);\n");
+    s.push_str("    limbs.push(mant / 1000000000);\n");
+    s.push_str("    let mut scale: i32 = 0;\n");
+    s.push_str("    if e >= 0 {\n");
+    s.push_str("        let mut gi: i32 = 0;\n");
+    s.push_str("        while gi < e {\n");
+    s.push_str("            let mut carry: i64 = 0;\n");
+    s.push_str("            let mut li: i32 = 0;\n");
+    s.push_str("            while li < limbs.len() as i32 {\n");
+    s.push_str("                let v: i64 = limbs[li as usize] * 2 + carry;\n");
+    s.push_str("                limbs[li as usize] = v % 1000000000;\n");
+    s.push_str("                carry = v / 1000000000;\n");
+    s.push_str("                li = li + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if carry > 0 {\n");
+    s.push_str("                limbs.push(carry);\n");
+    s.push_str("            }\n");
+    s.push_str("            gi = gi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        scale = 0 - e;\n");
+    s.push_str("        let mut fi: i32 = 0;\n");
+    s.push_str("        while fi < scale {\n");
+    s.push_str("            let mut carry: i64 = 0;\n");
+    s.push_str("            let mut li: i32 = 0;\n");
+    s.push_str("            while li < limbs.len() as i32 {\n");
+    s.push_str("                let v: i64 = limbs[li as usize] * 5 + carry;\n");
+    s.push_str("                limbs[li as usize] = v % 1000000000;\n");
+    s.push_str("                carry = v / 1000000000;\n");
+    s.push_str("                li = li + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if carry > 0 {\n");
+    s.push_str("                limbs.push(carry);\n");
+    s.push_str("            }\n");
+    s.push_str("            fi = fi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut top: i32 = limbs.len() as i32 - 1;\n");
+    s.push_str("    while top > 0 && limbs[top as usize] == 0 {\n");
+    s.push_str("        top = top - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut ds: String = String::new();\n");
+    s.push_str("    let mut ti: i32 = top;\n");
+    s.push_str("    while ti >= 0 {\n");
+    s.push_str("        let v: i64 = limbs[ti as usize];\n");
+    s.push_str("        if ti == top {\n");
+    s.push_str("            ds.push_str(&format!(\"{}\", v));\n");
+    s.push_str("        } else {\n");
+    s.push_str("            ds.push_str(&__wrs_pad9(v));\n");
+    s.push_str("        }\n");
+    s.push_str("        ti = ti - 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut edec: i32 = ds.len() as i32 - scale - 1;\n");
+    s.push_str("    let kdig: i32 = p + 1;\n");
+    s.push_str("    let db = ds.as_bytes();\n");
+    s.push_str("    let mut digs: Vec<i32> = Vec::new();\n");
+    s.push_str("    let mut di: i32 = 0;\n");
+    s.push_str("    while di < kdig {\n");
+    s.push_str("        if di < ds.len() as i32 {\n");
+    s.push_str("            digs.push((db[di as usize] - 48) as i32);\n");
+    s.push_str("        } else {\n");
+    s.push_str("            digs.push(0);\n");
+    s.push_str("        }\n");
+    s.push_str("        di = di + 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut up: bool = false;\n");
+    s.push_str("    if ds.len() as i32 > kdig {\n");
+    s.push_str("        let nd: i32 = (db[kdig as usize] - 48) as i32;\n");
+    s.push_str("        if nd > 5 {\n");
+    s.push_str("            up = true;\n");
+    s.push_str("        } else if nd == 5 {\n");
+    s.push_str("            let mut nz: bool = false;\n");
+    s.push_str("            let mut jj: i32 = kdig + 1;\n");
+    s.push_str("            while jj < ds.len() as i32 {\n");
+    s.push_str("                if db[jj as usize] != 48 {\n");
+    s.push_str("                    nz = true;\n");
+    s.push_str("                }\n");
+    s.push_str("                jj = jj + 1;\n");
+    s.push_str("            }\n");
+    s.push_str("            if nz {\n");
+    s.push_str("                up = true;\n");
+    s.push_str("            } else if digs[(kdig - 1) as usize] % 2 != 0 {\n");
+    s.push_str("                up = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    if up {\n");
+    s.push_str("        let mut pos: i32 = kdig - 1;\n");
+    s.push_str("        let mut done: bool = false;\n");
+    s.push_str("        while pos >= 0 && !done {\n");
+    s.push_str("            if digs[pos as usize] == 9 {\n");
+    s.push_str("                digs[pos as usize] = 0;\n");
+    s.push_str("                pos = pos - 1;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                digs[pos as usize] = digs[pos as usize] + 1;\n");
+    s.push_str("                done = true;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    s.push_str("        if !done {\n");
+    s.push_str("            digs[0] = 1;\n");
+    s.push_str("            edec = edec + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut out: String = String::new();\n");
+    s.push_str("    if neg {\n");
+    s.push_str("        out.push('-');\n");
+    s.push_str("    }\n");
+    s.push_str("    out.push((48 + digs[0]) as char);\n");
+    s.push_str("    if p > 0 {\n");
+    s.push_str("        out.push('.');\n");
+    s.push_str("        let mut oi: i32 = 1;\n");
+    s.push_str("        while oi < kdig {\n");
+    s.push_str("            out.push((48 + digs[oi as usize]) as char);\n");
+    s.push_str("            oi = oi + 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    if upper == 1 {\n");
+    s.push_str("        out.push('E');\n");
+    s.push_str("    } else {\n");
+    s.push_str("        out.push('e');\n");
+    s.push_str("    }\n");
+    s.push_str("    out.push_str(&format!(\"{}\", edec));\n");
+    s.push_str("    out\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_exp_prec_f64(x: f64, p: i32) -> String {\n");
+    s.push_str("    __wrs_exp_prec(x, p, 0)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_exp_precE_f64(x: f64, p: i32) -> String {\n");
+    s.push_str("    __wrs_exp_prec(x, p, 1)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_exp_prec_f32(x: f32, p: i32) -> String {\n");
+    s.push_str("    __wrs_exp_prec(x as f64, p, 0)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_exp_precE_f32(x: f32, p: i32) -> String {\n");
+    s.push_str("    __wrs_exp_prec(x as f64, p, 1)\n");
+    s.push_str("}\n");
+    s
 }
 
 fn utf8_helper() -> String {
@@ -888,7 +2308,78 @@ fn container_scalar(tag: &str) -> bool {
     false
 }
 
-fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>) -> String {
+fn dbg_spec_id(spec: &str) -> String {
+    let bs = spec.as_bytes();
+    let mut out: String = String::new();
+    let mut i: usize = 0;
+    while i < bs.len() {
+        let b: u8 = bs[i];
+        let hi: u8 = b >> 4;
+        let lo: u8 = b & 15;
+        let mut hc: u8 = 48 + hi;
+        if hi >= 10 {
+            hc = 87 + hi;
+        }
+        let mut lc: u8 = 48 + lo;
+        if lo >= 10 {
+            lc = 87 + lo;
+        }
+        out.push(hc as char);
+        out.push(lc as char);
+        i += 1;
+    }
+    out
+}
+
+fn dbg_spec_alt(spec: &str) -> bool {
+    let bs = spec.as_bytes();
+    if bs.len() == 0 {
+        return false;
+    }
+    let end: usize = bs.len() - 1;
+    let mut i: usize = 0;
+    if i + 1 < end {
+        let b2: u8 = bs[i + 1];
+        if b2 == b'<' || b2 == b'>' || b2 == b'^' {
+            i += 2;
+        }
+    }
+    if i == 0 && i < end {
+        let b0: u8 = bs[i];
+        if b0 == b'<' || b0 == b'>' || b0 == b'^' {
+            i += 1;
+        }
+    }
+    if i < end && bs[i] == b'+' {
+        i += 1;
+    } else if i < end && bs[i] == b'-' {
+        i += 1;
+    }
+    i < end && bs[i] == b'#'
+}
+
+fn dbg_ph(spec: &str) -> String {
+    if spec.len() == 0 {
+        return format!("{{:?}}");
+    }
+    format!("{{:{}}}", spec)
+}
+
+fn dbg_fn(name: &str, spec: &str) -> String {
+    if spec.len() == 0 {
+        return format!("__dbg_{}", name);
+    }
+    format!("__dbg_{}__{}", name, dbg_spec_id(spec))
+}
+
+fn dbgp_fn(name: &str, spec: &str) -> String {
+    if spec.len() == 0 {
+        return format!("__dbgp_{}", name);
+    }
+    format!("__dbgp_{}__{}", name, dbg_spec_id(spec))
+}
+
+fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, specs: &Vec<String>) -> String {
     let mut out: String = String::new();
     let mut ci: usize = 0;
     while ci < containers.len() {
@@ -917,84 +2408,101 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>) ->
         }
         if supported {
             let ty: String = tag.clone();
-            if kind == "vec" {
-                out = format!(
-                    "{}fn __dbg_vec_{}(x: Vec<{}>) -> String {{\n    let mut out: String = String::from(\"[\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        if i > 0 {{\n            out = format!(\"{{}}, \", out);\n        }}\n        let e: {} = x[i];\n",
-                    out, tag, ty, ty
-                );
-                if named {
-                    out = format!(
-                        "{}        let t: String = __dbg_{}(e);\n        out = format!(\"{{}}{{}}\", out, t);\n",
-                        out, ty
-                    );
-                } else {
-                    out = format!(
-                        "{}        out = format!(\"{{}}{{:?}}\", out, e);\n",
-                        out
-                    );
+            let base: String = format!("{}_{}", kind, tag);
+            let mut k: usize = 0;
+            while k <= specs.len() {
+                let mut spec: String = String::new();
+                if k > 0 {
+                    spec = specs[k - 1].clone();
                 }
-                out = format!(
-                    "{}        i = i + 1;\n    }}\n    out = format!(\"{{}}]\", out);\n    out\n}}\n\n",
-                    out
-                );
-                out = format!(
-                    "{}fn __dbgp_vec_{}(x: Vec<{}>, ind: i32) -> String {{\n    if x.len() == 0 {{\n        return String::from(\"[]\");\n    }}\n    let mut out: String = String::from(\"[\\n\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        let e: {} = x[i];\n",
-                    out, tag, ty, ty
-                );
-                if named {
-                    out = format!(
-                        "{}        let t: String = __dbgp_{}(e, ind + 4);\n        out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), t);\n",
-                        out, ty
-                    );
-                } else {
-                    out = format!(
-                        "{}        out = format!(\"{{}}{{}}{{:?}},\\n\", out, __dbg_pad(ind + 4), e);\n",
-                        out
-                    );
+                let alt: bool = dbg_spec_alt(spec.as_str());
+                let ph: String = dbg_ph(spec.as_str());
+                let cfname: String = dbg_fn(base.as_str(), spec.as_str());
+                let pfname: String = dbgp_fn(base.as_str(), spec.as_str());
+                if k == 0 || !alt {
+                    if kind == "vec" {
+                        out = format!(
+                            "{}fn {}(x: Vec<{}>) -> String {{\n    let mut out: String = String::from(\"[\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        if i > 0 {{\n            out = format!(\"{{}}, \", out);\n        }}\n        let e: {} = x[i];\n",
+                            out, cfname, ty, ty
+                        );
+                        if named {
+                            out = format!(
+                                "{}        let t: String = {}(e);\n        out = format!(\"{{}}{{}}\", out, t);\n",
+                                out, dbg_fn(ty.as_str(), spec.as_str())
+                            );
+                        } else {
+                            let mut ln: String = format!("{}        out = format!(\"{{}}{}", out, ph);
+                            ln = format!("{}\", out, e);\n", ln);
+                            out = ln;
+                        }
+                        out = format!(
+                            "{}        i = i + 1;\n    }}\n    out = format!(\"{{}}]\", out);\n    out\n}}\n\n",
+                            out
+                        );
+                    } else {
+                        out = format!(
+                            "{}fn {}(x: Option<{}>) -> String {{\n    let mut d: String = String::new();\n    match x {{\n",
+                            out, cfname, ty
+                        );
+                        if named {
+                            out = format!(
+                                "{}        Some(v) => {{ let t: String = {}(v); d = format!(\"Some({{}})\", t); }},\n",
+                                out, dbg_fn(ty.as_str(), spec.as_str())
+                            );
+                        } else {
+                            out = format!(
+                                "{}        Some(v) => {{ d = format!(\"Some({})\", v); }},\n",
+                                out, ph
+                            );
+                        }
+                        out = format!(
+                            "{}        None => {{ d = String::from(\"None\"); }},\n    }}\n    d\n}}\n\n",
+                            out
+                        );
+                    }
                 }
-                out = format!(
-                    "{}        i = i + 1;\n    }}\n    out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n    out.push(']');\n    out\n}}\n\n",
-                    out
-                );
-            } else {
-                out = format!(
-                    "{}fn __dbg_opt_{}(x: Option<{}>) -> String {{\n    let mut d: String = String::new();\n    match x {{\n",
-                    out, tag, ty
-                );
-                if named {
-                    out = format!(
-                        "{}        Some(v) => {{ let t: String = __dbg_{}(v); d = format!(\"Some({{}})\", t); }},\n",
-                        out, ty
-                    );
-                } else {
-                    out = format!(
-                        "{}        Some(v) => {{ d = format!(\"Some({{:?}})\", v); }},\n",
-                        out
-                    );
+                if k == 0 || alt {
+                    if kind == "vec" {
+                        out = format!(
+                            "{}fn {}(x: Vec<{}>, ind: i32) -> String {{\n    if x.len() == 0 {{\n        return String::from(\"[]\");\n    }}\n    let mut out: String = String::from(\"[\\n\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        let e: {} = x[i];\n",
+                            out, pfname, ty, ty
+                        );
+                        if named {
+                            out = format!(
+                                "{}        let t: String = {}(e, ind + 4);\n        out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), t);\n",
+                                out, dbgp_fn(ty.as_str(), spec.as_str())
+                            );
+                        } else {
+                            let mut ln: String = format!("{}        out = format!(\"{{}}{{}}{}", out, ph);
+                            ln = format!("{},\\n\", out, __dbg_pad(ind + 4), e);\n", ln);
+                            out = ln;
+                        }
+                        out = format!(
+                            "{}        i = i + 1;\n    }}\n    out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n    out.push(']');\n    out\n}}\n\n",
+                            out
+                        );
+                    } else {
+                        out = format!(
+                            "{}fn {}(x: Option<{}>, ind: i32) -> String {{\n    let mut d: String = String::new();\n    match x {{\n",
+                            out, pfname, ty
+                        );
+                        if named {
+                            out = format!(
+                                "{}        Some(v) => {{ let t: String = {}(v, ind + 4); d = format!(\"Some(\\n{{}}{{}},\\n{{}})\", __dbg_pad(ind + 4), t, __dbg_pad(ind)); }},\n",
+                                out, dbgp_fn(ty.as_str(), spec.as_str())
+                            );
+                        } else {
+                            let mut s2: String = format!("{}        Some(v) => {{ d = format!(\"Some(\\n{{}}", out);
+                            s2 = format!("{}{},\\n{{}})\", __dbg_pad(ind + 4), v, __dbg_pad(ind)); }},\n", s2, ph);
+                            out = s2;
+                        }
+                        out = format!(
+                            "{}        None => {{ d = String::from(\"None\"); }},\n    }}\n    d\n}}\n\n",
+                            out
+                        );
+                    }
                 }
-                out = format!(
-                    "{}        None => {{ d = String::from(\"None\"); }},\n    }}\n    d\n}}\n\n",
-                    out
-                );
-                out = format!(
-                    "{}fn __dbgp_opt_{}(x: Option<{}>, ind: i32) -> String {{\n    let mut d: String = String::new();\n    match x {{\n",
-                    out, tag, ty
-                );
-                if named {
-                    out = format!(
-                        "{}        Some(v) => {{ let t: String = __dbgp_{}(v, ind + 4); d = format!(\"Some(\\n{{}}{{}},\\n{{}})\", __dbg_pad(ind + 4), t, __dbg_pad(ind)); }},\n",
-                        out, ty
-                    );
-                } else {
-                    out = format!(
-                        "{}        Some(v) => {{ d = format!(\"Some(\\n{{}}{{:?}},\\n{{}})\", __dbg_pad(ind + 4), v, __dbg_pad(ind)); }},\n",
-                        out
-                    );
-                }
-                out = format!(
-                    "{}        None => {{ d = String::from(\"None\"); }},\n    }}\n    d\n}}\n\n",
-                    out
-                );
+                k += 1;
             }
         }
         ci += 1;
@@ -1215,7 +2723,7 @@ pub fn dbg_pad_helper() -> String {
 }
 
 pub fn dbg_float_helpers() -> String {
-    String::from("fn __dbg_float_parts(x: f64, is32: i32, is_dbg: i32) -> String {\n    if x == 0.0 {\n        let mut z: String = String::from(\"0\");\n        if is_dbg == 1 {\n            z = String::from(\"0.0\");\n        }\n        if 1.0 / x < 0.0 {\n            z = format!(\"-{}\", z);\n        }\n        return z;\n    }\n    let mut neg: bool = false;\n    let mut ax: f64 = x;\n    if x < 0.0 {\n        neg = true;\n        ax = 0.0 - x;\n    }\n    if ax >= 9007199254740992.0 {\n        if ax >= 9200000000000000000.0 {\n            if ax >= 1.0e22 {\n                unreachable!();\n            }\n            let mut gv: f64 = 1.0;\n            let mut gd: i32 = 1;\n            while gv <= ax / 10.0 {\n                gv = gv * 10.0;\n                gd = gd + 1;\n            }\n            let mut rest: f64 = ax;\n            let mut digs: Vec<i32> = Vec::new();\n            let mut gi: i32 = 0;\n            while gi < gd {\n                let dg2: i32 = (rest / gv) as i32;\n                digs.push(dg2);\n                rest = rest - (dg2 as f64) * gv;\n                gv = gv / 10.0;\n                gi = gi + 1;\n            }\n            let mut ulpv: f64 = 0.0;\n            if is32 == 1 {\n                let b32b: i32 = f32_bits(ax as f32);\n                let nx32b: f32 = f32::from_bits(b32b + 1);\n                ulpv = nx32b as f64 - ax;\n            } else {\n                let bbb: i64 = f64_bits(ax);\n                let nxb: f64 = f64::from_bits(bbb + 1);\n                ulpv = nxb - ax;\n            }\n            let mmb: i64 = (ax / ulpv) as i64;\n            let meven: bool = mmb % 2 == 0;\n            let halfb: i64 = (ulpv / 2.0) as i64;\n            let mut kacc: i32 = 0;\n            let mut upacc: bool = false;\n            let mut found2: bool = false;\n            let mut bk: i32 = gd - 1;\n            while bk >= 0 && !found2 {\n                let mut diff: i64 = 0;\n                let mut db: bool = false;\n                let mut up: bool = false;\n                if bk > 0 {\n                    let s0: i32 = gd - bk;\n                    let sd: i32 = digs[s0];\n                    if sd > 5 {\n                        up = true;\n                    } else if sd == 5 {\n                        let mut nz: bool = false;\n                        let mut jj1: i32 = s0 + 1;\n                        while jj1 < gd {\n                            if digs[jj1] != 0 {\n                                nz = true;\n                            }\n                            jj1 = jj1 + 1;\n                        }\n                        if nz {\n                            up = true;\n                        } else {\n                            let lp: i32 = digs[s0 - 1];\n                            if lp % 2 != 0 {\n                                up = true;\n                            }\n                        }\n                    }\n                    if bk <= 15 {\n                        let mut sv: i64 = 0;\n                        let mut jj2: i32 = s0;\n                        while jj2 < gd {\n                            sv = sv * 10 + (digs[jj2] as i64);\n                            jj2 = jj2 + 1;\n                        }\n                        let mut dvb: i64 = 1;\n                        let mut jj3: i32 = 0;\n                        while jj3 < bk {\n                            dvb = dvb * 10;\n                            jj3 = jj3 + 1;\n                        }\n                        if up {\n                            diff = dvb - sv;\n                        } else {\n                            diff = sv;\n                        }\n                    } else {\n                        let mut low: i64 = 0;\n                        let mut jj4: i32 = gd - 15;\n                        while jj4 < gd {\n                            low = low * 10 + (digs[jj4] as i64);\n                            jj4 = jj4 + 1;\n                        }\n                        if up {\n                            let mut cv: i64 = 0;\n                            let mut jj5: i32 = gd - 15;\n                            while jj5 < gd {\n                                cv = cv * 10 + (9 - (digs[jj5] as i64));\n                                jj5 = jj5 + 1;\n                            }\n                            let mut all9: bool = true;\n                            let mut jj6: i32 = s0;\n                            while jj6 < gd - 15 {\n                                if digs[jj6] != 9 {\n                                    all9 = false;\n                                }\n                                jj6 = jj6 + 1;\n                            }\n                            if all9 {\n                                diff = cv + 1;\n                                if diff > 1000000000000000 {\n                                    db = true;\n                                }\n                            } else {\n                                db = true;\n                            }\n                        } else {\n                            let mut highz: bool = true;\n                            let mut jj7: i32 = s0;\n                            while jj7 < gd - 15 {\n                                if digs[jj7] != 0 {\n                                    highz = false;\n                                }\n                                jj7 = jj7 + 1;\n                            }\n                            if highz {\n                                diff = low;\n                            } else {\n                                db = true;\n                            }\n                        }\n                    }\n                }\n                let mut ok: bool = false;\n                if !db {\n                    if diff < halfb {\n                        ok = true;\n                    } else if diff == halfb && meven {\n                        ok = true;\n                    }\n                }\n                if ok {\n                    kacc = bk;\n                    upacc = up;\n                    found2 = true;\n                }\n                bk = bk - 1;\n            }\n            if !found2 {\n                unreachable!();\n            }\n            let keep: i32 = gd - kacc;\n            let mut cd: Vec<i32> = Vec::new();\n            let mut jj8: i32 = 0;\n            while jj8 < keep {\n                cd.push(digs[jj8]);\n                jj8 = jj8 + 1;\n            }\n            if upacc {\n                let mut jj9: i32 = keep - 1;\n                let mut done2: bool = false;\n                while jj9 >= 0 && !done2 {\n                    if cd[jj9] == 9 {\n                        cd[jj9] = 0;\n                        jj9 = jj9 - 1;\n                    } else {\n                        cd[jj9] = cd[jj9] + 1;\n                        done2 = true;\n                    }\n                }\n                if !done2 {\n                    cd.push(0);\n                    let mut jj10: i32 = keep;\n                    while jj10 > 0 {\n                        cd[jj10] = cd[jj10 - 1];\n                        jj10 = jj10 - 1;\n                    }\n                    cd[0] = 1;\n                }\n            }\n            let mut out3: String = String::new();\n            if neg {\n                out3.push('-');\n            }\n            let dn3: i32 = cd.len() as i32;\n            if is_dbg == 1 {\n                out3.push((48 + cd[0]) as char);\n                let mut lpos: i32 = dn3 - 1;\n                while lpos > 0 && cd[lpos] == 0 {\n                    lpos = lpos - 1;\n                }\n                let mut jj11: i32 = 1;\n                while jj11 <= lpos {\n                    if jj11 == 1 {\n                        out3.push('.');\n                    }\n                    out3.push((48 + cd[jj11]) as char);\n                    jj11 = jj11 + 1;\n                }\n                let expv2: i32 = dn3 - 1 + kacc;\n                out3 = format!(\"{}e{}\", out3, expv2);\n            } else {\n                let mut jj12: i32 = 0;\n                while jj12 < dn3 {\n                    out3.push((48 + cd[jj12]) as char);\n                    jj12 = jj12 + 1;\n                }\n                let mut z2: i32 = 0;\n                while z2 < kacc {\n                    out3.push('0');\n                    z2 = z2 + 1;\n                }\n            }\n            return out3;\n        }\n        let n: i64 = ax as i64;\n        let mut ulp: i64 = 0;\n        if is32 == 1 {\n            let b32: i32 = f32_bits(ax as f32);\n            let nx32: f32 = f32::from_bits(b32 + 1);\n            ulp = (nx32 as f64 - ax) as i64;\n        } else {\n            let bb: i64 = f64_bits(ax);\n            let nx: f64 = f64::from_bits(bb + 1);\n            ulp = (nx - ax) as i64;\n        }\n        let half: i64 = ulp / 2;\n        let mant_even: bool = (n / ulp) % 2 == 0;\n        let mut dv0: i64 = 1;\n        let mut d: i32 = 1;\n        while dv0 <= n / 10 {\n            dv0 = dv0 * 10;\n            d = d + 1;\n        }\n        let mut fi: i64 = n;\n        let mut k: i32 = 0;\n        let mut found: bool = false;\n        let mut kk: i32 = d - 1;\n        while kk >= 0 && !found {\n            let mut div: i64 = 1;\n            let mut j: i32 = 0;\n            while j < kk {\n                div = div * 10;\n                j = j + 1;\n            }\n            let mut f2: i64 = n / div;\n            let r2: i64 = n - f2 * div;\n            let h2: i64 = div / 2;\n            if r2 > h2 {\n                f2 = f2 + 1;\n            } else if r2 == h2 {\n                if f2 % 2 != 0 {\n                    f2 = f2 + 1;\n                }\n            }\n            let cand: i64 = f2 * div;\n            let mut diff: i64 = cand - n;\n            if diff < 0 {\n                diff = 0 - diff;\n            }\n            let mut ok: bool = false;\n            if diff < half {\n                ok = true;\n            } else if diff == half {\n                if mant_even {\n                    ok = true;\n                }\n            }\n            if ok {\n                fi = f2;\n                k = kk;\n                found = true;\n            }\n            kk = kk - 1;\n        }\n        if !found {\n            unreachable!();\n        }\n        let mut dv: i64 = 1;\n        let mut df: i32 = 1;\n        while dv <= fi / 10 {\n            dv = dv * 10;\n            df = df + 1;\n        }\n        let mut out2: String = String::new();\n        if neg {\n            out2.push('-');\n        }\n        if is_dbg == 1 {\n            out2.push((48 + (fi / dv) as i32) as char);\n            let mut rem: i64 = fi - (fi / dv) * dv;\n            let mut dd: i64 = dv / 10;\n            let mut cnt: i32 = 0;\n            while dd >= 1 {\n                if cnt == 0 {\n                    out2.push('.');\n                }\n                out2.push((48 + (rem / dd) as i32) as char);\n                rem = rem - (rem / dd) * dd;\n                dd = dd / 10;\n                cnt = cnt + 1;\n            }\n            let expv: i32 = df - 1 + k;\n            out2 = format!(\"{}e{}\", out2, expv);\n        } else {\n            let mut v2: i64 = fi;\n            let mut dd2: i64 = dv;\n            while dd2 >= 1 {\n                out2.push((48 + (v2 / dd2) as i32) as char);\n                v2 = v2 - (v2 / dd2) * dd2;\n                dd2 = dd2 / 10;\n            }\n            let mut z: i32 = 0;\n            while z < k {\n                out2.push('0');\n                z = z + 1;\n            }\n        }\n        return out2;\n    }\n    if ax < 0.0001 || ax >= 10000000000000000.0 {\n        unreachable!();\n    }\n    let mut p: i32 = 0;\n    let mut m: i64 = 0;\n    let mut found: bool = false;\n    while p <= 16 && !found {\n        let mut sc: f64 = 1.0;\n        let mut k: i32 = 0;\n        while k < p {\n            sc = sc * 10.0;\n            k = k + 1;\n        }\n        let s: f64 = ax * sc;\n        if s < 9007199254740992.0 {\n            let mut fi: i64 = s as i64;\n            let fr: f64 = s - (fi as f64);\n            if fr > 0.5 {\n                fi = fi + 1;\n            } else if fr == 0.5 {\n                if fi % 2 != 0 {\n                    fi = fi + 1;\n                }\n            }\n            let rf: f64 = (fi as f64) / sc;\n            let mut hit: bool = false;\n            if is32 == 1 {\n                let a32: f32 = ax as f32;\n                let r32: f32 = rf as f32;\n                if a32 == r32 {\n                    hit = true;\n                }\n            } else {\n                if rf == ax {\n                    hit = true;\n                }\n            }\n            if hit {\n                found = true;\n                m = fi;\n            }\n        }\n        if !found {\n            p = p + 1;\n        }\n    }\n    if !found {\n        unreachable!();\n    }\n    let mut out: String = String::new();\n    let mut div: i64 = 1;\n    let mut k2: i32 = 0;\n    while k2 < p {\n        div = div * 10;\n        k2 = k2 + 1;\n    }\n    let ip: i64 = m / div;\n    let mut fp: i64 = m % div;\n    if neg {\n        out.push('-');\n    }\n    out = format!(\"{}{}\", out, ip);\n    if p == 0 {\n        if is_dbg == 1 {\n            out.push('.');\n            out.push('0');\n        }\n    } else {\n        out.push('.');\n        let mut dd: i64 = div / 10;\n        while dd >= 1 {\n            let dg: i64 = fp / dd;\n            out.push((48 + dg as i32) as char);\n            fp = fp - dg * dd;\n            dd = dd / 10;\n        }\n    }\n    out\n}\n\nfn __dbg_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 1)\n}\n\nfn __dbg_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 1)\n}\n\nfn __disp_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 0)\n}\n\nfn __disp_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 0)\n}\n\n")
+    String::from("fn __dbg_float_parts(x: f64, is32: i32, is_dbg: i32) -> String {\n    if x == 0.0 {\n        let mut z: String = String::from(\"0\");\n        if is_dbg == 1 {\n            z = String::from(\"0.0\");\n        }\n        if 1.0 / x < 0.0 {\n            z = format!(\"-{}\", z);\n        }\n        return z;\n    }\n    let mut neg: bool = false;\n    let mut ax: f64 = x;\n    if x < 0.0 {\n        neg = true;\n        ax = 0.0 - x;\n    }\n    if ax >= 9007199254740992.0 {\n        if ax >= 9200000000000000000.0 {\n            if ax >= 1.0e23 {\n                unreachable!();\n            }\n            let mut gv: f64 = 1.0;\n            let mut gd: i32 = 1;\n            while gv <= ax / 10.0 {\n                gv = gv * 10.0;\n                gd = gd + 1;\n            }\n            let mut rest: f64 = ax;\n            let mut digs: Vec<i32> = Vec::new();\n            let mut gi: i32 = 0;\n            while gi < gd {\n                let dg2: i32 = (rest / gv) as i32;\n                digs.push(dg2);\n                rest = rest - (dg2 as f64) * gv;\n                gv = gv / 10.0;\n                gi = gi + 1;\n            }\n            let mut ulpv: f64 = 0.0;\n            if is32 == 1 {\n                let b32b: i32 = f32_bits(ax as f32);\n                let nx32b: f32 = f32::from_bits(b32b + 1);\n                ulpv = nx32b as f64 - ax;\n            } else {\n                let bbb: i64 = f64_bits(ax);\n                let nxb: f64 = f64::from_bits(bbb + 1);\n                ulpv = nxb - ax;\n            }\n            let mmb: i64 = (ax / ulpv) as i64;\n            let meven: bool = mmb % 2 == 0;\n            let halfb: i64 = (ulpv / 2.0) as i64;\n            let mut kacc: i32 = 0;\n            let mut upacc: bool = false;\n            let mut found2: bool = false;\n            let mut bk: i32 = gd - 1;\n            while bk >= 0 && !found2 {\n                let mut diff: i64 = 0;\n                let mut db: bool = false;\n                let mut up: bool = false;\n                if bk > 0 {\n                    let s0: i32 = gd - bk;\n                    let sd: i32 = digs[s0];\n                    if sd > 5 {\n                        up = true;\n                    } else if sd == 5 {\n                        let mut nz: bool = false;\n                        let mut jj1: i32 = s0 + 1;\n                        while jj1 < gd {\n                            if digs[jj1] != 0 {\n                                nz = true;\n                            }\n                            jj1 = jj1 + 1;\n                        }\n                        if nz {\n                            up = true;\n                        } else {\n                            let lp: i32 = digs[s0 - 1];\n                            if lp % 2 != 0 {\n                                up = true;\n                            }\n                        }\n                    }\n                    if bk <= 15 {\n                        let mut sv: i64 = 0;\n                        let mut jj2: i32 = s0;\n                        while jj2 < gd {\n                            sv = sv * 10 + (digs[jj2] as i64);\n                            jj2 = jj2 + 1;\n                        }\n                        let mut dvb: i64 = 1;\n                        let mut jj3: i32 = 0;\n                        while jj3 < bk {\n                            dvb = dvb * 10;\n                            jj3 = jj3 + 1;\n                        }\n                        if up {\n                            diff = dvb - sv;\n                        } else {\n                            diff = sv;\n                        }\n                    } else {\n                        let mut low: i64 = 0;\n                        let mut jj4: i32 = gd - 15;\n                        while jj4 < gd {\n                            low = low * 10 + (digs[jj4] as i64);\n                            jj4 = jj4 + 1;\n                        }\n                        if up {\n                            let mut cv: i64 = 0;\n                            let mut jj5: i32 = gd - 15;\n                            while jj5 < gd {\n                                cv = cv * 10 + (9 - (digs[jj5] as i64));\n                                jj5 = jj5 + 1;\n                            }\n                            let mut all9: bool = true;\n                            let mut jj6: i32 = s0;\n                            while jj6 < gd - 15 {\n                                if digs[jj6] != 9 {\n                                    all9 = false;\n                                }\n                                jj6 = jj6 + 1;\n                            }\n                            if all9 {\n                                diff = cv + 1;\n                                if diff > 1000000000000000 {\n                                    db = true;\n                                }\n                            } else {\n                                db = true;\n                            }\n                        } else {\n                            let mut highz: bool = true;\n                            let mut jj7: i32 = s0;\n                            while jj7 < gd - 15 {\n                                if digs[jj7] != 0 {\n                                    highz = false;\n                                }\n                                jj7 = jj7 + 1;\n                            }\n                            if highz {\n                                diff = low;\n                            } else {\n                                db = true;\n                            }\n                        }\n                    }\n                }\n                let mut ok: bool = false;\n                if !db {\n                    if diff < halfb {\n                        ok = true;\n                    } else if diff == halfb && meven {\n                        ok = true;\n                    }\n                }\n                if ok {\n                    kacc = bk;\n                    upacc = up;\n                    found2 = true;\n                }\n                bk = bk - 1;\n            }\n            if !found2 {\n                unreachable!();\n            }\n            let keep: i32 = gd - kacc;\n            let mut cd: Vec<i32> = Vec::new();\n            let mut jj8: i32 = 0;\n            while jj8 < keep {\n                cd.push(digs[jj8]);\n                jj8 = jj8 + 1;\n            }\n            if upacc {\n                let mut jj9: i32 = keep - 1;\n                let mut done2: bool = false;\n                while jj9 >= 0 && !done2 {\n                    if cd[jj9] == 9 {\n                        cd[jj9] = 0;\n                        jj9 = jj9 - 1;\n                    } else {\n                        cd[jj9] = cd[jj9] + 1;\n                        done2 = true;\n                    }\n                }\n                if !done2 {\n                    cd.push(0);\n                    let mut jj10: i32 = keep;\n                    while jj10 > 0 {\n                        cd[jj10] = cd[jj10 - 1];\n                        jj10 = jj10 - 1;\n                    }\n                    cd[0] = 1;\n                }\n            }\n            let mut out3: String = String::new();\n            if neg {\n                out3.push('-');\n            }\n            let dn3: i32 = cd.len() as i32;\n            if is_dbg == 1 {\n                out3.push((48 + cd[0]) as char);\n                let mut lpos: i32 = dn3 - 1;\n                while lpos > 0 && cd[lpos] == 0 {\n                    lpos = lpos - 1;\n                }\n                let mut jj11: i32 = 1;\n                while jj11 <= lpos {\n                    if jj11 == 1 {\n                        out3.push('.');\n                    }\n                    out3.push((48 + cd[jj11]) as char);\n                    jj11 = jj11 + 1;\n                }\n                let expv2: i32 = dn3 - 1 + kacc;\n                out3 = format!(\"{}e{}\", out3, expv2);\n            } else {\n                let mut jj12: i32 = 0;\n                while jj12 < dn3 {\n                    out3.push((48 + cd[jj12]) as char);\n                    jj12 = jj12 + 1;\n                }\n                let mut z2: i32 = 0;\n                while z2 < kacc {\n                    out3.push('0');\n                    z2 = z2 + 1;\n                }\n            }\n            return out3;\n        }\n        let n: i64 = ax as i64;\n        let mut ulp: i64 = 0;\n        if is32 == 1 {\n            let b32: i32 = f32_bits(ax as f32);\n            let nx32: f32 = f32::from_bits(b32 + 1);\n            ulp = (nx32 as f64 - ax) as i64;\n        } else {\n            let bb: i64 = f64_bits(ax);\n            let nx: f64 = f64::from_bits(bb + 1);\n            ulp = (nx - ax) as i64;\n        }\n        let half: i64 = ulp / 2;\n        let mant_even: bool = (n / ulp) % 2 == 0;\n        let mut dv0: i64 = 1;\n        let mut d: i32 = 1;\n        while dv0 <= n / 10 {\n            dv0 = dv0 * 10;\n            d = d + 1;\n        }\n        let mut fi: i64 = n;\n        let mut k: i32 = 0;\n        let mut found: bool = false;\n        let mut kk: i32 = d - 1;\n        while kk >= 0 && !found {\n            let mut div: i64 = 1;\n            let mut j: i32 = 0;\n            while j < kk {\n                div = div * 10;\n                j = j + 1;\n            }\n            let mut f2: i64 = n / div;\n            let r2: i64 = n - f2 * div;\n            let h2: i64 = div / 2;\n            if r2 > h2 {\n                f2 = f2 + 1;\n            } else if r2 == h2 {\n                if f2 % 2 != 0 {\n                    f2 = f2 + 1;\n                }\n            }\n            let cand: i64 = f2 * div;\n            let mut diff: i64 = cand - n;\n            if diff < 0 {\n                diff = 0 - diff;\n            }\n            let mut ok: bool = false;\n            if diff < half {\n                ok = true;\n            } else if diff == half {\n                if mant_even {\n                    ok = true;\n                }\n            }\n            if ok {\n                fi = f2;\n                k = kk;\n                found = true;\n            }\n            kk = kk - 1;\n        }\n        if !found {\n            unreachable!();\n        }\n        let mut dv: i64 = 1;\n        let mut df: i32 = 1;\n        while dv <= fi / 10 {\n            dv = dv * 10;\n            df = df + 1;\n        }\n        let mut out2: String = String::new();\n        if neg {\n            out2.push('-');\n        }\n        if is_dbg == 1 {\n            out2.push((48 + (fi / dv) as i32) as char);\n            let mut rem: i64 = fi - (fi / dv) * dv;\n            let mut dd: i64 = dv / 10;\n            let mut cnt: i32 = 0;\n            while dd >= 1 {\n                if cnt == 0 {\n                    out2.push('.');\n                }\n                out2.push((48 + (rem / dd) as i32) as char);\n                rem = rem - (rem / dd) * dd;\n                dd = dd / 10;\n                cnt = cnt + 1;\n            }\n            let expv: i32 = df - 1 + k;\n            out2 = format!(\"{}e{}\", out2, expv);\n        } else {\n            let mut v2: i64 = fi;\n            let mut dd2: i64 = dv;\n            while dd2 >= 1 {\n                out2.push((48 + (v2 / dd2) as i32) as char);\n                v2 = v2 - (v2 / dd2) * dd2;\n                dd2 = dd2 / 10;\n            }\n            let mut z: i32 = 0;\n            while z < k {\n                out2.push('0');\n                z = z + 1;\n            }\n        }\n        return out2;\n    }\n    if ax < 0.0001 {\n        let mut sm: String = __wrs_dbgsmall(ax, is32, is_dbg);\n        if neg {\n            sm = format!(\"-{}\", sm);\n        }\n        return sm;\n    }\n    if ax >= 10000000000000000.0 {\n        unreachable!();\n    }\n    let mut p: i32 = 0;\n    let mut m: i64 = 0;\n    let mut found: bool = false;\n    while p <= 16 && !found {\n        let mut sc: f64 = 1.0;\n        let mut k: i32 = 0;\n        while k < p {\n            sc = sc * 10.0;\n            k = k + 1;\n        }\n        let s: f64 = ax * sc;\n        if s < 9007199254740992.0 {\n            let mut fi: i64 = s as i64;\n            let fr: f64 = s - (fi as f64);\n            if fr > 0.5 {\n                fi = fi + 1;\n            } else if fr == 0.5 {\n                if fi % 2 != 0 {\n                    fi = fi + 1;\n                }\n            }\n            let rf: f64 = (fi as f64) / sc;\n            let mut hit: bool = false;\n            if is32 == 1 {\n                let a32: f32 = ax as f32;\n                let r32: f32 = rf as f32;\n                if a32 == r32 {\n                    hit = true;\n                }\n            } else {\n                if rf == ax {\n                    hit = true;\n                }\n            }\n            if hit {\n                found = true;\n                m = fi;\n            }\n        }\n        if !found {\n            p = p + 1;\n        }\n    }\n    if !found {\n        unreachable!();\n    }\n    let mut out: String = String::new();\n    let mut div: i64 = 1;\n    let mut k2: i32 = 0;\n    while k2 < p {\n        div = div * 10;\n        k2 = k2 + 1;\n    }\n    let ip: i64 = m / div;\n    let mut fp: i64 = m % div;\n    if neg {\n        out.push('-');\n    }\n    out = format!(\"{}{}\", out, ip);\n    if p == 0 {\n        if is_dbg == 1 {\n            out.push('.');\n            out.push('0');\n        }\n    } else {\n        out.push('.');\n        let mut dd: i64 = div / 10;\n        while dd >= 1 {\n            let dg: i64 = fp / dd;\n            out.push((48 + dg as i32) as char);\n            fp = fp - dg * dd;\n            dd = dd / 10;\n        }\n    }\n    out\n}\n\nfn __dbg_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 1)\n}\n\nfn __dbg_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 1)\n}\n\nfn __disp_f64(x: f64) -> String {\n    __dbg_float_parts(x, 0, 0)\n}\n\nfn __disp_f32(x: f32) -> String {\n    let xd: f64 = x as f64;\n    __dbg_float_parts(xd, 1, 0)\n}\n\n")
 }
 
 pub fn exp_float_helpers() -> String {
@@ -1306,7 +2814,14 @@ fn __exp_prec(x: f64, p: i32, is32: i32, upper: i32) -> String {
         neg = true;
     }
     if ax != 0.0 {
-        if ax < 0.0001 || ax >= 1.0e22 {
+        if ax < 0.0001 {
+            let mut smp: String = __wrs_precsmall(ax, p, upper);
+            if neg {
+                smp = format!(\"-{}\", smp);
+            }
+            return smp;
+        }
+        if ax >= 1.0e23 {
             unreachable!();
         }
     }
@@ -1541,88 +3056,109 @@ fn __exp_pE_f32(x: f32, p: i32) -> String {
     )
 }
 
-pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>) -> String {
+pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, specs: &Vec<String>) -> String {
     let mut out: String = String::new();
     let mut si: usize = 0;
     while si < prog.structs.len() {
         let sd: crate::ast::StructDecl = prog.structs[si].clone();
         if dbg_has(prog, sd.name.clone()) && dbg_struct_ok(prog, si, 0) {
-            let mut labels: String = String::new();
-            let mut args: String = String::new();
-            let mut fi: usize = 0;
-            while fi < sd.field_names.len() {
-                if fi > 0 {
-                    labels = format!("{}, ", labels);
-                    args = format!("{}, ", args);
+            let mut k: usize = 0;
+            while k <= specs.len() {
+                let mut spec: String = String::new();
+                if k > 0 {
+                    spec = specs[k - 1].clone();
                 }
-                let fname: String = sd.field_names[fi].clone();
-                labels = format!("{}{}: {{:?}}", labels, fname);
-                args = format!("{}x.{}", args, fname);
-                fi += 1;
-            }
-            out = format!(
-                "{}fn __dbg_{}(x: {}) -> String {{\n    format!(\"{} {{{{ {} }}}}\"\n    , {})\n}}\n\n",
-                out, sd.name, sd.name, sd.name, labels, args
-            );
-            let mut pbody: String = format!(
-                "fn __dbgp_{}(x: {}, ind: i32) -> String {{\n    let mut out: String = String::from(\"{} {{\\n\");\n",
-                sd.name, sd.name, sd.name
-            );
-            let mut fi2: usize = 0;
-            while fi2 < sd.field_names.len() {
-                let fname: String = sd.field_names[fi2].clone();
-                let mut cn: String = String::new();
-                let co: Option<String> = sd.field_custom[fi2].clone();
-                if let Some(x) = co {
-                    cn = x;
-                }
-                let mut ctag: String = String::new();
-                let fv: crate::ast::Ty = sd.field_vec[fi2];
-                let fvn_p: String = sd.field_vec_name[fi2].clone();
-                let fon_p: String = sd.field_opt_name[fi2].clone();
-                if fv != crate::ast::Ty::Unit {
-                    ctag = format!("vec_{}", container_ty_name(fv));
-                } else if !fvn_p.is_empty() {
-                    ctag = format!("vec_{}", fvn_p);
-                } else {
-                    let fo: crate::ast::Ty = sd.field_opt_elem[fi2];
-                    if fo != crate::ast::Ty::Unit {
-                        ctag = format!("opt_{}", container_ty_name(fo));
-                    } else if !fon_p.is_empty() {
-                        ctag = format!("opt_{}", fon_p);
+                let alt: bool = dbg_spec_alt(spec.as_str());
+                let ph: String = dbg_ph(spec.as_str());
+                let cfname: String = dbg_fn(sd.name.as_str(), spec.as_str());
+                let pfname: String = dbgp_fn(sd.name.as_str(), spec.as_str());
+                if k == 0 || !alt {
+                    let mut labels: String = String::new();
+                    let mut args: String = String::new();
+                    let mut fi: usize = 0;
+                    while fi < sd.field_names.len() {
+                        if fi > 0 {
+                            labels = format!("{}, ", labels);
+                            args = format!("{}, ", args);
+                        }
+                        let fname: String = sd.field_names[fi].clone();
+                        labels = format!("{}{}: {}", labels, fname, ph);
+                        args = format!("{}x.{}", args, fname);
+                        fi += 1;
                     }
-                }
-                if !ctag.is_empty() && container_exists(containers, ctag.clone()) {
-                    pbody = format!(
-                        "{}    let v{}: String = __dbgp_{}(x.{}, ind + 4);\n",
-                        pbody, fi2, ctag, fname
-                    );
-                    pbody = format!(
-                        "{}    out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
-                        pbody, fname, fi2
-                    );
-                } else if !cn.is_empty() && cn != "String" {
-                    pbody = format!(
-                        "{}    let v{}: String = __dbgp_{}(x.{}, ind + 4);\n",
-                        pbody, fi2, cn, fname
-                    );
-                    pbody = format!(
-                        "{}    out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
-                        pbody, fname, fi2
-                    );
-                } else {
-                    pbody = format!(
-                        "{}    out = format!(\"{{}}{{}}{}: {{:?}},\\n\", out, __dbg_pad(ind + 4), x.{});\n",
-                        pbody, fname, fname
+                    out = format!(
+                        "{}fn {}(x: {}) -> String {{\n    format!(\"{} {{{{ {} }}}}\"\n    , {})\n}}\n\n",
+                        out, cfname, sd.name, sd.name, labels, args
                     );
                 }
-                fi2 += 1;
+                if k == 0 || alt {
+                    let mut pbody: String = format!(
+                        "fn {}(x: {}, ind: i32) -> String {{\n    let mut out: String = String::from(\"{} {{\\n\");\n",
+                        pfname, sd.name, sd.name
+                    );
+                    let mut fi2: usize = 0;
+                    while fi2 < sd.field_names.len() {
+                        let fname: String = sd.field_names[fi2].clone();
+                        let mut cn: String = String::new();
+                        let co: Option<String> = sd.field_custom[fi2].clone();
+                        if let Some(x) = co {
+                            cn = x;
+                        }
+                        let mut ctag: String = String::new();
+                        let fv: crate::ast::Ty = sd.field_vec[fi2];
+                        let fvn_p: String = sd.field_vec_name[fi2].clone();
+                        let fon_p: String = sd.field_opt_name[fi2].clone();
+                        if fv != crate::ast::Ty::Unit {
+                            ctag = format!("vec_{}", container_ty_name(fv));
+                        } else if !fvn_p.is_empty() {
+                            ctag = format!("vec_{}", fvn_p);
+                        } else {
+                            let fo: crate::ast::Ty = sd.field_opt_elem[fi2];
+                            if fo != crate::ast::Ty::Unit {
+                                ctag = format!("opt_{}", container_ty_name(fo));
+                            } else if !fon_p.is_empty() {
+                                ctag = format!("opt_{}", fon_p);
+                            }
+                        }
+                        if !ctag.is_empty() && container_exists(containers, ctag.clone()) {
+                            pbody = format!(
+                                "{}    let v{}: String = {}(x.{}, ind + 4);\n",
+                                pbody, fi2, dbgp_fn(ctag.as_str(), spec.as_str()), fname
+                            );
+                            pbody = format!(
+                                "{}    out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                pbody, fname, fi2
+                            );
+                        } else if !cn.is_empty() && cn != "String" {
+                            pbody = format!(
+                                "{}    let v{}: String = {}(x.{}, ind + 4);\n",
+                                pbody, fi2, dbgp_fn(cn.as_str(), spec.as_str()), fname
+                            );
+                            pbody = format!(
+                                "{}    out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                pbody, fname, fi2
+                            );
+                        } else {
+                            let mut ln: String = format!(
+                                "{}    out = format!(\"{{}}{{}}{}: ",
+                                pbody, fname
+                            );
+                            ln = format!(
+                                "{}{},\\n\", out, __dbg_pad(ind + 4), x.{});\n",
+                                ln, ph, fname
+                            );
+                            pbody = ln;
+                        }
+                        fi2 += 1;
+                    }
+                    pbody = format!(
+                        "{}    out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n    out.push('}}');\n    out\n}}\n\n",
+                        pbody
+                    );
+                    out = format!("{}{}", out, pbody);
+                }
+                k += 1;
             }
-            pbody = format!(
-                "{}    out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n    out.push('}}');\n    out\n}}\n\n",
-                pbody
-            );
-            out = format!("{}{}", out, pbody);
         }
         si += 1;
     }
@@ -1636,182 +3172,208 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>) ->
             let cus: Vec<Option<String>> = ed.variant_custom_flat.clone();
             let ptys_len: usize = ed.variant_ptys_flat.len();
             let nvar: usize = ed.variant_name_flat.len();
-            let mut arms: String = String::new();
-            let mut vi: usize = 0;
-            while vi < nvar {
-                let vname: String = ed.variant_name_flat[vi].clone();
-                let p0: u32 = offs[vi];
-                let mut p1: u32 = ptys_len as u32;
-                if vi + 1 < offs.len() {
-                    p1 = offs[vi + 1];
+            let mut k: usize = 0;
+            while k <= specs.len() {
+                let mut spec: String = String::new();
+                if k > 0 {
+                    spec = specs[k - 1].clone();
                 }
-                let np: usize = (p1 - p0) as usize;
-                let n0: u32 = noff[vi];
-                let mut n1: u32 = nflat.len() as u32;
-                if vi + 1 < noff.len() {
-                    n1 = noff[vi + 1];
-                }
-                let nn: usize = (n1 - n0) as usize;
-                if nn == 0 {
-                    if np == 0 {
-                        arms = format!(
-                            "{}        {}::{} => {{ d = String::from(\"{}\"); }},\n",
-                            arms, ed.name, vname, vname
-                        );
-                    } else {
-                        let mut binds: String = String::new();
-                        let mut args: String = String::new();
-                        let mut qm: String = String::new();
-                        let mut pi: usize = 0;
-                        while pi < np {
-                            if pi > 0 {
-                                binds = format!("{}, ", binds);
-                                args = format!("{}, ", args);
-                                qm = format!("{}, ", qm);
-                            }
-                            binds = format!("{}a{}", binds, pi);
-                            args = format!("{}a{}", args, pi);
-                            qm = format!("{}{{:?}}", qm);
-                            pi += 1;
+                let alt: bool = dbg_spec_alt(spec.as_str());
+                let ph: String = dbg_ph(spec.as_str());
+                let cfname: String = dbg_fn(ed.name.as_str(), spec.as_str());
+                let pfname: String = dbgp_fn(ed.name.as_str(), spec.as_str());
+                if k == 0 || !alt {
+                    let mut arms: String = String::new();
+                    let mut vi: usize = 0;
+                    while vi < nvar {
+                        let vname: String = ed.variant_name_flat[vi].clone();
+                        let p0: u32 = offs[vi];
+                        let mut p1: u32 = ptys_len as u32;
+                        if vi + 1 < offs.len() {
+                            p1 = offs[vi + 1];
                         }
-                        arms = format!(
-                            "{}        {}::{}({}) => {{ d = format!(\"{}({})\", {}); }},\n",
-                            arms, ed.name, vname, binds, vname, qm, args
-                        );
-                    }
-                } else {
-                    let mut binds: String = String::new();
-                    let mut args: String = String::new();
-                    let mut labels: String = String::new();
-                    let mut fi: usize = 0;
-                    while fi < nn {
-                        let fname: String = nflat[(n0 as usize) + fi].clone();
-                        if fi > 0 {
-                            binds = format!("{}, ", binds);
-                            args = format!("{}, ", args);
-                            labels = format!("{}, ", labels);
+                        let np: usize = (p1 - p0) as usize;
+                        let n0: u32 = noff[vi];
+                        let mut n1: u32 = nflat.len() as u32;
+                        if vi + 1 < noff.len() {
+                            n1 = noff[vi + 1];
                         }
-                        binds = format!("{}{}", binds, fname);
-                        args = format!("{}{}", args, fname);
-                        labels = format!("{}{}: {{:?}}", labels, fname);
-                        fi += 1;
-                    }
-                    arms = format!(
-                        "{}        {}::{} {{ {} }} => {{ d = format!(\"{} {{{{ {} }}}}\"\n        , {}); }},\n",
-                        arms, ed.name, vname, binds, vname, labels, args
-                    );
-                }
-                vi += 1;
-            }
-            let mut parms: String = String::new();
-            let mut vj: usize = 0;
-            while vj < nvar {
-                let vname: String = ed.variant_name_flat[vj].clone();
-                let p0: u32 = offs[vj];
-                let mut p1: u32 = ptys_len as u32;
-                if vj + 1 < offs.len() {
-                    p1 = offs[vj + 1];
-                }
-                let np: usize = (p1 - p0) as usize;
-                let n0: u32 = noff[vj];
-                let mut n1: u32 = nflat.len() as u32;
-                if vj + 1 < noff.len() {
-                    n1 = noff[vj + 1];
-                }
-                let nn: usize = (n1 - n0) as usize;
-                if nn == 0 {
-                    if np == 0 {
-                        parms = format!(
-                            "{}        {}::{} => {{ out = String::from(\"{}\"); }},\n",
-                            parms, ed.name, vname, vname
-                        );
-                    } else {
-                        let mut binds: String = String::new();
-                        let mut plines: String = String::new();
-                        let mut pi: usize = 0;
-                        while pi < np {
-                            if pi > 0 {
-                                binds = format!("{}, ", binds);
-                            }
-                            binds = format!("{}a{}", binds, pi);
-                            let mut cn: String = String::new();
-                            let co: Option<String> = cus[(p0 as usize) + pi].clone();
-                            if let Some(x) = co {
-                                cn = x;
-                            }
-                            if !cn.is_empty() && cn != "String" {
-                                plines = format!(
-                                    "{}            let v{}: String = __dbgp_{}(a{}, ind + 4);\n",
-                                    plines, pi, cn, pi
-                                );
-                                plines = format!(
-                                    "{}            out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
-                                    plines, pi
+                        let nn: usize = (n1 - n0) as usize;
+                        if nn == 0 {
+                            if np == 0 {
+                                arms = format!(
+                                    "{}        {}::{} => {{ d = String::from(\"{}\"); }},\n",
+                                    arms, ed.name, vname, vname
                                 );
                             } else {
-                                plines = format!(
-                                    "{}            out = format!(\"{{}}{{}}{{:?}},\\n\", out, __dbg_pad(ind + 4), a{});\n",
-                                    plines, pi
+                                let mut binds: String = String::new();
+                                let mut args: String = String::new();
+                                let mut qm: String = String::new();
+                                let mut pi: usize = 0;
+                                while pi < np {
+                                    if pi > 0 {
+                                        binds = format!("{}, ", binds);
+                                        args = format!("{}, ", args);
+                                        qm = format!("{}, ", qm);
+                                    }
+                                    binds = format!("{}a{}", binds, pi);
+                                    args = format!("{}a{}", args, pi);
+                                    qm = format!("{}{}", qm, ph);
+                                    pi += 1;
+                                }
+                                arms = format!(
+                                    "{}        {}::{}({}) => {{ d = format!(\"{}({})\", {}); }},\n",
+                                    arms, ed.name, vname, binds, vname, qm, args
                                 );
                             }
-                            pi += 1;
-                        }
-                        parms = format!(
-                            "{}        {}::{}({}) => {{\n            out = String::from(\"{}(\\n\");\n{}            out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n            out.push(')');\n        }},\n",
-                            parms, ed.name, vname, binds, vname, plines
-                        );
-                    }
-                } else {
-                    let mut binds: String = String::new();
-                    let mut flines: String = String::new();
-                    let mut fi: usize = 0;
-                    while fi < nn {
-                        let fname: String = nflat[(n0 as usize) + fi].clone();
-                        if fi > 0 {
-                            binds = format!("{}, ", binds);
-                        }
-                        binds = format!("{}{}", binds, fname);
-                        let mut cn: String = String::new();
-                        let co: Option<String> = cus[(p0 as usize) + fi].clone();
-                        if let Some(x) = co {
-                            cn = x;
-                        }
-                        if !cn.is_empty() && cn != "String" {
-                            flines = format!(
-                                "{}            let v{}: String = __dbgp_{}({}, ind + 4);\n",
-                                flines, fi, cn, fname
-                            );
-                            flines = format!(
-                                "{}            out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
-                                flines, fname, fi
-                            );
                         } else {
-                            flines = format!(
-                                "{}            out = format!(\"{{}}{{}}{}: {{:?}},\\n\", out, __dbg_pad(ind + 4), {});\n",
-                                flines, fname, fname
+                            let mut binds: String = String::new();
+                            let mut args: String = String::new();
+                            let mut labels: String = String::new();
+                            let mut fi: usize = 0;
+                            while fi < nn {
+                                let fname: String = nflat[(n0 as usize) + fi].clone();
+                                if fi > 0 {
+                                    binds = format!("{}, ", binds);
+                                    args = format!("{}, ", args);
+                                    labels = format!("{}, ", labels);
+                                }
+                                binds = format!("{}{}", binds, fname);
+                                args = format!("{}{}", args, fname);
+                                labels = format!("{}{}: {}", labels, fname, ph);
+                                fi += 1;
+                            }
+                            arms = format!(
+                                "{}        {}::{} {{ {} }} => {{ d = format!(\"{} {{{{ {} }}}}\"\n        , {}); }},\n",
+                                arms, ed.name, vname, binds, vname, labels, args
                             );
                         }
-                        fi += 1;
+                        vi += 1;
                     }
-                    parms = format!(
-                        "{}        {}::{} {{ {} }} => {{\n            out = String::from(\"{} {{\\n\");\n{}            out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n            out.push('}}');\n        }},\n",
-                        parms, ed.name, vname, binds, vname, flines
+                    out = format!(
+                        "{}fn {}(x: {}) -> String {{\n    let mut d: String = String::new();\n    match x {{\n{}    }}\n    d\n}}\n\n",
+                        out, cfname, ed.name, arms
                     );
                 }
-                vj += 1;
+                if k == 0 || alt {
+                    let mut parms: String = String::new();
+                    let mut vj: usize = 0;
+                    while vj < nvar {
+                        let vname: String = ed.variant_name_flat[vj].clone();
+                        let p0: u32 = offs[vj];
+                        let mut p1: u32 = ptys_len as u32;
+                        if vj + 1 < offs.len() {
+                            p1 = offs[vj + 1];
+                        }
+                        let np: usize = (p1 - p0) as usize;
+                        let n0: u32 = noff[vj];
+                        let mut n1: u32 = nflat.len() as u32;
+                        if vj + 1 < noff.len() {
+                            n1 = noff[vj + 1];
+                        }
+                        let nn: usize = (n1 - n0) as usize;
+                        if nn == 0 {
+                            if np == 0 {
+                                parms = format!(
+                                    "{}        {}::{} => {{ out = String::from(\"{}\"); }},\n",
+                                    parms, ed.name, vname, vname
+                                );
+                            } else {
+                                let mut binds: String = String::new();
+                                let mut plines: String = String::new();
+                                let mut pi: usize = 0;
+                                while pi < np {
+                                    if pi > 0 {
+                                        binds = format!("{}, ", binds);
+                                    }
+                                    binds = format!("{}a{}", binds, pi);
+                                    let mut cn: String = String::new();
+                                    let co: Option<String> = cus[(p0 as usize) + pi].clone();
+                                    if let Some(x) = co {
+                                        cn = x;
+                                    }
+                                    if !cn.is_empty() && cn != "String" {
+                                        plines = format!(
+                                            "{}            let v{}: String = {}(a{}, ind + 4);\n",
+                                            plines, pi, dbgp_fn(cn.as_str(), spec.as_str()), pi
+                                        );
+                                        plines = format!(
+                                            "{}            out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                            plines, pi
+                                        );
+                                    } else {
+                                        let mut ln: String = format!(
+                                            "{}            out = format!(\"{{}}{{}}{}",
+                                            plines, ph
+                                        );
+                                        ln = format!(
+                                            "{},\\n\", out, __dbg_pad(ind + 4), a{});\n",
+                                            ln, pi
+                                        );
+                                        plines = ln;
+                                    }
+                                    pi += 1;
+                                }
+                                parms = format!(
+                                    "{}        {}::{}({}) => {{\n            out = String::from(\"{}(\\n\");\n{}            out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n            out.push(')');\n        }},\n",
+                                    parms, ed.name, vname, binds, vname, plines
+                                );
+                            }
+                        } else {
+                            let mut binds: String = String::new();
+                            let mut flines: String = String::new();
+                            let mut fi: usize = 0;
+                            while fi < nn {
+                                let fname: String = nflat[(n0 as usize) + fi].clone();
+                                if fi > 0 {
+                                    binds = format!("{}, ", binds);
+                                }
+                                binds = format!("{}{}", binds, fname);
+                                let mut cn: String = String::new();
+                                let co: Option<String> = cus[(p0 as usize) + fi].clone();
+                                if let Some(x) = co {
+                                    cn = x;
+                                }
+                                if !cn.is_empty() && cn != "String" {
+                                    flines = format!(
+                                        "{}            let v{}: String = {}({}, ind + 4);\n",
+                                        flines, fi, dbgp_fn(cn.as_str(), spec.as_str()), fname
+                                    );
+                                    flines = format!(
+                                        "{}            out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                        flines, fname, fi
+                                    );
+                                } else {
+                                    let mut ln: String = format!(
+                                        "{}            out = format!(\"{{}}{{}}{}: ",
+                                        flines, fname
+                                    );
+                                    ln = format!(
+                                        "{}{},\\n\", out, __dbg_pad(ind + 4), {});\n",
+                                        ln, ph, fname
+                                    );
+                                    flines = ln;
+                                }
+                                fi += 1;
+                            }
+                            parms = format!(
+                                "{}        {}::{} {{ {} }} => {{\n            out = String::from(\"{} {{\\n\");\n{}            out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n            out.push('}}');\n        }},\n",
+                                parms, ed.name, vname, binds, vname, flines
+                            );
+                        }
+                        vj += 1;
+                    }
+                    out = format!(
+                        "{}fn {}(x: {}, ind: i32) -> String {{\n    let mut out: String = String::new();\n    match x {{\n{}    }}\n    out\n}}\n\n",
+                        out, pfname, ed.name, parms
+                    );
+                }
+                k += 1;
             }
-            out = format!(
-                "{}fn __dbg_{}(x: {}) -> String {{\n    let mut d: String = String::new();\n    match x {{\n{}    }}\n    d\n}}\n\n",
-                out, ed.name, ed.name, arms
-            );
-            out = format!(
-                "{}fn __dbgp_{}(x: {}, ind: i32) -> String {{\n    let mut out: String = String::new();\n    match x {{\n{}    }}\n    out\n}}\n\n",
-                out, ed.name, ed.name, parms
-            );
         }
         ei += 1;
     }
-    out = format!("{}{}", out, container_helpers(prog, containers));
+    out = format!("{}{}", out, container_helpers(prog, containers, specs));
     out
 }
 

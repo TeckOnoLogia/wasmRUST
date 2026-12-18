@@ -1,16 +1,16 @@
 {
   "schema": 1,
   "kind": "j5-budgets",
-  "generated": "2026-12-11T19:38:46.183Z",
+  "generated": "2026-12-18T20:51:01.068Z",
   "corpus": 454,
   "checks": {
     "corpus_compile_ms": {
-      "value": 8015,
+      "value": 9945,
       "budget": 60000,
       "ok": true
     },
     "max_module_bytes": {
-      "value": 36362,
+      "value": 54712,
       "budget": 20971520,
       "ok": true,
       "file": "examples/rust100/format_float_mid_range.rs"
@@ -26,7 +26,7 @@
       "ok": true
     },
     "guest_peak_mib": {
-      "value": 1301,
+      "value": 1293,
       "budget": 2048,
       "ok": true,
       "source": "compat/arena-stage.json"

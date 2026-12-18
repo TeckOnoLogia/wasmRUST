@@ -429,7 +429,12 @@ fn main() {
                 return;
             }
             let t0 = Instant::now();
-            let prog = match compiler::parser::parse(&src) {
+            let pr = if stage == "parse" {
+                compiler::parser::parse(&src)
+            } else {
+                compiler::prepare(&src)
+            };
+            let prog = match pr {
                 Ok(p) => p,
                 Err(e) => {
                     println!("parse-err {}:{} {}", e.line, e.col, e.msg);

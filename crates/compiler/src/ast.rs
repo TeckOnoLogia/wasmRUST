@@ -287,6 +287,11 @@ pub enum Stmt {
         names: Vec<String>,
         mutable: bool,
         init: Box<Expr>,
+        ty_ann: Option<String>,
+    },
+    AssignTuple {
+        names: Vec<String>,
+        value: Box<Expr>,
     },
     StoreIndex {
         var: String,

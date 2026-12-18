@@ -16564,11 +16564,12 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
-fn fs_error_ok_bind_lehnt_ab() {
+fn fs_error_ok_bind_liest_inhalt() {
     let src = r#"
 use std::fs;
 #[no_mangle]
 pub extern "C" fn run(n: i32) -> i32 {
+    fs::write("x.txt", "abcd");
     let mut r: i32 = 0;
     match fs::read_to_string("x.txt") {
         Ok(s) => { r = s.len() as i32; }
@@ -16577,8 +16578,27 @@ pub extern "C" fn run(n: i32) -> i32 {
     r + n * 0
 }
 "#;
-    let e = compiler::compile(src).expect_err("Ok-bind muss abgelehnt werden");
-    assert!(e.msg.contains("Ok(_)"), "msg: {}", e.msg);
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fsokbind.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fsokbind.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -18653,7 +18673,7 @@ pub extern "C" fn run(n: i32) -> i32 {
     if env::var_os("WASMRUST_MISSING").is_none() { r += 4; }
     if env::args().count() == 0 { r += 8; }
     if env::args_os().next().is_none() { r += 16; }
-    if env::current_dir().is_err() { r += 32; }
+    if env::current_dir().is_ok() { r += 32; }
     let e = io::Error::from(ErrorKind::NotFound);
     if e.kind() == ErrorKind::NotFound { r += 64; }
     let raw = io::Error::from_raw_os_error(2);
@@ -22855,9 +22875,9 @@ pub extern "C" fn run(n: i32) -> i32 { f(n) }
     let wasm = compiler::compile(src).expect("compilen");
     let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
     std::fs::create_dir_all(&dir).expect("tmp");
-    let wp = dir.join("floatexpprec.wasm");
+    let wp = dir.join("floatexpb.wasm");
     std::fs::write(&wp, &wasm).expect("write wasm");
-    let js = dir.join("floatexpprec.cjs");
+    let js = dir.join("floatexpb.cjs");
     let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
                   WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
                   console.log([e.run(0),e.run(3)].join(' '));});";
@@ -24136,6 +24156,22181 @@ pub extern "C" fn run(n: i32) -> i32 { f(n) }
     assert_eq!(
         String::from_utf8_lossy(&out.stdout).trim(),
         "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_terminator_next_last_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aa,bb,");
+    if s.split_terminator(",").next() == Some("aa") { m = m + 1; }
+    if s.split_terminator(",").last() == Some("bb") { m = m + 2; }
+    if s.split_terminator(",").last() != Some("") { m = m + 4; }
+    let t: String = String::from("aa,bb");
+    if t.split_terminator(",").last() == Some("bb") { m = m + 8; }
+    if t.split_terminator(",").next() == Some("aa") { m = m + 16; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.split_terminator(",").last() { r = x.len() as i32; }
+    if r == 2 { m = m + 32; }
+    let e: String = String::new();
+    if e.split_terminator(",").next() == Some("") { m = m + 64; }
+    if e.split_terminator(",").last() == Some("") { m = m + 128; }
+    let c: String = String::from(",");
+    if c.split_terminator(",").next() == Some("") { m = m + 256; }
+    if c.split_terminator(",").last() == Some("") { m = m + 512; }
+    let u: String = String::from("only");
+    if u.split_terminator(",").last() == Some("only") { m = m + 1024; }
+    if u.split_terminator(",").next() == Some("only") { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splittermnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splittermnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3903 3903",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_bytes_position_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("alpha,beta");
+    if let Some(i) = s.chars().position(|c| c == ',') { if i == 5 { m = m + 1; } }
+    if s.chars().position(|c| c == ',') == Some(5) { m = m + 2; }
+    if s.chars().position(|c| c == 'z') == None { m = m + 4; }
+    if s.chars().position(|c| c == 'a').is_some() { m = m + 8; }
+    if s.chars().position(|c| c == 'z').is_none() { m = m + 16; }
+    let mut r: i32 = 0;
+    if let Some(i) = s.bytes().position(|b| b == 98) { r = i as i32; }
+    if r == 6 { m = m + 32; }
+    if s.bytes().position(|b| b == 44) == Some(5) { m = m + 64; }
+    let e: String = String::new();
+    if e.chars().position(|c| c == 'a') == None { m = m + 128; }
+    if e.bytes().position(|b| b == 0) == None { m = m + 256; }
+    if s.chars().position(|c| c == 'p' && c == 'q') == None { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charsbytespos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charsbytespos.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn bytes_rposition_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("alpha,beta,gamma");
+    if s.bytes().rposition(|b| b == 44) == Some(10) { m = m + 1; }
+    if let Some(i) = s.bytes().rposition(|b| b == 97) { if i == 15 { m = m + 2; } }
+    if s.bytes().rposition(|b| b == 122) == None { m = m + 4; }
+    if s.bytes().rposition(|b| b == 108).is_some() { m = m + 8; }
+    if s.bytes().rposition(|b| b == 122).is_none() { m = m + 16; }
+    let e: String = String::new();
+    if e.bytes().rposition(|b| b == 97) == None { m = m + 32; }
+    let t: String = String::from("zzz");
+    if t.bytes().rposition(|b| b == 122) == Some(2) { m = m + 64; }
+    if s.bytes().rposition(|b| b == 109) == Some(14) { m = m + 128; }
+    if s.bytes().rposition(|b| b == 97 && b == 98) == None { m = m + 256; }
+    if s.bytes().rposition(|b| b == 103) == Some(11) { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("bytesrpos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("bytesrpos.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_splitn_rsplitn_next_last_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.splitn(2, ",").next() == Some("a") { m = m + 1; }
+    if s.splitn(2, ",").last() == Some("b,c") { m = m + 2; }
+    if s.rsplitn(2, ",").next() == Some("c") { m = m + 4; }
+    if s.rsplitn(2, ",").last() == Some("a,b") { m = m + 8; }
+    let t: String = String::from("a,b");
+    if t.splitn(0, ",").next() == None { m = m + 16; }
+    if t.splitn(1, ",").last() == Some("a,b") { m = m + 32; }
+    if t.rsplitn(1, ",").next() == Some("a,b") { m = m + 64; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.rsplitn(3, ",").last() { r = x.len() as i32; }
+    if r == 1 { m = m + 128; }
+    if s.splitn(3, ",").last() == Some("c") { m = m + 256; }
+    if s.rsplitn(3, ",").last() == Some("a") { m = m + 512; }
+    if s.splitn(2, ",").last().is_some() { m = m + 1024; }
+    if s.splitn(0, ",").next().is_none() { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitnnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitnnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_split_nth_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.split(",").nth(0) == Some("a") { m = m + 1; }
+    if s.split(",").nth(1) == Some("b") { m = m + 2; }
+    if s.split(",").nth(2) == Some("c") { m = m + 4; }
+    if s.split(",").nth(3) == None { m = m + 8; }
+    if s.split(",").nth(9) == None { m = m + 16; }
+    if s.split(",").nth(1) != Some("z") { m = m + 32; }
+    if s.split(",").nth(0).is_some() { m = m + 64; }
+    if s.split(",").nth(5).is_none() { m = m + 128; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.split(",").nth(2) { r = x.len() as i32; }
+    if r == 1 { m = m + 256; }
+    let k: usize = 1;
+    if s.split(",").nth(k) == Some("b") { m = m + 512; }
+    let e: String = String::new();
+    if e.split(",").nth(0) == Some("") { m = m + 1024; }
+    if e.split(",").nth(1) == None { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_lines_split_nth_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("aa
+bb
+cc");
+    if s.lines().nth(0) == Some("aa") { m = m + 1; }
+    if s.lines().nth(1) == Some("bb") { m = m + 2; }
+    if s.lines().nth(2) == Some("cc") { m = m + 4; }
+    if s.lines().nth(3) == None { m = m + 8; }
+    if s.lines().nth(1).is_some() { m = m + 16; }
+    if s.lines().nth(9).is_none() { m = m + 32; }
+    let t: String = String::from("aa bb  cc");
+    if t.split_whitespace().nth(0) == Some("aa") { m = m + 64; }
+    if t.split_whitespace().nth(2) == Some("cc") { m = m + 128; }
+    if t.split_whitespace().nth(3) == None { m = m + 256; }
+    let u: String = String::from("a,b,");
+    if u.split_terminator(",").nth(1) == Some("b") { m = m + 512; }
+    if u.split_terminator(",").nth(2) == None { m = m + 1024; }
+    let mut r: i32 = 0;
+    if let Some(x) = t.split_whitespace().nth(1) { r = x.len() as i32; }
+    if r == 2 { m = m + 2048; }
+    let k: usize = 1;
+    if u.split_terminator(",").nth(k) == Some("b") { m = m + 4096; }
+    let e: String = String::new();
+    if e.lines().nth(0) == None { m = m + 8192; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("linesplitnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("linesplitnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_rsplit_next_last_nth_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.rsplit(",").next() == Some("c") { m = m + 1; }
+    if s.rsplit(",").last() == Some("a") { m = m + 2; }
+    if s.rsplit(",").nth(1) == Some("b") { m = m + 4; }
+    if s.rsplit(",").nth(0) == Some("c") { m = m + 8; }
+    if s.rsplit(",").nth(2) == Some("a") { m = m + 16; }
+    if s.rsplit(",").nth(9) == None { m = m + 32; }
+    if s.rsplit(",").next() != Some("a") { m = m + 64; }
+    if s.rsplit(",").nth(1).is_some() { m = m + 128; }
+    if s.rsplit(",").nth(9).is_none() { m = m + 256; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.rsplit(",").nth(2) { r = x.len() as i32; }
+    if r == 1 { m = m + 512; }
+    let t: String = String::from("a,b,");
+    if t.rsplit(",").next() == Some("") { m = m + 1024; }
+    if t.rsplit(",").last() == Some("a") { m = m + 2048; }
+    let e: String = String::new();
+    if e.rsplit(",").next() == Some("") { m = m + 4096; }
+    if e.rsplit(",").last() == Some("") { m = m + 8192; }
+    let k: usize = 1;
+    if s.rsplit(",").nth(k) == Some("b") { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("rsplitnextlastnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("rsplitnextlastnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_rsplit_terminator_next_last_nth_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,");
+    if s.rsplit_terminator(",").next() == Some("b") { m = m + 1; }
+    if s.rsplit_terminator(",").last() == Some("a") { m = m + 2; }
+    if s.rsplit_terminator(",").nth(0) == Some("b") { m = m + 4; }
+    if s.rsplit_terminator(",").nth(1) == Some("a") { m = m + 8; }
+    if s.rsplit_terminator(",").nth(2) == None { m = m + 16; }
+    if s.rsplit_terminator(",").next() != Some("a") { m = m + 32; }
+    if s.rsplit_terminator(",").nth(1).is_some() { m = m + 64; }
+    if s.rsplit_terminator(",").nth(5).is_none() { m = m + 128; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.rsplit_terminator(",").last() { r = x.len() as i32; }
+    if r == 1 { m = m + 256; }
+    let t: String = String::from("a,b");
+    if t.rsplit_terminator(",").next() == Some("b") { m = m + 512; }
+    if t.rsplit_terminator(",").last() == Some("a") { m = m + 1024; }
+    let u: String = String::from("a,,b");
+    if u.rsplit_terminator(",").nth(2) == Some("") { m = m + 2048; }
+    let e: String = String::new();
+    if e.rsplit_terminator(",").next() == None { m = m + 4096; }
+    if e.rsplit_terminator(",").last() == None { m = m + 8192; }
+    let k: usize = 1;
+    if s.rsplit_terminator(",").nth(k) == Some("a") { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("rsplittermnextlastnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("rsplittermnextlastnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "30719 30719",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_rev_position_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.chars().rev().position(|c| c == ',') == Some(1) { m = m + 1; }
+    if s.chars().rev().position(|c| c == 'c') == Some(0) { m = m + 2; }
+    if s.chars().rev().position(|c| c == 'a') == Some(4) { m = m + 4; }
+    if s.chars().rev().position(|c| c == 'z') == None { m = m + 8; }
+    if s.chars().rev().position(|c| c == 'c').is_some() { m = m + 16; }
+    if s.chars().rev().position(|c| c == 'z').is_none() { m = m + 32; }
+    let d: String = String::from("abca");
+    if d.chars().rev().position(|c| c == 'a') == Some(0) { m = m + 64; }
+    let q: String = String::from("zzz");
+    if q.chars().rev().position(|c| c == 'z') == Some(0) { m = m + 128; }
+    let mut r: i32 = 0;
+    if let Some(i) = s.chars().rev().position(|c| c == ',') { r = i as i32; }
+    if r == 1 { m = m + 256; }
+    if s.bytes().rev().position(|b| b == 98) == Some(3) { m = m + 512; }
+    if s.bytes().rev().position(|b| b == 99) == Some(0) { m = m + 1024; }
+    let e: String = String::new();
+    if e.chars().rev().position(|c| c == 'a') == None { m = m + 2048; }
+    if e.bytes().rev().position(|b| b == 0) == None { m = m + 4096; }
+    if s.chars().rev().position(|c| c == ',' && c == 'x') == None { m = m + 8192; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charsrevpos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charsrevpos.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15871 15871",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_position_compare_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 2, 7, 2, 9];
+    if v.iter().position(|x| *x == 2) == Some(1) { m = m + 1; }
+    if v.iter().rposition(|x| *x == 2) == Some(3) { m = m + 2; }
+    if v.iter().position(|x| *x == 9) == Some(4) { m = m + 4; }
+    if v.iter().rposition(|x| *x == 5) == Some(0) { m = m + 8; }
+    if v.iter().position(|x| *x == 42) == None { m = m + 16; }
+    if v.iter().rposition(|x| *x == 42) == None { m = m + 32; }
+    if v.iter().position(|x| *x == 2) != Some(9) { m = m + 64; }
+    let mut r: i32 = 0;
+    if let Some(i) = v.iter().rposition(|x| *x == 2) { r = i as i32; }
+    if r == 3 { m = m + 128; }
+    let s: Vec<String> = vec![String::from("aa"), String::from("bb")];
+    if s.iter().position(|x| x == "bb") == Some(1) { m = m + 256; }
+    if s.iter().rposition(|x| x == "aa") == Some(0) { m = m + 512; }
+    let e: Vec<i32> = Vec::new();
+    if e.iter().position(|x| *x == 1) == None { m = m + 1024; }
+    if e.iter().rposition(|x| *x == 1) == None { m = m + 2048; }
+    let w: Vec<i32> = vec![4];
+    if w.iter().position(|x| *x == 4) == Some(0) { m = m + 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veciterposcmp.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veciterposcmp.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_matches_next_last_nth_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    if s.matches(",").next() == Some(",") { m = m + 1; }
+    if s.matches(",").last() == Some(",") { m = m + 2; }
+    if s.matches(",").nth(0) == Some(",") { m = m + 4; }
+    if s.matches(",").nth(1) == Some(",") { m = m + 8; }
+    if s.matches(",").nth(2) == None { m = m + 16; }
+    if s.matches(",").next() != Some("x") { m = m + 32; }
+    if s.matches(",").nth(1).is_some() { m = m + 64; }
+    if s.matches(",").nth(5).is_none() { m = m + 128; }
+    let mut r: i32 = 0;
+    if let Some(x) = s.matches(",").last() { r = x.len() as i32; }
+    if r == 1 { m = m + 256; }
+    let a: String = String::from("aaa");
+    if a.matches("aa").nth(1) == None { m = m + 512; }
+    if a.matches("aa").next() == Some("aa") { m = m + 1024; }
+    let t: String = String::from("abab");
+    if t.matches("ab").nth(1) == Some("ab") { m = m + 2048; }
+    let e: String = String::new();
+    if e.matches(",").next() == None { m = m + 4096; }
+    if e.matches(",").last() == None { m = m + 8192; }
+    let k: usize = 1;
+    if s.matches(",").nth(k) == Some(",") { m = m + 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchesnextlastnth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchesnextlastnth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_rsplit_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    let mut r: String = String::new();
+    for x in s.rsplit(",") { r.push_str(x); }
+    if r == "cba" { m = m + 1; }
+    let mut i: i32 = 0;
+    for x in s.rsplit(",") {
+        if i == 0 && x == "c" { m = m + 2; }
+        i = i + 1;
+    }
+    if i == 3 { m = m + 4; }
+    let t: String = String::from("a,b,");
+    let mut r2: String = String::new();
+    for x in t.rsplit(",") { r2.push_str(x); r2.push_str("|"); }
+    if r2 == "|b|a|" { m = m + 8; }
+    let u: String = String::from("only");
+    let mut cnt: i32 = 0;
+    for x in u.rsplit(",") { cnt = cnt + x.len() as i32; }
+    if cnt == 4 { m = m + 16; }
+    let e: String = String::new();
+    let mut cnt2: i32 = 0;
+    for x in e.rsplit(",") { cnt2 = cnt2 + x.len() as i32; }
+    if cnt2 == 0 { m = m + 32; }
+    let mut m2: i32 = 0;
+    for x in s.rsplit(",") { if x == "b" { m2 = 1; } }
+    if m2 == 1 { m = m + 64; }
+    let v: String = String::from("x:y:z");
+    let mut r3: String = String::new();
+    for x in v.rsplit(":") { r3.push_str(x); }
+    if r3 == "zyx" { m = m + 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forrsplit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forrsplit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_join_compare_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("a"), String::from("b"), String::from("c")];
+    if v.join(",") == "a,b,c" { m = m + 1; }
+    if v.join("") == "abc" { m = m + 2; }
+    if v.join("::") == "a::b::c" { m = m + 4; }
+    if v.join(",") != "x" { m = m + 8; }
+    if v.join(",").len() == 5 { m = m + 16; }
+    let s: String = String::from("x,y");
+    let p: Vec<&str> = s.split(',').collect();
+    if p.join("-") == "x-y" { m = m + 32; }
+    let one: Vec<String> = vec![String::from("only")];
+    if one.join(",") == "only" { m = m + 64; }
+    let e: Vec<String> = Vec::new();
+    if e.join(",") == "" { m = m + 128; }
+    let mut r: String = String::new();
+    r.push_str(&v.join("+"));
+    if r == "a+b+c" { m = m + 256; }
+    let q: Vec<String> = vec![String::from("p"), String::from("q")];
+    if q.join("|") == "p|q" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vecjoincompare.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vecjoincompare.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_display_magnitude_1e22_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: String = format!("{}", 1e22);
+    if a == "10000000000000000000000" { m = m + 1; }
+    let b: String = format!("{:?}", 1e22);
+    if b == "1e22" { m = m + 2; }
+    let c: String = format!("{:e}", 1e22);
+    if c == "1e22" { m = m + 4; }
+    let d: String = format!("{}", 1.5e22);
+    if d == "15000000000000000000000" { m = m + 8; }
+    let e: String = format!("{:?}", 1.5e22);
+    if e == "1.5e22" { m = m + 16; }
+    let g: String = format!("{}", 9.9e22);
+    if g == "99000000000000000000000" { m = m + 32; }
+    let h: String = format!("{:?}", 9.9e22);
+    if h == "9.9e22" { m = m + 64; }
+    let i: String = format!("{}", -2.5e22);
+    if i == "-25000000000000000000000" { m = m + 128; }
+    let j: String = format!("{:e}", 1.2345678901234568e22);
+    if j == "1.2345678901234568e22" { m = m + 256; }
+    let k: String = format!("{:?}", 4.2e22);
+    if k == "4.2e22" { m = m + 512; }
+    let l: String = format!("{}", 8.5e22);
+    if l == "85000000000000000000000" { m = m + 1024; }
+    let p: String = format!("{}", 1.0e21);
+    if p == "1000000000000000000000" { m = m + 2048; }
+    let q: String = format!("{:?}", 1e22f32);
+    if q == "1e22" { m = m + 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatmag1e22.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatmag1e22.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_fmt_precision_1e22_rustc_parity() {
+    let src = r##"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s0: String = format!("{:.0}", 9.9e22);
+    if s0 == "99000000000000002097152" { m = m + 1; }
+    let s1: String = format!("{:.1}", -2.5e22);
+    if s1 == "-24999999999999997902848.0" { m = m + 2; }
+    let s2: String = format!("{:.2}", 1e22);
+    if s2 == "10000000000000000000000.00" { m = m + 4; }
+    let s3: String = format!("{:.2}", 1.5e22);
+    if s3 == "15000000000000000000000.00" { m = m + 8; }
+    let s4: String = format!("{:.3}", 4.2e22);
+    if s4 == "41999999999999995805696.000" { m = m + 16; }
+    let s5: String = format!("{:.0}", 1e22);
+    if s5 == "10000000000000000000000" { m = m + 32; }
+    let s6: String = format!("{:.5}", 2.5e22);
+    if s6 == "24999999999999997902848.00000" { m = m + 64; }
+    let s7: String = format!("{:.4}", 8.5e22);
+    if s7 == "84999999999999997902848.0000" { m = m + 128; }
+    let s8: String = format!("{:.2}", 7.77e22);
+    if s8 == "77700000000000007340032.00" { m = m + 256; }
+    let s9: String = format!("{:.1}", 1e22);
+    if s9 == "10000000000000000000000.0" { m = m + 512; }
+    let s10: String = format!("{:.2}", 1e21);
+    if s10 == "1000000000000000000000.00" { m = m + 1024; }
+    let s11: String = format!("{:.2}", 1.25e22);
+    if s11 == "12499999999999998951424.00" { m = m + 2048; }
+    let s12: String = format!("{:.2}", 1e22f32);
+    if s12 == "9999999778196308361216.00" { m = m + 4096; }
+    let s13: String = format!("{:.0}", -1e22);
+    if s13 == "-10000000000000000000000" { m = m + 8192; }
+    m + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatfmtprec1e22.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatfmtprec1e22.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_fmt_precision_big_magnitude_rustc_parity() {
+    let src = r##"
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s0: String = format!("{:.2}", 1e23);
+    if s0 == "99999999999999991611392.00" { m = m + 1; }
+    let s1: String = format!("{:.0}", 1e23);
+    if s1 == "99999999999999991611392" { m = m + 2; }
+    let s2: String = format!("{:.2}", 1.5e25);
+    if s2 == "15000000000000000285212672.00" { m = m + 4; }
+    let s3: String = format!("{:.5}", 9.9e30);
+    if s3 == "9900000000000000225005283573760.00000" { m = m + 8; }
+    let s4: String = format!("{:.2}", -2.5e23);
+    if s4 == "-249999999999999995805696.00" { m = m + 16; }
+    let s5: String = format!("{:.0}", 1e100);
+    if s5 == "10000000000000000159028911097599180468360808563945281389781327557747838772170381060813469985856815104" { m = m + 32; }
+    let s6: String = format!("{:.2}", 1.7976931348623157e308);
+    if s6 == "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.00" { m = m + 64; }
+    let s7: String = format!("{:.1}", 5.5e40);
+    if s7 == "54999999999999997439582787697318056427520.0" { m = m + 128; }
+    let s8: String = format!("{:.2}", 1e300);
+    if s8 == "1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160.00" { m = m + 256; }
+    m + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatfmtbig.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatfmtbig.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn env_var_unwrap_or_default_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = std::env::var("WRS_UNSET_XYZ").unwrap_or_default();
+    if s == "" { m = m + 1; }
+    if s.len() == 0 { m = m + 2; }
+    if s.is_empty() { m = m + 4; }
+    let t: String = format!("[{}]", s);
+    if t == "[]" { m = m + 8; }
+    let mut r: String = String::from("a");
+    r.push_str(&s);
+    if r == "a" { m = m + 16; }
+    if s != "x" { m = m + 32; }
+    let u: String = s.clone();
+    if u == "" { m = m + 64; }
+    let w: String = std::env::var("WRS_UNSET_ABC").unwrap_or_default();
+    if w.len() == 0 { m = m + 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("envuwd.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("envuwd.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_to_owned_identity_rustc_parity() {
+    let src = r##"
+struct P { s: String }
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("ab");
+    let x: String = s.to_owned();
+    if x == "ab" { m = m + 1; }
+    if s.to_owned() == "ab" { m = m + 2; }
+    if s.to_owned() != "x" { m = m + 4; }
+    if s.to_owned().len() == 2 { m = m + 8; }
+    let mut r: String = String::from("z");
+    r.push_str(&s.to_owned());
+    if r == "zab" { m = m + 16; }
+    let t: String = format!("{}", s.to_owned());
+    if t == "ab" { m = m + 32; }
+    let p = P { s: String::from("cd") };
+    if p.s.to_owned() == "cd" { m = m + 64; }
+    if s.to_owned().to_owned() == "ab" { m = m + 128; }
+    if s.to_owned().is_empty() { m = m + 256; }
+    let u: String = s.to_owned().to_string();
+    if u == "ab" { m = m + 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("townd.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("townd.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "767 767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_small_magnitude_rustc_parity() {
+    let src = r##"
+fn wseg0(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let q0: String = format!("{}", 1e-5);
+    if q0 == "0.00001" { m = m + 1; }
+    let q1: String = format!("{:?}", 1e-5);
+    if q1 == "1e-5" { m = m + 2; }
+    let q2: String = format!("{}", 1.5e-5);
+    if q2 == "0.000015" { m = m + 4; }
+    let q3: String = format!("{:?}", 1.5e-5);
+    if q3 == "1.5e-5" { m = m + 8; }
+    let q4: String = format!("{}", 9.9e-5);
+    if q4 == "0.000099" { m = m + 16; }
+    let q5: String = format!("{:?}", 9.9e-5);
+    if q5 == "9.9e-5" { m = m + 32; }
+    let q6: String = format!("{}", 1e-10);
+    if q6 == "0.0000000001" { m = m + 64; }
+    let q7: String = format!("{:?}", 1e-10);
+    if q7 == "1e-10" { m = m + 128; }
+    let q8: String = format!("{}", 1.2345678901234567e-10);
+    if q8 == "0.00000000012345678901234568" { m = m + 256; }
+    let q9: String = format!("{:?}", 1.2345678901234567e-10);
+    if q9 == "1.2345678901234568e-10" { m = m + 512; }
+    let q10: String = format!("{}", 1e-100);
+    if q10 == "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001" { m = m + 1024; }
+    let q11: String = format!("{:?}", 1e-100);
+    if q11 == "1e-100" { m = m + 2048; }
+    let q12: String = format!("{}", 3.14159265358979e-7);
+    if q12 == "0.000000314159265358979" { m = m + 4096; }
+    let q13: String = format!("{:?}", 3.14159265358979e-7);
+    if q13 == "3.14159265358979e-7" { m = m + 8192; }
+    let q14: String = format!("{}", 6.25e-12);
+    if q14 == "0.00000000000625" { m = m + 16384; }
+    let q15: String = format!("{:?}", 6.25e-12);
+    if q15 == "6.25e-12" { m = m + 32768; }
+    let q16: String = format!("{}", 1e-15);
+    if q16 == "0.000000000000001" { m = m + 65536; }
+    let q17: String = format!("{:?}", 1e-15);
+    if q17 == "1e-15" { m = m + 131072; }
+    let q18: String = format!("{}", 1e-20);
+    if q18 == "0.00000000000000000001" { m = m + 262144; }
+    let q19: String = format!("{:?}", 1e-20);
+    if q19 == "1e-20" { m = m + 524288; }
+    let q20: String = format!("{}", 1e-50);
+    if q20 == "0.00000000000000000000000000000000000000000000000001" { m = m + 1048576; }
+    let q21: String = format!("{:?}", 1e-50);
+    if q21 == "1e-50" { m = m + 2097152; }
+    let q22: String = format!("{}", 5e-324);
+    if q22 == "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005" { m = m + 4194304; }
+    m + n * 0
+}
+fn wseg1(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let q0: String = format!("{:?}", 5e-324);
+    if q0 == "5e-324" { m = m + 1; }
+    let q1: String = format!("{}", 1e-300);
+    if q1 == "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001" { m = m + 2; }
+    let q2: String = format!("{:?}", 1e-300);
+    if q2 == "1e-300" { m = m + 4; }
+    let q3: String = format!("{}", 2.2e-200);
+    if q3 == "0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022" { m = m + 8; }
+    let q4: String = format!("{:?}", 2.2e-200);
+    if q4 == "2.2e-200" { m = m + 16; }
+    let q5: String = format!("{}", 0.00009999999999999999);
+    if q5 == "0.00009999999999999999" { m = m + 32; }
+    let q6: String = format!("{:?}", 0.00009999999999999999);
+    if q6 == "9.999999999999999e-5" { m = m + 64; }
+    let q7: String = format!("{}", -1e-5);
+    if q7 == "-0.00001" { m = m + 128; }
+    let q8: String = format!("{:?}", -1e-5);
+    if q8 == "-1e-5" { m = m + 256; }
+    let q9: String = format!("{}", -1e-100);
+    if q9 == "-0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001" { m = m + 512; }
+    let q10: String = format!("{:?}", -1e-100);
+    if q10 == "-1e-100" { m = m + 1024; }
+    let q11: String = format!("{}", -5e-324);
+    if q11 == "-0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005" { m = m + 2048; }
+    let q12: String = format!("{:?}", -5e-324);
+    if q12 == "-5e-324" { m = m + 4096; }
+    let q13: String = format!("{}", -1.2345678901234567e-10);
+    if q13 == "-0.00000000012345678901234568" { m = m + 8192; }
+    let q14: String = format!("{:?}", -1.2345678901234567e-10);
+    if q14 == "-1.2345678901234568e-10" { m = m + 16384; }
+    let q15: String = format!("{:e}", 1e-5);
+    if q15 == "1e-5" { m = m + 32768; }
+    let q16: String = format!("{:e}", 1e-10);
+    if q16 == "1e-10" { m = m + 65536; }
+    let q17: String = format!("{:e}", 1e-100);
+    if q17 == "1e-100" { m = m + 131072; }
+    let q18: String = format!("{:e}", 5e-324);
+    if q18 == "5e-324" { m = m + 262144; }
+    let q19: String = format!("{:e}", 2.2e-200);
+    if q19 == "2.2e-200" { m = m + 524288; }
+    let q20: String = format!("{:e}", -1.5e-5);
+    if q20 == "-1.5e-5" { m = m + 1048576; }
+    let q21: String = format!("{}", 1e-5f32);
+    if q21 == "0.00001" { m = m + 2097152; }
+    let q22: String = format!("{:?}", 1e-5f32);
+    if q22 == "1e-5" { m = m + 4194304; }
+    m + n * 0
+}
+fn wseg2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let q0: String = format!("{}", 1.5e-5f32);
+    if q0 == "0.000015" { m = m + 1; }
+    let q1: String = format!("{:?}", 1.5e-5f32);
+    if q1 == "1.5e-5" { m = m + 2; }
+    let q2: String = format!("{}", 9.9e-5f32);
+    if q2 == "0.000099" { m = m + 4; }
+    let q3: String = format!("{:?}", 9.9e-5f32);
+    if q3 == "9.9e-5" { m = m + 8; }
+    let q4: String = format!("{}", 1e-10f32);
+    if q4 == "0.0000000001" { m = m + 16; }
+    let q5: String = format!("{:?}", 1e-10f32);
+    if q5 == "1e-10" { m = m + 32; }
+    let q6: String = format!("{}", 1.2345678e-10f32);
+    if q6 == "0.00000000012345679" { m = m + 64; }
+    let q7: String = format!("{:?}", 1.2345678e-10f32);
+    if q7 == "1.2345679e-10" { m = m + 128; }
+    let q8: String = format!("{}", 1e-30f32);
+    if q8 == "0.000000000000000000000000000001" { m = m + 256; }
+    let q9: String = format!("{:?}", 1e-30f32);
+    if q9 == "1e-30" { m = m + 512; }
+    let q10: String = format!("{}", 3.0e-7f32);
+    if q10 == "0.0000003" { m = m + 1024; }
+    let q11: String = format!("{:?}", 3.0e-7f32);
+    if q11 == "3e-7" { m = m + 2048; }
+    let q12: String = format!("{}", 1.4e-45f32);
+    if q12 == "0.000000000000000000000000000000000000000000001" { m = m + 4096; }
+    let q13: String = format!("{:?}", 1.4e-45f32);
+    if q13 == "1e-45" { m = m + 8192; }
+    let q14: String = format!("{}", -1e-5f32);
+    if q14 == "-0.00001" { m = m + 16384; }
+    let q15: String = format!("{:?}", -1e-5f32);
+    if q15 == "-1e-5" { m = m + 32768; }
+    let q16: String = format!("{}", -1.4e-45f32);
+    if q16 == "-0.000000000000000000000000000000000000000000001" { m = m + 65536; }
+    let q17: String = format!("{:?}", -1.4e-45f32);
+    if q17 == "-1e-45" { m = m + 131072; }
+    let q18: String = format!("{:e}", 1e-5f32);
+    if q18 == "1e-5" { m = m + 262144; }
+    let q19: String = format!("{:e}", 1e-45f32);
+    if q19 == "1e-45" { m = m + 524288; }
+    let q20: String = format!("{:e}", 3.0e-7f32);
+    if q20 == "3e-7" { m = m + 1048576; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    if n == 0 { return wseg0(0); }
+    if n == 1 { return wseg1(0); }
+    if n == 2 { return wseg2(0); }
+    -1
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatsmall.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatsmall.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(1),e.run(2)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8388607 8388607 2097151",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn float_exp_precision_small_magnitude_rustc_parity() {
+    let src = r##"
+fn pseg0(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.0e}", 1e-5);
+    if w0 == "1e-5" { m = m + 1; }
+    let w1: String = format!("{:.1e}", 1e-5);
+    if w1 == "1.0e-5" { m = m + 2; }
+    let w2: String = format!("{:.2e}", 1e-5);
+    if w2 == "1.00e-5" { m = m + 4; }
+    let w3: String = format!("{:.3e}", 1e-5);
+    if w3 == "1.000e-5" { m = m + 8; }
+    let w4: String = format!("{:.5e}", 1e-5);
+    if w4 == "1.00000e-5" { m = m + 16; }
+    let w5: String = format!("{:.10e}", 1e-5);
+    if w5 == "1.0000000000e-5" { m = m + 32; }
+    let w6: String = format!("{:.15e}", 1e-5);
+    if w6 == "1.000000000000000e-5" { m = m + 64; }
+    let w7: String = format!("{:.0e}", 1.5e-5);
+    if w7 == "2e-5" { m = m + 128; }
+    let w8: String = format!("{:.1e}", 1.5e-5);
+    if w8 == "1.5e-5" { m = m + 256; }
+    let w9: String = format!("{:.2e}", 1.5e-5);
+    if w9 == "1.50e-5" { m = m + 512; }
+    let w10: String = format!("{:.3e}", 1.5e-5);
+    if w10 == "1.500e-5" { m = m + 1024; }
+    let w11: String = format!("{:.5e}", 1.5e-5);
+    if w11 == "1.50000e-5" { m = m + 2048; }
+    let w12: String = format!("{:.10e}", 1.5e-5);
+    if w12 == "1.5000000000e-5" { m = m + 4096; }
+    let w13: String = format!("{:.15e}", 1.5e-5);
+    if w13 == "1.500000000000000e-5" { m = m + 8192; }
+    let w14: String = format!("{:.0e}", 9.9e-5);
+    if w14 == "1e-4" { m = m + 16384; }
+    let w15: String = format!("{:.1e}", 9.9e-5);
+    if w15 == "9.9e-5" { m = m + 32768; }
+    let w16: String = format!("{:.2e}", 9.9e-5);
+    if w16 == "9.90e-5" { m = m + 65536; }
+    let w17: String = format!("{:.3e}", 9.9e-5);
+    if w17 == "9.900e-5" { m = m + 131072; }
+    m + n * 0
+}
+fn pseg1(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.5e}", 9.9e-5);
+    if w0 == "9.90000e-5" { m = m + 1; }
+    let w1: String = format!("{:.10e}", 9.9e-5);
+    if w1 == "9.9000000000e-5" { m = m + 2; }
+    let w2: String = format!("{:.15e}", 9.9e-5);
+    if w2 == "9.899999999999999e-5" { m = m + 4; }
+    let w3: String = format!("{:.0e}", 9.99e-5);
+    if w3 == "1e-4" { m = m + 8; }
+    let w4: String = format!("{:.1e}", 9.99e-5);
+    if w4 == "1.0e-4" { m = m + 16; }
+    let w5: String = format!("{:.2e}", 9.99e-5);
+    if w5 == "9.99e-5" { m = m + 32; }
+    let w6: String = format!("{:.3e}", 9.99e-5);
+    if w6 == "9.990e-5" { m = m + 64; }
+    let w7: String = format!("{:.5e}", 9.99e-5);
+    if w7 == "9.99000e-5" { m = m + 128; }
+    let w8: String = format!("{:.10e}", 9.99e-5);
+    if w8 == "9.9900000000e-5" { m = m + 256; }
+    let w9: String = format!("{:.15e}", 9.99e-5);
+    if w9 == "9.990000000000000e-5" { m = m + 512; }
+    let w10: String = format!("{:.0e}", 1e-10);
+    if w10 == "1e-10" { m = m + 1024; }
+    let w11: String = format!("{:.1e}", 1e-10);
+    if w11 == "1.0e-10" { m = m + 2048; }
+    let w12: String = format!("{:.2e}", 1e-10);
+    if w12 == "1.00e-10" { m = m + 4096; }
+    let w13: String = format!("{:.3e}", 1e-10);
+    if w13 == "1.000e-10" { m = m + 8192; }
+    let w14: String = format!("{:.5e}", 1e-10);
+    if w14 == "1.00000e-10" { m = m + 16384; }
+    let w15: String = format!("{:.10e}", 1e-10);
+    if w15 == "1.0000000000e-10" { m = m + 32768; }
+    let w16: String = format!("{:.15e}", 1e-10);
+    if w16 == "1.000000000000000e-10" { m = m + 65536; }
+    let w17: String = format!("{:.0e}", 1.2345678901234567e-10);
+    if w17 == "1e-10" { m = m + 131072; }
+    m + n * 0
+}
+fn pseg2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.1e}", 1.2345678901234567e-10);
+    if w0 == "1.2e-10" { m = m + 1; }
+    let w1: String = format!("{:.2e}", 1.2345678901234567e-10);
+    if w1 == "1.23e-10" { m = m + 2; }
+    let w2: String = format!("{:.3e}", 1.2345678901234567e-10);
+    if w2 == "1.235e-10" { m = m + 4; }
+    let w3: String = format!("{:.5e}", 1.2345678901234567e-10);
+    if w3 == "1.23457e-10" { m = m + 8; }
+    let w4: String = format!("{:.10e}", 1.2345678901234567e-10);
+    if w4 == "1.2345678901e-10" { m = m + 16; }
+    let w5: String = format!("{:.15e}", 1.2345678901234567e-10);
+    if w5 == "1.234567890123457e-10" { m = m + 32; }
+    let w6: String = format!("{:.0e}", 1e-100);
+    if w6 == "1e-100" { m = m + 64; }
+    let w7: String = format!("{:.1e}", 1e-100);
+    if w7 == "1.0e-100" { m = m + 128; }
+    let w8: String = format!("{:.2e}", 1e-100);
+    if w8 == "1.00e-100" { m = m + 256; }
+    let w9: String = format!("{:.3e}", 1e-100);
+    if w9 == "1.000e-100" { m = m + 512; }
+    let w10: String = format!("{:.5e}", 1e-100);
+    if w10 == "1.00000e-100" { m = m + 1024; }
+    let w11: String = format!("{:.10e}", 1e-100);
+    if w11 == "1.0000000000e-100" { m = m + 2048; }
+    let w12: String = format!("{:.15e}", 1e-100);
+    if w12 == "1.000000000000000e-100" { m = m + 4096; }
+    let w13: String = format!("{:.0e}", 3.14159265358979e-7);
+    if w13 == "3e-7" { m = m + 8192; }
+    let w14: String = format!("{:.1e}", 3.14159265358979e-7);
+    if w14 == "3.1e-7" { m = m + 16384; }
+    let w15: String = format!("{:.2e}", 3.14159265358979e-7);
+    if w15 == "3.14e-7" { m = m + 32768; }
+    let w16: String = format!("{:.3e}", 3.14159265358979e-7);
+    if w16 == "3.142e-7" { m = m + 65536; }
+    let w17: String = format!("{:.5e}", 3.14159265358979e-7);
+    if w17 == "3.14159e-7" { m = m + 131072; }
+    m + n * 0
+}
+fn pseg3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.10e}", 3.14159265358979e-7);
+    if w0 == "3.1415926536e-7" { m = m + 1; }
+    let w1: String = format!("{:.15e}", 3.14159265358979e-7);
+    if w1 == "3.141592653589790e-7" { m = m + 2; }
+    let w2: String = format!("{:.0e}", 5e-324);
+    if w2 == "5e-324" { m = m + 4; }
+    let w3: String = format!("{:.1e}", 5e-324);
+    if w3 == "4.9e-324" { m = m + 8; }
+    let w4: String = format!("{:.2e}", 5e-324);
+    if w4 == "4.94e-324" { m = m + 16; }
+    let w5: String = format!("{:.3e}", 5e-324);
+    if w5 == "4.941e-324" { m = m + 32; }
+    let w6: String = format!("{:.5e}", 5e-324);
+    if w6 == "4.94066e-324" { m = m + 64; }
+    let w7: String = format!("{:.10e}", 5e-324);
+    if w7 == "4.9406564584e-324" { m = m + 128; }
+    let w8: String = format!("{:.15e}", 5e-324);
+    if w8 == "4.940656458412465e-324" { m = m + 256; }
+    let w9: String = format!("{:.0e}", 1e-300);
+    if w9 == "1e-300" { m = m + 512; }
+    let w10: String = format!("{:.1e}", 1e-300);
+    if w10 == "1.0e-300" { m = m + 1024; }
+    let w11: String = format!("{:.2e}", 1e-300);
+    if w11 == "1.00e-300" { m = m + 2048; }
+    let w12: String = format!("{:.3e}", 1e-300);
+    if w12 == "1.000e-300" { m = m + 4096; }
+    let w13: String = format!("{:.5e}", 1e-300);
+    if w13 == "1.00000e-300" { m = m + 8192; }
+    let w14: String = format!("{:.10e}", 1e-300);
+    if w14 == "1.0000000000e-300" { m = m + 16384; }
+    let w15: String = format!("{:.15e}", 1e-300);
+    if w15 == "1.000000000000000e-300" { m = m + 32768; }
+    let w16: String = format!("{:.0e}", 2.2e-200);
+    if w16 == "2e-200" { m = m + 65536; }
+    let w17: String = format!("{:.1e}", 2.2e-200);
+    if w17 == "2.2e-200" { m = m + 131072; }
+    m + n * 0
+}
+fn pseg4(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.2e}", 2.2e-200);
+    if w0 == "2.20e-200" { m = m + 1; }
+    let w1: String = format!("{:.3e}", 2.2e-200);
+    if w1 == "2.200e-200" { m = m + 2; }
+    let w2: String = format!("{:.5e}", 2.2e-200);
+    if w2 == "2.20000e-200" { m = m + 4; }
+    let w3: String = format!("{:.10e}", 2.2e-200);
+    if w3 == "2.2000000000e-200" { m = m + 8; }
+    let w4: String = format!("{:.15e}", 2.2e-200);
+    if w4 == "2.200000000000000e-200" { m = m + 16; }
+    let w5: String = format!("{:.0e}", 0.00009999999999999999);
+    if w5 == "1e-4" { m = m + 32; }
+    let w6: String = format!("{:.1e}", 0.00009999999999999999);
+    if w6 == "1.0e-4" { m = m + 64; }
+    let w7: String = format!("{:.2e}", 0.00009999999999999999);
+    if w7 == "1.00e-4" { m = m + 128; }
+    let w8: String = format!("{:.3e}", 0.00009999999999999999);
+    if w8 == "1.000e-4" { m = m + 256; }
+    let w9: String = format!("{:.5e}", 0.00009999999999999999);
+    if w9 == "1.00000e-4" { m = m + 512; }
+    let w10: String = format!("{:.10e}", 0.00009999999999999999);
+    if w10 == "1.0000000000e-4" { m = m + 1024; }
+    let w11: String = format!("{:.15e}", 0.00009999999999999999);
+    if w11 == "9.999999999999999e-5" { m = m + 2048; }
+    let w12: String = format!("{:.0e}", -1e-5);
+    if w12 == "-1e-5" { m = m + 4096; }
+    let w13: String = format!("{:.2e}", -1e-5);
+    if w13 == "-1.00e-5" { m = m + 8192; }
+    let w14: String = format!("{:.5e}", -1e-5);
+    if w14 == "-1.00000e-5" { m = m + 16384; }
+    let w15: String = format!("{:.0e}", -5e-324);
+    if w15 == "-5e-324" { m = m + 32768; }
+    let w16: String = format!("{:.2e}", -5e-324);
+    if w16 == "-4.94e-324" { m = m + 65536; }
+    let w17: String = format!("{:.5e}", -5e-324);
+    if w17 == "-4.94066e-324" { m = m + 131072; }
+    m + n * 0
+}
+fn pseg5(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let w0: String = format!("{:.0e}", -9.99e-5);
+    if w0 == "-1e-4" { m = m + 1; }
+    let w1: String = format!("{:.2e}", -9.99e-5);
+    if w1 == "-9.99e-5" { m = m + 2; }
+    let w2: String = format!("{:.5e}", -9.99e-5);
+    if w2 == "-9.99000e-5" { m = m + 4; }
+    let w3: String = format!("{:.0E}", 1e-5);
+    if w3 == "1E-5" { m = m + 8; }
+    let w4: String = format!("{:.3E}", 1e-5);
+    if w4 == "1.000E-5" { m = m + 16; }
+    let w5: String = format!("{:.5E}", 1.5e-5);
+    if w5 == "1.50000E-5" { m = m + 32; }
+    let w6: String = format!("{:.2E}", 9.9e-5);
+    if w6 == "9.90E-5" { m = m + 64; }
+    let w7: String = format!("{:.3E}", 5e-324);
+    if w7 == "4.941E-324" { m = m + 128; }
+    let w8: String = format!("{:.1E}", 1e-100);
+    if w8 == "1.0E-100" { m = m + 256; }
+    let w9: String = format!("{:.0e}", 1e-5f32);
+    if w9 == "1e-5" { m = m + 512; }
+    let w10: String = format!("{:.2e}", 1e-5f32);
+    if w10 == "1.00e-5" { m = m + 1024; }
+    let w11: String = format!("{:.5e}", 1e-5f32);
+    if w11 == "1.00000e-5" { m = m + 2048; }
+    let w12: String = format!("{:.0e}", 1.4e-45f32);
+    if w12 == "1e-45" { m = m + 4096; }
+    let w13: String = format!("{:.2e}", 1.4e-45f32);
+    if w13 == "1.40e-45" { m = m + 8192; }
+    let w14: String = format!("{:.5e}", 1.4e-45f32);
+    if w14 == "1.40130e-45" { m = m + 16384; }
+    let w15: String = format!("{:.0e}", 1.5e-5f32);
+    if w15 == "1e-5" { m = m + 32768; }
+    let w16: String = format!("{:.2e}", 1.5e-5f32);
+    if w16 == "1.50e-5" { m = m + 65536; }
+    let w17: String = format!("{:.5e}", 1.5e-5f32);
+    if w17 == "1.50000e-5" { m = m + 131072; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    if n == 0 { return pseg0(0); }
+    if n == 1 { return pseg1(0); }
+    if n == 2 { return pseg2(0); }
+    if n == 3 { return pseg3(0); }
+    if n == 4 { return pseg4(0); }
+    if n == 5 { return pseg5(0); }
+    -1
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatprecsmall.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatprecsmall.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(1),e.run(2),e.run(3),e.run(4),e.run(5)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "262143 262143 262143 262143 262143 262143",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_rsplit_terminator_rustc_parity() {
+    let src = r##"
+struct P { s: String }
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,");
+    let mut a1: String = String::new();
+    for x in s.rsplit_terminator(",") { a1.push_str(x); a1.push('|'); }
+    if a1 == "b|a|" { m = m + 1; }
+    let t: String = String::from("a,,b");
+    let mut a2: String = String::new();
+    for x in t.rsplit_terminator(",") { a2.push_str(x); a2.push('|'); }
+    if a2 == "b||a|" { m = m + 2; }
+    let e: String = String::new();
+    let mut c3: i32 = 0;
+    for _x in e.rsplit_terminator(",") { c3 = c3 + 1; }
+    if c3 == 0 { m = m + 4; }
+    let o: String = String::from(",");
+    let mut a4: String = String::new();
+    for x in o.rsplit_terminator(",") { a4.push_str(x); a4.push('|'); }
+    if a4 == "|" { m = m + 8; }
+    let d: String = String::from("a,b,,");
+    let mut a5: String = String::new();
+    for x in d.rsplit_terminator(",") { a5.push_str(x); a5.push('|'); }
+    if a5 == "||b|a|" { m = m + 16; }
+    let q: String = String::from("a:b:c");
+    let mut a6: String = String::new();
+    for x in q.rsplit_terminator(":") { a6.push_str(x); a6.push('|'); }
+    if a6 == "c|b|a|" { m = m + 32; }
+    let p = P { s: String::from("x,y,") };
+    let mut a7: String = String::new();
+    for x in p.s.rsplit_terminator(",") { a7.push_str(x); a7.push('|'); }
+    if a7 == "y|x|" { m = m + 64; }
+    let mut a8: String = String::new();
+    for x in String::from("p,q").rsplit_terminator(",") { a8.push_str(x); a8.push('|'); }
+    if a8 == "q|p|" { m = m + 128; }
+    let mut a9: String = String::new();
+    for x in s.rsplit_terminator(",") { a9.push_str(x); break; }
+    if a9 == "b" { m = m + 256; }
+    let u: String = String::from("single");
+    let mut a10: String = String::new();
+    for x in u.rsplit_terminator(",") { a10.push_str(x); a10.push('|'); }
+    if a10 == "single|" { m = m + 512; }
+    let v: String = String::from("a::b::");
+    let mut a11: String = String::new();
+    for x in v.rsplit_terminator("::") { a11.push_str(x); a11.push('|'); }
+    if a11 == "b|a|" { m = m + 1024; }
+    let mut cnt: i32 = 0;
+    for x in t.rsplit_terminator(",") { cnt = cnt + x.len() as i32; }
+    if cnt == 2 { m = m + 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forrsplitterm.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forrsplitterm.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4079 4079",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_splitn_rustc_parity() {
+    let src = r##"
+struct P { s: String }
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    let mut a1: String = String::new();
+    for x in s.splitn(2, ",") { a1.push_str(x); a1.push('|'); }
+    if a1 == "a|b,c|" { m = m + 1; }
+    let mut a2: String = String::new();
+    for x in s.splitn(1, ",") { a2.push_str(x); a2.push('|'); }
+    if a2 == "a,b,c|" { m = m + 2; }
+    let mut c3: i32 = 0;
+    for _x in s.splitn(0, ",") { c3 = c3 + 1; }
+    if c3 == 0 { m = m + 4; }
+    let mut a4: String = String::new();
+    for x in s.splitn(5, ",") { a4.push_str(x); a4.push('|'); }
+    if a4 == "a|b|c|" { m = m + 8; }
+    let e: String = String::from("a,b,,c");
+    let mut a5: String = String::new();
+    for x in e.splitn(3, ",") { a5.push_str(x); a5.push('|'); }
+    if a5 == "a|b|,c|" { m = m + 16; }
+    let z: String = String::new();
+    let mut a6: String = String::new();
+    for x in z.splitn(2, ",") { a6.push_str(x); a6.push('|'); }
+    if a6 == "|" { m = m + 32; }
+    let o: String = String::from(",");
+    let mut a7: String = String::new();
+    for x in o.splitn(2, ",") { a7.push_str(x); a7.push('|'); }
+    if a7 == "||" { m = m + 64; }
+    let d: String = String::from("a::b::c");
+    let mut a8: String = String::new();
+    for x in d.splitn(2, "::") { a8.push_str(x); a8.push('|'); }
+    if a8 == "a|b::c|" { m = m + 128; }
+    let k: usize = 2;
+    let mut a9: String = String::new();
+    for x in s.splitn(k, ",") { a9.push_str(x); a9.push('|'); }
+    if a9 == "a|b,c|" { m = m + 256; }
+    let p = P { s: String::from("x,y,z") };
+    let mut a10: String = String::new();
+    for x in p.s.splitn(2, ",") { a10.push_str(x); a10.push('|'); }
+    if a10 == "x|y,z|" { m = m + 512; }
+    let mut a11: String = String::new();
+    for x in String::from("p,q,r").splitn(2, ",") { a11.push_str(x); a11.push('|'); }
+    if a11 == "p|q,r|" { m = m + 1024; }
+    let mut a12: String = String::new();
+    for x in s.splitn(2, ",") { a12.push_str(x); break; }
+    if a12 == "a" { m = m + 2048; }
+    let g: String = String::from("ab,cd,e");
+    let mut cnt: i32 = 0;
+    for x in g.splitn(3, ",") { cnt = cnt + x.len() as i32; }
+    if cnt == 5 { m = m + 4096; }
+    let t: String = String::from("a,b,");
+    let mut a14: String = String::new();
+    for x in t.splitn(2, ",") { a14.push_str(x); a14.push('|'); }
+    if a14 == "a|b,|" { m = m + 8192; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forsplitn.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forsplitn.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_matches_rustc_parity() {
+    let src = r##"
+struct P { s: String }
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a,b,c");
+    let mut a1: String = String::new();
+    for x in s.matches(",") { a1.push_str(x); a1.push('|'); }
+    if a1 == ",|,|" { m = m + 1; }
+    let t: String = String::from("abab");
+    let mut a2: String = String::new();
+    for x in t.matches("ab") { a2.push_str(x); a2.push('|'); }
+    if a2 == "ab|ab|" { m = m + 2; }
+    let u: String = String::from("aaa");
+    let mut c3: i32 = 0;
+    for _x in u.matches("aa") { c3 = c3 + 1; }
+    if c3 == 1 { m = m + 4; }
+    let v: String = String::from("abc");
+    let mut c4: i32 = 0;
+    for _x in v.matches("z") { c4 = c4 + 1; }
+    if c4 == 0 { m = m + 8; }
+    let e: String = String::new();
+    let mut c5: i32 = 0;
+    for _x in e.matches(",") { c5 = c5 + 1; }
+    if c5 == 0 { m = m + 16; }
+    let d: String = String::from("a-b-c-");
+    let mut a6: String = String::new();
+    for x in d.matches("-") { a6.push_str(x); a6.push('|'); }
+    if a6 == "-|-|-|" { m = m + 32; }
+    let g: String = String::from("bugbugbug");
+    let mut cnt: i32 = 0;
+    for x in g.matches("bug") { cnt = cnt + x.len() as i32; }
+    if cnt == 9 { m = m + 64; }
+    let p = P { s: String::from("a,b") };
+    let mut a8: String = String::new();
+    for x in p.s.matches(",") { a8.push_str(x); a8.push('|'); }
+    if a8 == ",|" { m = m + 128; }
+    let mut a9: String = String::new();
+    for x in String::from("x,y").matches(",") { a9.push_str(x); a9.push('|'); }
+    if a9 == ",|" { m = m + 256; }
+    let mut a10: String = String::new();
+    for x in s.matches(",") { a10.push_str(x); break; }
+    if a10 == "," { m = m + 512; }
+    let w: String = String::from("aaaa");
+    let mut a11: String = String::new();
+    for x in w.matches("aa") { a11.push_str(x); a11.push('|'); }
+    if a11 == "aa|aa|" { m = m + 1024; }
+    let y: String = String::from("abcabc");
+    let mut a12: String = String::new();
+    for x in y.matches("abc") { a12.push_str(x); a12.push('|'); }
+    if a12 == "abc|abc|" { m = m + 2048; }
+    let mut c13: i32 = 0;
+    for _x in s.matches(",") { c13 = c13 + 1; }
+    if c13 == 2 { m = m + 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("formtch.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("formtch.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(3)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_read_to_string_forms_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let p: String = String::from("wrs_fs_read_parity.txt");
+    fs::write(p.clone(), "Hallo Welt");
+    let mut m: i32 = 0;
+    let s: String = fs::read_to_string(p.clone());
+    if s == "Hallo Welt" { m += 1; }
+    let t: String = match fs::read_to_string(p.clone()) {
+        Ok(v) => v,
+        Err(_) => String::from("fehlt"),
+    };
+    if t.len() == 10 { m += 2; }
+    let mut u: i32 = 0;
+    match fs::read_to_string(p.clone()) {
+        Ok(v) => { u = v.len() as i32; }
+        Err(_) => { u = -1; }
+    }
+    if u == 10 { m += 4; }
+    let miss: String = match fs::read_to_string(String::from("wrs_fs_missing_xyz.txt")) {
+        Ok(v) => v,
+        Err(_) => String::from("weg"),
+    };
+    if miss == "weg" { m += 8; }
+    let a: String = fs::read_to_string(p.clone()).unwrap_or_default();
+    if a == "Hallo Welt" { m += 16; }
+    let b: String = fs::read_to_string(String::from("wrs_fs_missing_xyz.txt")).unwrap_or_default();
+    if b.is_empty() { m += 32; }
+    let mut c: i32 = 0;
+    if let Ok(v) = fs::read_to_string(p.clone()) {
+        c = v.len() as i32;
+    } else {
+        c = -1;
+    }
+    if c == 10 { m += 64; }
+    let mut d: i32 = 0;
+    if let Err(_e) = fs::read_to_string(String::from("wrs_fs_missing_xyz.txt")) {
+        d = 1;
+    } else {
+        d = 0;
+    }
+    if d == 1 { m += 128; }
+    let w: String = match fs::read_to_string(String::from("wrs_fs_missing_xyz.txt")) {
+        Ok(v) => v,
+        _ => String::from("none"),
+    };
+    if w == "none" { m += 256; }
+    match fs::read_to_string(p.clone()) {
+        Ok(v) => { if v.to_lowercase() == "hallo welt" { m += 512; } }
+        Err(_) => { }
+    }
+    fs::remove_file(p.clone());
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fsread.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fsread.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_read_to_string_result_methods_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let p: String = String::from("wrs_fs_unwrap_parity.txt");
+    fs::write(p.clone(), "Hallo");
+    let mut m: i32 = 0;
+    let s: String = fs::read_to_string(p.clone()).unwrap();
+    if s == "Hallo" { m += 1; }
+    let t: String = fs::read_to_string(p.clone()).expect("lesen");
+    if t.len() == 5 { m += 2; }
+    let a: String = fs::read_to_string(p.clone()).unwrap_or(String::from("x"));
+    if a == "Hallo" { m += 4; }
+    let b: String = fs::read_to_string(String::from("wrs_fs_unwrap_missing.txt")).unwrap_or(String::from("abcd"));
+    if b == "abcd" { m += 8; }
+    if fs::read_to_string(p.clone()).is_ok() { m += 16; }
+    if !fs::read_to_string(p.clone()).is_err() { m += 32; }
+    if fs::read_to_string(String::from("wrs_fs_unwrap_missing.txt")).is_err() { m += 64; }
+    if !fs::read_to_string(String::from("wrs_fs_unwrap_missing.txt")).is_ok() { m += 128; }
+    let ok: bool = fs::read_to_string(p.clone()).is_ok();
+    if ok { m += 256; }
+    if fs::read_to_string(p.clone()).unwrap() == "Hallo" { m += 512; }
+    fs::remove_file(p.clone());
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+#[no_mangle]
+pub extern "C" fn boom() -> i32 {
+    let s: String = fs::read_to_string("wrs_fs_unwrap_trap.txt").unwrap();
+    s.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fsunwrap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fsunwrap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom();}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_read_bytes_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let p: String = String::from("wrs_fs_read_parity.bin");
+    fs::write(p.clone(), "abc");
+    let mut m: i32 = 0;
+    let b: Vec<u8> = fs::read(p.clone()).unwrap();
+    if b.len() == 3 { m += 1; }
+    if b[0] == 97 { m += 2; }
+    if b[2] == 99 { m += 4; }
+    let mut s: i32 = 0;
+    for x in b.iter() { s += *x as i32; }
+    if s == 294 { m += 8; }
+    let e: Vec<u8> = fs::read(p.clone()).expect("lesen");
+    if e.len() == 3 { m += 16; }
+    let c: Vec<u8> = fs::read(String::from("wrs_fs_read_missing.bin")).unwrap_or_default();
+    if c.is_empty() { m += 32; }
+    let mut d: Vec<u8> = fs::read(p.clone()).unwrap();
+    d[0] = 90;
+    if d[0] == 90 { m += 64; }
+    let t: String = fs::read_to_string(p.clone()).unwrap();
+    if t == "abc" { m += 128; }
+    fs::remove_file(p.clone());
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+#[no_mangle]
+pub extern "C" fn boom() -> i32 {
+    let b: Vec<u8> = fs::read("wrs_fs_read_trap.bin").unwrap();
+    b.len() as i32
+}
+"##;
+    let src2 = r##"
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 {
+    let b: Vec<u8> = fs::read("wrs_fs_read_missing2.bin");
+    b.len() as i32 + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let wasm2 = compiler::compile(src2).expect("compilen2");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fsreadbytes.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let wp2 = dir.join("fsreadbytes2.wasm");
+    std::fs::write(&wp2, &wasm2).expect("write wasm");
+    let js = dir.join("fsreadbytes.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom();}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let js2 = dir.join("fsreadbytes2.cjs");
+    let script2 = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                   WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                   console.log([e.run2(0),e.run2(7)].join(' '));});";
+    std::fs::write(&js2, script2).expect("write js");
+    let out2 = std::process::Command::new("node")
+        .arg(js2.to_str().unwrap())
+        .arg(wp2.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out2.stdout).trim(),
+        "0 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+}
+
+#[test]
+fn path_metadata_methods_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+fn f(n: i32) -> i32 {
+    let p = Path::new("wrs_path_parity.txt");
+    fs::write("wrs_path_parity.txt", "abc");
+    let mut m: i32 = 0;
+    if p.exists() { m += 1; }
+    if p.is_file() { m += 2; }
+    if !p.is_dir() { m += 4; }
+    let miss = Path::new("wrs_path_missing.txt");
+    if !miss.exists() { m += 8; }
+    if !miss.is_file() { m += 16; }
+    let mut lm: i32 = 0;
+    match p.metadata() {
+        Ok(mm) => { if mm.is_file() { lm += 1; } if mm.len() as i32 == 3 { lm += 2; } }
+        Err(_) => { lm = -1; }
+    }
+    m += lm * 32;
+    let mut ifm: i32 = 0;
+    if let Ok(mm) = p.metadata() {
+        if mm.len() as i32 == 3 { ifm = 1; }
+    } else {
+        ifm = -1;
+    }
+    m += ifm * 128;
+    let mut em: i32 = 0;
+    if fs::metadata("wrs_path_parity.txt").is_ok() { em += 1; }
+    if fs::metadata("wrs_path_missing.txt").is_err() { em += 2; }
+    if !fs::metadata("wrs_path_parity.txt").is_err() { em += 4; }
+    m += em * 256;
+    if Path::new("wrs_path_parity.txt").exists() { m += 2048; }
+    fs::remove_file("wrs_path_parity.txt");
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathmeta.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathmeta.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_with_file_name_and_to_path_buf_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+fn f(n: i32) -> i32 {
+    let p = Path::new("/a/b/c.txt");
+    let mut m: i32 = 0;
+    let q = p.with_file_name("d.rs");
+    if q.to_string_lossy() == "/a/b/d.rs" { m += 1; }
+    if p.with_file_name("x").to_string_lossy() == "/a/b/x" { m += 2; }
+    if Path::new("/a/b/").with_file_name("x").to_string_lossy() == "/a/x" { m += 4; }
+    if Path::new("/").with_file_name("x").to_string_lossy() == "/x" { m += 8; }
+    if Path::new("c.txt").with_file_name("d").to_string_lossy() == "d" { m += 16; }
+    if Path::new("/a").with_file_name("x").to_string_lossy() == "/x" { m += 32; }
+    if Path::new("/a/b").with_file_name("x/y").to_string_lossy() == "/a/x/y" { m += 64; }
+    if Path::new("/a/..").with_file_name("x").to_string_lossy() == "/a/../x" { m += 128; }
+    if Path::new("/a/b/").with_file_name("").to_string_lossy() == "/a/" { m += 256; }
+    let t = p.to_path_buf();
+    if t.to_string_lossy() == "/a/b/c.txt" { m += 512; }
+    let tb = t.to_path_buf();
+    let tw = tb.to_string_lossy();
+    if tw.len() == 10 { m += 1024; }
+    if Path::new("/x").to_path_buf().to_string_lossy() == "/x" { m += 2048; }
+    let e = p.with_extension("rs");
+    if e.to_string_lossy() == "/a/b/c.rs" { m += 4096; }
+    if p.with_extension("").to_string_lossy() == "/a/b/c" { m += 8192; }
+    if Path::new("x.tar.gz").with_extension("zip").to_string_lossy() == "x.tar.zip" { m += 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathwfn.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathwfn.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn fs_write_bytes_rustc_parity() {
+    let src = r##"
+use std::fs;
+
+fn f(n: i32) -> i32 {
+    let p: String = String::from("wrs_fs_write_bytes.bin");
+    let mut m: i32 = 0;
+    let v: Vec<u8> = vec![104, 105, 0, 200];
+    fs::write(p.clone(), &v);
+    let b: Vec<u8> = fs::read(p.clone()).unwrap();
+    if b.len() == 4 { m += 1; }
+    if b[0] == 104 { m += 2; }
+    if b[2] == 0 { m += 4; }
+    if b[3] == 200 { m += 8; }
+    let w: Vec<u8> = vec![65, 66];
+    fs::write(p.clone(), &w);
+    let c: Vec<u8> = fs::read(p.clone()).unwrap();
+    if c.len() == 2 { m += 16; }
+    if c[1] == 66 { m += 32; }
+    let s: String = String::from("xyz");
+    let t: Vec<u8> = s.bytes().collect();
+    fs::write(p.clone(), &t);
+    let d: Vec<u8> = fs::read(p.clone()).unwrap();
+    if d.len() == 3 { m += 64; }
+    if d[2] == 122 { m += 128; }
+    let mut u: Vec<u8> = vec![1, 2];
+    fs::write(p.clone(), &u);
+    u[0] = 9;
+    let e: Vec<u8> = fs::read(p.clone()).unwrap();
+    if e[0] == 1 { m += 256; }
+    if e[1] == 2 { m += 512; }
+    fs::remove_file(p.clone());
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fswritebytes.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fswritebytes.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_ends_with_component_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if !Path::new("/xab").ends_with("ab") { m += 1; }
+    if Path::new("/a/b").ends_with("b") { m += 2; }
+    if Path::new("/a/b/").ends_with("b") { m += 4; }
+    if Path::new("/a/b").ends_with("a/b") { m += 8; }
+    if Path::new("/a/b").ends_with("/a/b") { m += 16; }
+    if !Path::new("/a/b").ends_with("/b") { m += 32; }
+    if !Path::new("/a/b").ends_with("/a") { m += 64; }
+    if Path::new("/a/b/c").ends_with("b/c") { m += 128; }
+    if Path::new("a/b").ends_with("a/b") { m += 256; }
+    if !Path::new("a/b").ends_with("/a/b") { m += 512; }
+    if Path::new("/a/b").ends_with("") { m += 1024; }
+    if !Path::new("/a/b").ends_with(".") { m += 2048; }
+    if Path::new("/a/./b").ends_with("b") { m += 4096; }
+    if Path::new("/a//b").ends_with("b") { m += 8192; }
+    if !Path::new("/a/b").ends_with("c") { m += 16384; }
+    if Path::new("/a/..").ends_with("..") { m += 32768; }
+    if !Path::new("/a/b").ends_with("../b") { m += 65536; }
+    if Path::new("").ends_with("") { m += 131072; }
+    if Path::new("/").ends_with("/") { m += 262144; }
+    if !Path::new("/a").ends_with("/") { m += 524288; }
+    if Path::new("a").ends_with("a") { m += 1048576; }
+    if Path::new("a/").ends_with("a") { m += 2097152; }
+    if Path::new("a/b/").ends_with("b") { m += 4194304; }
+    if Path::new("a/b").ends_with("b/") { m += 8388608; }
+    if !Path::new("a/./b").ends_with("./b") { m += 16777216; }
+    if !Path::new("/a/b/c").ends_with("/b/c") { m += 33554432; }
+    if Path::new("/a/b/c").ends_with("b/c/") { m += 67108864; }
+    if Path::new("x/y").ends_with("y") { m += 134217728; }
+    if Path::new("x/y").ends_with("x/y") { m += 268435456; }
+    if !Path::new("x/y").ends_with("/y") { m += 536870912; }
+    let p = Path::new("/a/b/c.txt");
+    let q = p.with_file_name("d.rs");
+    if q.ends_with("d.rs") { m += 1; }
+    if q.ends_with("b/d.rs") { m += 2; }
+    if !q.ends_with("d") { m += 4; }
+    let t = p.to_path_buf();
+    if t.ends_with("c.txt") { m += 8; }
+    let s: String = String::from("xab");
+    if s.ends_with("ab") { m += 16; }
+    if !s.ends_with("x") { m += 32; }
+    m + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathends.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathends.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1073741886 1073741886",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_starts_with_component_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if Path::new("/a/b").starts_with("/a") { m += 1; }
+    if Path::new("/a/b").starts_with("/") { m += 2; }
+    if !Path::new("/a/b").starts_with("a") { m += 4; }
+    if Path::new("a/b").starts_with("a") { m += 8; }
+    if !Path::new("a/b").starts_with("/a") { m += 16; }
+    if !Path::new("/xab").starts_with("xa") { m += 32; }
+    if Path::new("/a/b").starts_with("/a/b") { m += 64; }
+    if Path::new("/a/b/c").starts_with("/a/b") { m += 128; }
+    if !Path::new("/a/b").starts_with("/a/b/c") { m += 256; }
+    if !Path::new("/a/./b").starts_with("a") { m += 512; }
+    if Path::new("/a/./b").starts_with("/a") { m += 1024; }
+    if Path::new("./a").starts_with(".") { m += 2048; }
+    if Path::new(".").starts_with(".") { m += 4096; }
+    if Path::new("/a/b").starts_with("") { m += 8192; }
+    if Path::new("").starts_with("") { m += 16384; }
+    if !Path::new("").starts_with("a") { m += 32768; }
+    if Path::new("a").starts_with("a/") { m += 65536; }
+    if Path::new("a/b/").starts_with("a/b") { m += 131072; }
+    if Path::new("a/b").starts_with("a/b/") { m += 262144; }
+    if Path::new("/a//b").starts_with("/a") { m += 524288; }
+    if Path::new("a/./b").starts_with("a") { m += 1048576; }
+    if Path::new("/a/b/c").starts_with("/a/b/") { m += 2097152; }
+    if Path::new("x/y").starts_with("x/y") { m += 4194304; }
+    if Path::new("/a/..").starts_with("/a/..") { m += 8388608; }
+    if !Path::new("/a/b").starts_with("../") { m += 16777216; }
+    if !Path::new("/a/b").starts_with("/a/../b") { m += 33554432; }
+    let p = Path::new("/a/b/c.txt");
+    let q = p.with_file_name("d.rs");
+    if q.starts_with("/a/b") { m += 67108864; }
+    if !q.starts_with("d.rs") { m += 134217728; }
+    let t = p.to_path_buf();
+    if t.starts_with("/a/b/c.txt") { m += 268435456; }
+    let s: String = String::from("xab");
+    if s.starts_with("xa") { m += 536870912; }
+    if !s.starts_with("ab") { m += 0; }
+    m + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathstarts.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathstarts.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1073741823 1073741823",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_strip_prefix_component_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let r0 = Path::new("/a/b/c").strip_prefix("/a").unwrap();
+    if r0.to_string_lossy() == "b/c" { m += 1; }
+    let r1 = Path::new("/a/b/c").strip_prefix("/a/b").unwrap();
+    if r1.to_string_lossy() == "c" { m += 2; }
+    let r2 = Path::new("/a/b/c").strip_prefix("/a/b/").unwrap();
+    if r2.to_string_lossy() == "c" { m += 4; }
+    let r3 = Path::new("/a/b/").strip_prefix("/a").unwrap();
+    if r3.to_string_lossy() == "b" { m += 8; }
+    let r4 = Path::new("/a/b").strip_prefix("/a/b").unwrap();
+    if r4.to_string_lossy() == "" { m += 16; }
+    let r5 = Path::new("/a/b").strip_prefix("/a/b/").unwrap();
+    if r5.to_string_lossy() == "" { m += 32; }
+    let r6 = Path::new("/a/b").strip_prefix("//a").unwrap();
+    if r6.to_string_lossy() == "b" { m += 64; }
+    let r7 = Path::new("/a/./b").strip_prefix("/a").unwrap();
+    if r7.to_string_lossy() == "b" { m += 128; }
+    let r8 = Path::new("a/b").strip_prefix("a").unwrap();
+    if r8.to_string_lossy() == "b" { m += 256; }
+    let r9 = Path::new("a/b").strip_prefix("").unwrap();
+    if r9.to_string_lossy() == "a/b" { m += 512; }
+    let r10 = Path::new("/a/b").strip_prefix("/").unwrap();
+    if r10.to_string_lossy() == "a/b" { m += 1024; }
+    let r11 = Path::new(".").strip_prefix("").unwrap();
+    if r11.to_string_lossy() == "." { m += 2048; }
+    let r12 = Path::new("./a").strip_prefix(".").unwrap();
+    if r12.to_string_lossy() == "a" { m += 4096; }
+    let r13 = Path::new("/a/b").strip_prefix("/a/").unwrap();
+    if r13.to_string_lossy() == "b" { m += 8192; }
+    let r14 = Path::new("a/b/c").strip_prefix("a/b").unwrap();
+    if r14.to_string_lossy() == "c" { m += 16384; }
+    let r15 = Path::new("a//b/c").strip_prefix("a").unwrap();
+    if r15.to_string_lossy() == "b/c" { m += 32768; }
+    let r16 = Path::new("/a/../b").strip_prefix("/a").unwrap();
+    if r16.to_string_lossy() == "../b" { m += 65536; }
+    let r17 = Path::new("/a/b/c").strip_prefix("/a/b/c/").unwrap();
+    if r17.to_string_lossy() == "" { m += 131072; }
+    let r18 = Path::new("a/b/").strip_prefix("a").unwrap();
+    if r18.to_string_lossy() == "b" { m += 262144; }
+    let r19 = Path::new("/a/b").strip_prefix("").unwrap();
+    if r19.to_string_lossy() == "/a/b" { m += 524288; }
+    let r20 = Path::new("a/b/").strip_prefix("").unwrap();
+    if r20.to_string_lossy() == "a/b" { m += 1048576; }
+    let r21 = Path::new("/a/b/").strip_prefix("").unwrap();
+    if r21.to_string_lossy() == "/a/b" { m += 2097152; }
+    let r22 = Path::new(".").strip_prefix(".").unwrap();
+    if r22.to_string_lossy() == "" { m += 4194304; }
+    let r23 = Path::new("../a").strip_prefix("..").unwrap();
+    if r23.to_string_lossy() == "a" { m += 8388608; }
+    let r24 = Path::new("/a/b").strip_prefix("/a//").unwrap();
+    if r24.to_string_lossy() == "b" { m += 16777216; }
+    let r25 = Path::new("a/b/.").strip_prefix("a").unwrap();
+    if r25.to_string_lossy() == "b" { m += 33554432; }
+    let r26 = Path::new("/a/b/./").strip_prefix("/a").unwrap();
+    if r26.to_string_lossy() == "b" { m += 67108864; }
+    let r27 = Path::new("//a/b").strip_prefix("//a").unwrap();
+    if r27.to_string_lossy() == "b" { m += 134217728; }
+    let r28 = Path::new("a/./b").strip_prefix("a/.").unwrap();
+    if r28.to_string_lossy() == "b" { m += 268435456; }
+    let r29 = Path::new("/a/b").strip_prefix("/a/./").unwrap();
+    if r29.to_string_lossy() == "b" { m += 536870912; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom_a() -> i32 {
+    let r = Path::new("/a/b").strip_prefix("a").unwrap();
+    r.to_string_lossy().len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom_b() -> i32 {
+    let r = Path::new("a/b").strip_prefix("/a").unwrap();
+    r.to_string_lossy().len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathstrip.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathstrip.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom_a();}catch(_){t++;}\
+                  try{e.boom_b();}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1073741823 1073741823 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_split_at_rustc_parity() {
+    let src = r##"
+struct P { s: String }
+
+fn f(n: i32) -> i32 {
+    let s: String = String::from("hello");
+    let (a, b) = s.split_at(2);
+    let mut m: i32 = 0;
+    if a == "he" { m += 1; }
+    if b == "llo" { m += 2; }
+    if a.len() == 2 { m += 4; }
+    if b.len() == 3 { m += 8; }
+    let e: String = String::from("abc");
+    let (a2, b2) = e.split_at(0);
+    let (c2, d2) = e.split_at(3);
+    if a2.len() == 0 { m += 16; }
+    if b2 == "abc" { m += 32; }
+    if c2 == "abc" { m += 64; }
+    if d2.len() == 0 { m += 128; }
+    let p = P { s: String::from("abcd") };
+    let (fa, fb) = p.s.split_at(1);
+    if fa == "a" && fb == "bcd" { m += 256; }
+    let (_, ub) = e.split_at(1);
+    if ub == "bc" { m += 512; }
+    let t: String = String::from("abcdef");
+    let (ma, mb) = t.split_at(3);
+    if ma == "abc" && mb == "def" { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+#[no_mangle]
+pub extern "C" fn boom() -> i32 {
+    let s: String = String::from("abc");
+    let (a, b) = s.split_at(9);
+    a.len() as i32 + b.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strsplitat.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strsplitat.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom();}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_map_and_then_or_else_rustc_parity() {
+    let src = r##"
+fn f(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i32> = Some(3);
+    let r1 = a.map(|x| x * 2);
+    if r1 == Some(6) { m += 1; }
+    let b: Option<i32> = None;
+    let r2 = b.map(|x| x * 2);
+    if r2.is_none() { m += 2; }
+    let r3 = a.and_then(|x| Some(x + 10));
+    if r3.unwrap_or(0) == 13 { m += 4; }
+    let r4 = b.and_then(|x| Some(x + 10));
+    if r4.unwrap_or(-1) == -1 { m += 8; }
+    let q: Option<i32> = Some(9);
+    let r5 = a.and_then(|x| q);
+    if r5.unwrap_or(0) == 9 { m += 16; }
+    let r6 = b.or_else(|| Some(7));
+    if r6.unwrap_or(0) == 7 { m += 32; }
+    let r7 = a.or_else(|| Some(7));
+    if r7.unwrap_or(0) == 3 { m += 64; }
+    let r8 = b.or_else(|| q);
+    if r8.unwrap_or(0) == 9 { m += 128; }
+    let r9 = b.and_then(|x| Some(500 / x));
+    if r9.is_none() { m += 256; }
+    let r10 = a.or_else(|| Some(500 / (n - n)));
+    if r10.unwrap_or(0) == 3 { m += 512; }
+    let c: Option<i64> = Some(4i64);
+    let r11 = c.map(|x| x * 2i64);
+    if r11.unwrap_or(0) == 8 { m += 1024; }
+    let t: Option<bool> = Some(true);
+    let r12 = t.map(|v| !v);
+    if r12 == Some(false) { m += 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f(n) }
+#[no_mangle]
+pub extern "C" fn boom() -> i32 {
+    let a: Option<i32> = Some(3);
+    let r = a.and_then(|x| Some(100 / (x - 3)));
+    r.unwrap_or(0)
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optcomb.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optcomb.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom();}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn result_ok_err_option_rustc_parity() {
+    let src = r##"
+fn f(a: i32) -> Result<i32, i32> {
+    if a > 0 { Ok(a * 2) } else { Err(-1) }
+}
+fn g(a: i32) -> Result<(), i32> {
+    if a > 0 { Ok(()) } else { Err(-2) }
+}
+fn h(a: i32) -> Result<i32, ()> {
+    if a > 0 { Ok(a) } else { Err(()) }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o = f(3).ok();
+    if o.unwrap_or(0) == 6 { m += 1; }
+    let o2 = f(-1).ok();
+    if o2.is_none() { m += 2; }
+    let e = f(-1).err();
+    if e.unwrap_or(0) == -1 { m += 4; }
+    let e2 = f(3).err();
+    if e2.is_none() { m += 8; }
+    let d1 = f(-5).ok();
+    if d1.unwrap_or(9) == 9 { m += 16; }
+    let d2 = f(5).ok();
+    if d2.unwrap_or(0) == 10 { m += 32; }
+    let d3 = f(-5).err();
+    if d3.unwrap_or(0) == -1 { m += 64; }
+    let d4 = f(5).err();
+    if d4.unwrap_or(8) == 8 { m += 128; }
+    let s1 = f(2).ok();
+    let s2 = f(2).err();
+    if s1.is_some() && s2.is_none() { m += 256; }
+    let s3 = f(-2).ok();
+    let s4 = f(-2).err();
+    if s3.is_none() && s4.is_some() { m += 512; }
+    let u = h(-4).ok();
+    if u.is_none() { m += 1024; }
+    let v = g(-3).err();
+    if v.unwrap_or(0) == -2 { m += 2048; }
+    let ao: Option<i32> = f(2).ok();
+    if ao.unwrap_or(0) == 4 { m += 4096; }
+    let o3 = f(4).ok();
+    if let Some(x) = o3 { if x == 8 { m += 8192; } }
+    let o4 = f(-4).ok();
+    match o4 { Some(v2) => { m += v2; }, None => { m += 16384; } }
+    let o5 = f(6).ok();
+    match o5 { Some(v3) => { if v3 == 12 { m += 32768; } }, None => {} }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("resultoe.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("resultoe.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 65535",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_or_and_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i32> = Some(3);
+    let b: Option<i32> = None;
+    let r1 = a.or(Some(5));
+    if r1.unwrap_or(0) == 3 { m += 1; }
+    let r2 = b.or(Some(5));
+    if r2.unwrap_or(0) == 5 { m += 2; }
+    let r3 = a.or(b);
+    if r3.unwrap_or(0) == 3 { m += 4; }
+    let r4 = b.or(a);
+    if r4.unwrap_or(0) == 3 { m += 8; }
+    let r5 = a.and(Some(5));
+    if r5.unwrap_or(0) == 5 { m += 16; }
+    let r6 = b.and(Some(5));
+    if r6.is_none() { m += 32; }
+    let r7 = a.and(b);
+    if r7.is_none() { m += 64; }
+    let r8 = b.and(a);
+    if r8.is_none() { m += 128; }
+    let r9 = a.or(Some(5));
+    if r9.is_some() { m += 256; }
+    let r10 = b.and(Some(5));
+    if r10.is_none() { m += 512; }
+    let ro: Option<i32> = b.or(Some(7));
+    if ro.unwrap_or(0) == 7 { m += 1024; }
+    let o = b.or(a);
+    if let Some(x) = o { if x == 3 { m += 2048; } }
+    let q = a.and(Some(9));
+    match q { Some(v) => { if v == 9 { m += 4096; } }, None => {} }
+    let c: Option<i64> = Some(2i64);
+    let d: Option<i64> = None;
+    let e = c.or(Some(9i64));
+    if e.unwrap_or(0) == 2i64 { m += 8192; }
+    let _ = d;
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom(n: i32) -> i32 {
+    let a: Option<i32> = None;
+    let r = a.and(Some(100 / (n - n)));
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<i32> = Some(1);
+    let r = a.or(Some(100 / (n - n)));
+    r.unwrap_or(0)
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optandor.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optandor.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_xor_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: Option<i32> = Some(3);
+    let t: Option<i32> = Some(5);
+    let e: Option<i32> = None;
+    let r1 = s.xor(e);
+    if r1.unwrap_or(0) == 3 { m += 1; }
+    let r2 = e.xor(s);
+    if r2.unwrap_or(0) == 3 { m += 2; }
+    let r3 = s.xor(t);
+    if r3.is_none() { m += 4; }
+    let r4 = e.xor(e);
+    if r4.is_none() { m += 8; }
+    let r5 = s.xor(Some(9));
+    if r5.is_none() { m += 16; }
+    let r6 = e.xor(Some(9));
+    if r6.unwrap_or(0) == 9 { m += 32; }
+    let ro: Option<i32> = s.xor(e);
+    if ro.unwrap_or(0) == 3 { m += 64; }
+    let q = s.xor(Some(8));
+    match q { Some(v) => { m += v; }, None => { m += 128; } }
+    let p = s.xor(e);
+    if let Some(v2) = p { m += v2; }
+    let c: Option<i64> = Some(2i64);
+    let d: Option<i64> = None;
+    let z = c.xor(d);
+    if z.unwrap_or(0) == 2i64 { m += 256; }
+    let b: Option<bool> = Some(true);
+    let f: Option<bool> = Some(false);
+    let x = b.xor(f);
+    if x.is_none() { m += 512; }
+    let w = b.xor(None);
+    if w == Some(true) { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom(n: i32) -> i32 {
+    let a: Option<i32> = Some(1);
+    let r = a.xor(Some(100 / (n - n)));
+    r.unwrap_or(0)
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optxor.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optxor.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom(0);}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2050 2050 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_filter_is_some_and_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i32> = Some(5);
+    let b: Option<i32> = None;
+    let lim: i32 = 3;
+    let r = a.filter(|x| *x > lim);
+    if r.unwrap_or(0) == 5 { m += 1; }
+    let q = a.filter(|x| *x > 9);
+    if q.is_none() { m += 2; }
+    let e = b.filter(|x| *x > 2);
+    if e.is_none() { m += 4; }
+    let ro: Option<i32> = a.filter(|x| *x == 5);
+    if ro.unwrap_or(0) == 5 { m += 8; }
+    let c: Option<i64> = Some(2i64);
+    let d = c.filter(|x| *x > 1i64);
+    if d.unwrap_or(0) == 2i64 { m += 16; }
+    let f: Option<f64> = Some(2.5);
+    let g = f.filter(|x| *x > 1.0);
+    if g.unwrap_or(0.0) == 2.5 { m += 32; }
+    let t: Option<bool> = Some(true);
+    let u = t.filter(|x| *x);
+    if u.is_some() { m += 64; }
+    if a.is_some_and(|x| x > 2) { m += 128; }
+    if !a.is_some_and(|x| x > 9) { m += 256; }
+    if !b.is_some_and(|x| x > 2) { m += 512; }
+    let bb: bool = a.is_some_and(|x| x == 5);
+    if bb { m += 1024; }
+    if !a.is_none_or(|x| x > 9) { m += 2048; }
+    if a.is_none_or(|x| x > 2) { m += 4096; }
+    if b.is_none_or(|x| x > 9) { m += 8192; }
+    if let Some(v) = a.filter(|x| *x > 1) { m += v; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a: Option<i32> = Some(1);
+    if a.is_some_and(|x| 100 / (n - n) > x) { 1 } else { 0 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<i32> = Some(2);
+    let r = a.filter(|x| 100 / (n - n) > *x);
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn lazy(n: i32) -> i32 {
+    let b: Option<i32> = None;
+    if b.is_some_and(|x| 100 / (n - n) > x) { 1 } else { 0 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optfilter.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optfilter.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t,e.lazy(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16388 16388 2 0",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_zip_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i32> = Some(1);
+    let b: Option<i32> = Some(2);
+    let r = a.zip(b);
+    if let Some((x, y)) = r { if x == 1 && y == 2 { m += 1; } }
+    let r2: Option<(i32, i32)> = a.zip(b);
+    if let Some((x2, y2)) = r2 { m += x2 + y2; }
+    let c: Option<i32> = None;
+    let d = a.zip(c);
+    if d.is_none() { m += 4; }
+    let e = c.zip(a);
+    if e.is_none() { m += 8; }
+    let f = c.zip(c);
+    if f.is_none() { m += 16; }
+    let g = a.zip(Some(6));
+    if let Some((p, q)) = g { m += p + q; }
+    let h: Option<(i32, i32)> = a.zip(None);
+    if h.is_none() { m += 32; }
+    let i: Option<i64> = Some(3i64);
+    let j = a.zip(i);
+    if let Some((u, v)) = j { m += u as i32 + v as i32; }
+    let k = b.zip(b);
+    if let Some((s, t)) = k { m += s * t; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom(n: i32) -> i32 {
+    let a: Option<i32> = Some(1);
+    let r = a.zip(Some(100 / (n - n)));
+    if r.is_some() { 1 } else { 0 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optzip.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optzip.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom(0);}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "79 79 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_replace_insert_mutators_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut a: Option<i32> = Some(1);
+    let old = a.replace(7);
+    if old.unwrap_or(0) == 1 { m += 1; }
+    if a.unwrap_or(0) == 7 { m += 2; }
+    let mut b: Option<i32> = None;
+    let old2: Option<i32> = b.replace(9);
+    if old2.is_none() { m += 4; }
+    if b.unwrap_or(0) == 9 { m += 8; }
+    a.take();
+    if a.is_none() { m += 16; }
+    a.replace(4);
+    if a.unwrap_or(0) == 4 { m += 32; }
+    a.insert(5);
+    if a.unwrap_or(0) == 5 { m += 64; }
+    let mut c: Option<i32> = None;
+    c.get_or_insert(6);
+    if c.unwrap_or(0) == 6 { m += 128; }
+    c.get_or_insert(9);
+    if c.unwrap_or(0) == 6 { m += 256; }
+    let mut d: Option<i64> = None;
+    d.insert(3i64);
+    if d.unwrap_or(0) == 3i64 { m += 512; }
+    let mut e: Option<bool> = None;
+    e.get_or_insert(true);
+    if e.unwrap_or(false) { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut c: Option<i32> = None;
+    c.get_or_insert(100 / (n - n));
+    c.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut a: Option<i32> = Some(1);
+    a.insert(100 / (n - n));
+    a.unwrap_or(0)
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optmut.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optmut.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn systemtime_elapsed_chains_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let now = SystemTime::now();
+    if now.elapsed().is_ok() { m += 1; }
+    if !now.elapsed().is_err() { m += 2; }
+    if SystemTime::now().elapsed().is_ok() { m += 4; }
+    if now.elapsed().unwrap().as_nanos() >= 0 { m += 8; }
+    if now.elapsed().unwrap().as_secs() >= 0 { m += 16; }
+    if now.duration_since(UNIX_EPOCH).is_ok() { m += 32; }
+    if SystemTime::now().duration_since(UNIX_EPOCH).is_ok() { m += 64; }
+    if !SystemTime::now().duration_since(UNIX_EPOCH).is_err() { m += 128; }
+    if !now.duration_since(UNIX_EPOCH).is_err() { m += 256; }
+    let d = now.duration_since(UNIX_EPOCH).unwrap();
+    if d.as_secs() >= 0 { m += 512; }
+    if d.as_millis() >= 0 { m += 1024; }
+    if d.as_nanos() >= 0 { m += 2048; }
+    let z = Duration::ZERO;
+    if z.is_zero() { m += 4096; }
+    let p = Duration::from_millis(1500);
+    if p.as_millis() == 1500 { m += 8192; }
+    if p.subsec_millis() == 500 { m += 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("systime.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("systime.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_elapsed_subset_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = Instant::now();
+    if t.elapsed().as_nanos() >= 0 { m += 1; }
+    if Instant::now().elapsed().as_millis() >= 0 { m += 2; }
+    let e = t.elapsed();
+    if e.as_nanos() >= 0 { m += 4; }
+    let a = Instant::now();
+    let b = a + Duration::from_millis(1500);
+    let d = b - a;
+    if d.as_millis() == 1500 { m += 8; }
+    if b > a { m += 16; }
+    let c = a + Duration::from_secs(2);
+    let d2 = c - a;
+    if d2.as_millis() == 2000 { m += 32; }
+    if a < c { m += 64; }
+    if c - a >= Duration::from_secs(1) { m += 128; }
+    if t.elapsed().as_secs() >= 0 { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("instant.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("instant.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_get_or_insert_with_expression_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut a: Option<i32> = None;
+    a.get_or_insert_with(|| 5);
+    if a.unwrap_or(0) == 5 { m += 1; }
+    let v = a.get_or_insert(7);
+    if *v == 5 { m += 2; }
+    let mut b: Option<i32> = None;
+    let w = b.get_or_insert_with(|| 9);
+    if *w == 9 { m += 4; }
+    if b.unwrap_or(0) == 9 { m += 8; }
+    let lazy = a.get_or_insert_with(|| 100 / (n - n));
+    if *lazy == 5 { m += 16; }
+    let mut c: Option<i64> = None;
+    c.get_or_insert_with(|| 3i64);
+    if c.unwrap_or(0) == 3i64 { m += 32; }
+    let mut d: Option<bool> = None;
+    d.get_or_insert_with(|| true);
+    if d.unwrap_or(false) { m += 64; }
+    a.take();
+    let q = a.get_or_insert_with(|| 6);
+    if *q == 6 { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom(n: i32) -> i32 {
+    let mut e: Option<i32> = None;
+    let v = e.get_or_insert_with(|| 100 / (n - n));
+    *v
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("goiw.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("goiw.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom(0);}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_read_dir_alias_rustc_mask_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    fs::create_dir("wrs_rdparity");
+    fs::write("wrs_rdparity/a.txt", "x");
+    fs::write("wrs_rdparity/bb.txt", "y");
+    fs::write("wrs_rdparity/ccc.txt", "z");
+    let d = Path::new("wrs_rdparity");
+    let v: Vec<String> = d.read_dir();
+    let mut m: i32 = 0;
+    if v.len() == 3 { m += 1; }
+    let mut sum: i32 = 0;
+    for s in v.iter() { sum += s.len() as i32; }
+    if sum == 18 { m += 2; }
+    let mut c: i32 = 0;
+    for s in v.iter() { if s == "bb.txt" { c += 1; } }
+    if c == 1 { m += 4; }
+    let w: Vec<String> = Path::new("wrs_rdparity").read_dir();
+    let mut cnt: i32 = 0;
+    for _s in w.iter() { cnt += 1; }
+    if cnt == 3 { m += 8; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn missing(n: i32) -> i32 {
+    let v: Vec<String> = Path::new("wrs_missing_dir_xyz").read_dir();
+    let mut m: i32 = 0;
+    if v.len() == 0 { m += 1; }
+    m + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("readdir.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("readdir.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9),e.missing(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 15 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_once_tuple_and_option_insert_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a=b=c");
+    let (k, v) = s.split_once('=').unwrap();
+    if k == "a" { m += 1; }
+    if v == "b=c" { m += 2; }
+    let (k2, v2) = s.rsplit_once('=').unwrap();
+    if k2 == "a=b" { m += 4; }
+    if v2 == "c" { m += 8; }
+    let t: String = String::from("x::y::z");
+    let sep: String = String::from("::");
+    let (k3, v3) = t.split_once(sep.as_str()).expect("sep");
+    if k3 == "x" && v3 == "y::z" { m += 16; }
+    let (k4, v4) = t.split_once("::").unwrap();
+    if k4 == "x" && v4 == "y::z" { m += 32; }
+    let (_, v5) = t.rsplit_once("::").unwrap();
+    if v5 == "z" { m += 64; }
+    let mut a: Option<i32> = None;
+    let av = a.insert(4);
+    if *av == 4 { m += 128; }
+    if a.unwrap_or(0) == 4 { m += 256; }
+    let mut b: Option<i32> = Some(1);
+    let bv = b.insert(7);
+    if *bv == 7 { m += 512; }
+    if b.unwrap_or(0) == 7 { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let (k, v) = s.split_once('=').unwrap();
+    k.len() as i32 + v.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut a: Option<i32> = Some(1);
+    let v = a.insert(100 / (n - n));
+    *v
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitonce.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitonce.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_file_parts_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Path::new("dir/sub/file.txt");
+    let f = a.file_name().unwrap();
+    if f == "file.txt" { m += 1; }
+    let s = a.file_stem().unwrap();
+    if s == "file" { m += 2; }
+    let q = a.parent().unwrap();
+    if q == "dir/sub" { m += 4; }
+    let b = Path::new("dir/sub/file.tar.gz");
+    if b.file_stem().unwrap() == "file.tar" { m += 8; }
+    let c = Path::new("/a/b");
+    if c.parent().unwrap() == "/a" { m += 16; }
+    let d = Path::new("/a");
+    if d.parent().unwrap() == "/" { m += 32; }
+    let e = Path::new("a/.");
+    if e.file_name().unwrap() == "a" { m += 64; }
+    let h = Path::new(".hidden");
+    if h.file_stem().unwrap() == ".hidden" { m += 128; }
+    let i = Path::new("a/..");
+    if i.parent().unwrap() == "a" { m += 256; }
+    let j = Path::new("a.b.c");
+    if j.file_stem().unwrap() == "a.b" { m += 512; }
+    let k = Path::new("file.");
+    if k.file_stem().unwrap() == "file" { m += 1024; }
+    let l = Path::new("/a/b").parent().expect("p");
+    if l == "/a" { m += 2048; }
+    let o = Path::new("//a//b//");
+    if o.parent().unwrap() == "//a" { m += 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p = Path::new("/");
+    let f = p.file_name().unwrap();
+    f.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let p = Path::new("..");
+    let s = p.file_stem().unwrap();
+    s.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let p = Path::new("/");
+    let q = p.parent().unwrap();
+    q.as_os_str().len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathfileparts.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathfileparts.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn char_is_digit_and_control_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = '5';
+    let b: char = 'f';
+    let c: char = 'z';
+    let d: char = 'G';
+    let e: char = '/';
+    if a.is_digit(10) { m += 1; }
+    if b.is_digit(16) { m += 2; }
+    if c.is_digit(36) { m += 4; }
+    if b.is_digit(10) == false { m += 8; }
+    if d.is_digit(17) == false { m += 16; }
+    if e.is_digit(36) == false { m += 32; }
+    let s: String = String::from("9aF");
+    let mut k: i32 = 0;
+    for ch in s.chars() { if ch.is_digit(16) { k += 1; } }
+    if k == 3 { m += 64; }
+    let cs: String = String::from("09azAZ");
+    let mut r: i32 = 2;
+    let mut acc: i32 = 0;
+    while r < 37 {
+        let mut cnt: i32 = 0;
+        for ch in cs.chars() { if ch.is_digit(r as u32) { cnt += 1; } }
+        acc += cnt;
+        r += 1;
+    }
+    if acc == 116 { m += 128; }
+    let ctl: char = '\n';
+    let sp: char = ' ';
+    if ctl.is_control() { m += 256; }
+    if sp.is_control() == false { m += 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a: char = '5';
+    if a.is_digit(1) { 1 } else { 0 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: char = '5';
+    if a.is_digit(37) { 1 } else { 0 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chardigit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chardigit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1007 1007 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_extension_unwrap_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Path::new("dir/file.txt");
+    if a.extension().unwrap() == "txt" { m += 1; }
+    let b = Path::new("a.b.c");
+    if b.extension().unwrap() == "c" { m += 2; }
+    let c = Path::new("file.");
+    let ce = c.extension().unwrap();
+    if ce.len() == 0 { m += 4; }
+    let d = Path::new("..hidden");
+    if d.extension().unwrap() == "hidden" { m += 8; }
+    let e = Path::new(".hidden.txt");
+    if e.extension().unwrap() == "txt" { m += 16; }
+    let f = Path::new("/a/b.tar.gz");
+    if f.extension().expect("x") == "gz" { m += 32; }
+    let g = Path::new("x/./y.rs");
+    if g.extension().unwrap() == "rs" { m += 64; }
+    let h = Path::new("file.TXT");
+    if h.extension().unwrap() == "TXT" { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p = Path::new(".hidden");
+    let e = p.extension().unwrap();
+    e.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let p = Path::new("a/..");
+    let e = p.extension().unwrap();
+    e.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathext.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathext.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn env_current_dir_standard_forms_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if std::env::current_dir().is_ok() { m += 1; }
+    if std::env::current_dir().is_err() == false { m += 2; }
+    let d = std::env::current_dir().unwrap();
+    if d.as_os_str().len() >= 0 { m += 4; }
+    let e = std::env::current_dir().expect("cd");
+    if e.as_os_str().len() >= 0 { m += 8; }
+    let f = std::env::current_dir().unwrap_or_default();
+    if f.as_os_str().len() >= 0 { m += 16; }
+    let g = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/wrs_tmp"));
+    if g.as_os_str().len() >= 0 { m += 32; }
+    let h = std::env::current_dir().unwrap_or(std::path::PathBuf::from("/wrs_tmp"));
+    if h.as_os_str().len() >= 0 { m += 64; }
+    if d.ends_with("wrs_nonexistent_suffix_xyz") == false { m += 128; }
+    let w = d.with_extension("x");
+    if w.as_os_str().len() >= 0 { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("curdir.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("curdir.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn char_to_digit_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = 'f';
+    let b: char = '5';
+    let c: char = 'z';
+    let d: char = '/';
+    let mut k: i32 = 0;
+    for ch in "9aF".chars() { if ch.to_digit(16).is_some() { k += 1; } }
+    if a.to_digit(16).unwrap_or(99) as i32 == 15 { m += 1; }
+    if b.to_digit(10).unwrap_or(99) as i32 == 5 { m += 2; }
+    if c.to_digit(36).unwrap_or(99) as i32 == 35 { m += 4; }
+    if a.to_digit(10).unwrap_or(99) as i32 == 99 { m += 8; }
+    if d.to_digit(36).is_none() { m += 16; }
+    if k == 3 { m += 32; }
+    if b.to_digit(2).unwrap_or(99) as i32 == 99 { m += 64; }
+    if a.to_digit(36).unwrap_or(99) as i32 == 15 { m += 128; }
+    let e: char = 'A';
+    let x = e.to_digit(16).unwrap();
+    let y = e.to_digit(36).expect("digit");
+    if x as i32 == 10 { m += 256; }
+    if y as i32 == 10 { m += 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a: char = 'g';
+    let x = a.to_digit(16).unwrap();
+    x as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: char = 'f';
+    a.to_digit(1).unwrap_or(0) as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let a: char = 'f';
+    a.to_digit(37).unwrap_or(0) as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("todigit.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("todigit.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn env_args_rest_forms_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if std::env::args().count() >= 0 { m += 1; }
+    let mut c: i32 = 0;
+    for a in std::env::args() { c += a.len() as i32; }
+    if c >= 0 { m += 2; }
+    let v: Vec<String> = std::env::args().collect();
+    if v.len() >= 0 { m += 4; }
+    let a1: Option<String> = std::env::args().next();
+    if a1.is_some() || a1.is_none() { m += 8; }
+    let b1: Option<String> = std::env::args().nth(0);
+    if b1.is_none() || b1.is_some() { m += 16; }
+    if std::env::args().skip(1000).count() >= 0 { m += 32; }
+    let mut s: i32 = 0;
+    for e in v.iter() { s += e.len() as i32; }
+    if s >= 0 { m += 64; }
+    let c2: Option<String> = std::env::args().next();
+    if c2.is_none() || c2.is_some() { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("argsrest.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("argsrest.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_once_option_local_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a=b=c");
+    let r = s.split_once('=');
+    if r.is_some() { m += 1; }
+    if let Some((k, v)) = r { if k == "a" { m += 2; } if v == "b=c" { m += 4; } }
+    let q = s.rsplit_once('=');
+    if let Some((k2, v2)) = q { if k2 == "a=b" { m += 8; } if v2 == "c" { m += 16; } }
+    let t: String = String::from("abc");
+    let z = t.split_once("=");
+    if z.is_none() { m += 32; }
+    if let Some((_a, _b)) = z { m += 64; }
+    let sep: String = String::from("::");
+    let u: String = String::from("x::y");
+    let w = u.split_once(sep.as_str());
+    if let Some((k3, v3)) = w { if k3 == "x" { m += 128; } if v3 == "y" { m += 256; } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitlocal.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitlocal.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "447 447",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_methods_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a1: Option<String> = None;
+    let x: String = a1.unwrap_or_default();
+    if x.len() == 0 { m += 1; }
+    let b1: Option<String> = Some(String::from("q"));
+    let y: String = b1.unwrap_or_default();
+    if y == "q" { m += 2; }
+    let a2: Option<String> = None;
+    let z: String = a2.unwrap_or(String::from("d"));
+    if z == "d" { m += 4; }
+    let a3: Option<String> = None;
+    let w: String = a3.unwrap_or_else(|| String::from("e"));
+    if w == "e" { m += 8; }
+    let b2: Option<String> = Some(String::from("q"));
+    let u: String = b2.unwrap();
+    if u == "q" { m += 16; }
+    let b3: Option<String> = Some(String::from("q"));
+    let e2: String = b3.expect("x");
+    if e2 == "q" { m += 32; }
+    let a4: Option<String> = None;
+    let x2 = a4.unwrap_or_default();
+    if x2.len() == 0 { m += 64; }
+    let b4: Option<String> = Some(String::from("q"));
+    let y2 = b4.unwrap_or(String::from("z"));
+    if y2 == "q" { m += 128; }
+    let b5: Option<String> = Some(String::from("q"));
+    if b5.unwrap_or_default() == "q" { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a: Option<String> = None;
+    let x: String = a.unwrap();
+    x.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<String> = None;
+    let x: String = a.expect("m");
+    x.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_tuple_literal_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: String = String::from("a");
+    let b: String = String::from("bb");
+    let o: Option<(String, String)> = Some((a, b));
+    if o.is_some() { m += 1; }
+    if let Some((k, v)) = o { m += k.len() as i32 + v.len() as i32; }
+    let none_o: Option<(String, String)> = None;
+    if none_o.is_none() { m += 8; }
+    if let Some((_x, _y)) = none_o { m += 16; }
+    let s: String = String::from("x=y");
+    let a2: String = String::from("L");
+    let o2: Option<(String, String)> = Some((a2, s));
+    if let Some((k2, v2)) = o2 { if k2 == "L" { m += 32; } if v2 == "x=y" { m += 64; } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("opttup.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("opttup.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "108 108",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_and_vec_join_expressions_rustc_parity() {
+    let src = r##"
+use std::path::Path;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p = Path::new("/base");
+    let j = p.join("x.txt");
+    if j == Path::new("/base/x.txt") { m += 1; }
+    if p.join("y").ends_with("y") { m += 2; }
+    let jz = p.join("z.rs");
+    let f = jz.file_name().unwrap();
+    if f == "z.rs" { m += 4; }
+    let jb = Path::new("/a").join("b");
+    let q = jb.parent().unwrap();
+    if q == "/a" { m += 8; }
+    let s = j.strip_prefix("/base").unwrap();
+    if s == "x.txt" { m += 16; }
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("a"));
+    v.push(String::from("b"));
+    let t = v.join(",");
+    if t == "a,b" { m += 32; }
+    let u = Path::new("/r");
+    let w = u.join("sub").join("f.txt");
+    if w == Path::new("/r/sub/f.txt") { m += 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pathjoin.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pathjoin.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(9)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn from_utf8_match_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let b1: Vec<u8> = vec![104, 105];
+    match String::from_utf8(b1) { Ok(s) => { if s == "hi" { m += 1; } }, Err(_) => { m += 2; } }
+    let b2: Vec<u8> = vec![255, 254];
+    match String::from_utf8(b2) { Ok(_s) => { m += 4; }, Err(_) => { m += 8; } }
+    let b3: Vec<u8> = vec![104, 105];
+    let l = match String::from_utf8(b3) { Ok(s) => s.len() as i32, Err(_) => -1 };
+    if l == 2 { m += 16; }
+    let b4: Vec<u8> = vec![255, 254];
+    let l2 = match String::from_utf8(b4) { Ok(s) => s.len() as i32, Err(_) => -1 };
+    if l2 == -1 { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b: Vec<u8> = vec![255, 254];
+    let s: String = String::from_utf8(b).unwrap();
+    s.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("utf8match.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("utf8match.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t=1;}\
+                  console.log([e.run(0),e.run(9),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "57 57 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_elapsed_and_sleep_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    std::thread::sleep(Duration::from_millis(1));
+    let d0 = Duration::from_millis(5);
+    std::thread::sleep(d0);
+    m += 1;
+    let a = Instant::now();
+    let b = a + Duration::from_millis(1500);
+    let d = b.duration_since(a);
+    if d.as_millis() == 1500 { m += 2; }
+    if d.as_secs() == 1 { m += 4; }
+    if d.subsec_millis() == 500 { m += 8; }
+    if d.as_nanos() == 1500000000 { m += 16; }
+    let c = a + Duration::from_millis(250);
+    let e = c.duration_since(a);
+    if e.as_millis() == 250 { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a = Instant::now();
+    let b = a + Duration::from_secs(1);
+    let d = a.duration_since(b);
+    d.as_millis() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = UNIX_EPOCH + Duration::from_secs(5);
+    let d = UNIX_EPOCH.duration_since(t).unwrap();
+    d.as_millis() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("instdur.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("instdur.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),e.boom1(0),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63 0 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ascii_case_compare_rustc_parity() {
+    let src = r##"
+fn schk(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("Hello");
+    if s.eq_ignore_ascii_case("hello") { m += 1; }
+    if s.eq_ignore_ascii_case("HELLO") { m += 2; }
+    if s.eq_ignore_ascii_case("Hello") { m += 4; }
+    if !s.eq_ignore_ascii_case("hell") { m += 8; }
+    if !s.eq_ignore_ascii_case("hellox") { m += 16; }
+    let t: String = String::from("hELLO");
+    if s.eq_ignore_ascii_case(t.as_str()) { m += 32; }
+    let e: String = String::from("");
+    if e.eq_ignore_ascii_case("") { m += 64; }
+    let p: String = String::from("a[b]");
+    if !p.eq_ignore_ascii_case("a{B}") { m += 128; }
+    m + n * 0
+}
+fn cchk(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = 'a';
+    let b: char = 'A';
+    let c: char = 'z';
+    let d: char = 'Z';
+    if a.eq_ignore_ascii_case(&b) { m += 1; }
+    if c.eq_ignore_ascii_case(&d) { m += 2; }
+    if !a.eq_ignore_ascii_case(&c) { m += 4; }
+    let p: char = '[';
+    let q: char = '{';
+    if !p.eq_ignore_ascii_case(&q) { m += 8; }
+    let five: char = '5';
+    if five.eq_ignore_ascii_case(&'5') { m += 16; }
+    if !a.eq_ignore_ascii_case(&'B') { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { schk(n) }
+#[no_mangle]
+pub extern "C" fn crun(n: i32) -> i32 { cchk(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("asccase.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("asccase.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.crun(0),e.run(7),e.crun(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 63 255 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_since_defaults_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn bump(c: &mut i32) -> Duration {
+    *c += 1;
+    Duration::from_secs(2)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = UNIX_EPOCH + Duration::from_secs(5);
+    let a = UNIX_EPOCH.duration_since(t).unwrap_or_default();
+    if a.as_secs() == 0 { m += 1; }
+    let b = t.duration_since(UNIX_EPOCH).unwrap_or_default();
+    if b.as_secs() == 5 { m += 2; }
+    let c = UNIX_EPOCH.duration_since(t).unwrap_or(Duration::from_secs(7));
+    if c.as_secs() == 7 { m += 4; }
+    let d = t.duration_since(UNIX_EPOCH).unwrap_or(Duration::from_secs(7));
+    if d.as_secs() == 5 { m += 8; }
+    let mut k: i32 = 0;
+    let e = UNIX_EPOCH.duration_since(t).unwrap_or_else(|_| bump(&mut k));
+    if e.as_secs() == 2 { m += 16; }
+    if k == 1 { m += 32; }
+    let f = t.duration_since(UNIX_EPOCH).unwrap_or_else(|_| bump(&mut k));
+    if f.as_secs() == 5 { m += 64; }
+    if k == 1 { m += 128; }
+    let g = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    if g.as_secs() >= 0 { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dursince.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dursince.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ascii_classification_rustc_parity() {
+    let src = r##"
+fn hchk(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = 'f';
+    let b: char = 'F';
+    let c: char = '0';
+    let d: char = '9';
+    let e: char = 'g';
+    let f: char = 'G';
+    let g: char = 'z';
+    let h: char = ':';
+    if a.is_ascii_hexdigit() { m += 1; }
+    if b.is_ascii_hexdigit() { m += 2; }
+    if c.is_ascii_hexdigit() { m += 4; }
+    if d.is_ascii_hexdigit() { m += 8; }
+    if !e.is_ascii_hexdigit() { m += 16; }
+    if !f.is_ascii_hexdigit() { m += 32; }
+    if !g.is_ascii_hexdigit() { m += 64; }
+    if !h.is_ascii_hexdigit() { m += 128; }
+    m + n * 0
+}
+fn pchk(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = '!';
+    let b: char = '/';
+    let c: char = ':';
+    let d: char = '@';
+    let e: char = '[';
+    let f: char = '`';
+    let g: char = '{';
+    let h: char = '~';
+    let i: char = '0';
+    let j: char = 'A';
+    let k: char = ' ';
+    if a.is_ascii_punctuation() { m += 1; }
+    if b.is_ascii_punctuation() { m += 2; }
+    if c.is_ascii_punctuation() { m += 4; }
+    if d.is_ascii_punctuation() { m += 8; }
+    if e.is_ascii_punctuation() { m += 16; }
+    if f.is_ascii_punctuation() { m += 32; }
+    if g.is_ascii_punctuation() { m += 64; }
+    if h.is_ascii_punctuation() { m += 128; }
+    if !i.is_ascii_punctuation() { m += 256; }
+    if !j.is_ascii_punctuation() { m += 512; }
+    if !k.is_ascii_punctuation() { m += 1024; }
+    m + n * 0
+}
+fn gchk(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: char = '!';
+    let b: char = '~';
+    let c: char = ' ';
+    let d: char = '\n';
+    let t: char = '\t';
+    if a.is_ascii_graphic() { m += 1; }
+    if b.is_ascii_graphic() { m += 2; }
+    if !c.is_ascii_graphic() { m += 4; }
+    if !d.is_ascii_graphic() { m += 8; }
+    if d.is_ascii_control() { m += 16; }
+    if t.is_ascii_control() { m += 32; }
+    if !a.is_ascii_control() { m += 64; }
+    if !c.is_ascii_control() { m += 128; }
+    m + n * 0
+}
+fn lchk(n: i32) -> i32 {
+    let s: String = String::from("0aFg !");
+    let mut hc: i32 = 0;
+    let mut pc: i32 = 0;
+    for ch in s.chars() {
+        if ch.is_ascii_hexdigit() { hc += 1; }
+        if ch.is_ascii_punctuation() { pc += 1; }
+    }
+    let mut m: i32 = 0;
+    if hc == 3 { m += 1; }
+    if pc == 1 { m += 2; }
+    m + n * 0
+}
+fn dchk(n: i32) -> i32 {
+    let d: char = '\u{7f}';
+    let mut m: i32 = 0;
+    if d.is_ascii_control() { m += 1; }
+    if d.is_control() { m += 2; }
+    if d.is_ascii_graphic() == false { m += 4; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { hchk(n) }
+#[no_mangle]
+pub extern "C" fn prun(n: i32) -> i32 { pchk(n) }
+#[no_mangle]
+pub extern "C" fn grun(n: i32) -> i32 { gchk(n) }
+#[no_mangle]
+pub extern "C" fn lrun(n: i32) -> i32 { lchk(n) }
+#[no_mangle]
+pub extern "C" fn drun(n: i32) -> i32 { dchk(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("asciiclass.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("asciiclass.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  const f=(n)=>[e.run(n),e.prun(n),e.grun(n),e.lrun(n),e.drun(n)].join(' ');\
+                  console.log(f(0)); console.log(f(7));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 2047 255 3 7\n255 2047 255 3 7",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn from_utf8_unwrap_or_else_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> String {
+    *c += 1;
+    String::from("fb")
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let bad1: Vec<u8> = vec![255, 254];
+    let a: String = String::from_utf8(bad1).unwrap_or_else(|_| String::from("fb"));
+    if a == "fb" { m += 1; }
+    let good: Vec<u8> = vec![104, 105];
+    let b: String = String::from_utf8(good).unwrap_or_else(|_| String::from("fb"));
+    if b == "hi" { m += 2; }
+    let bad2: Vec<u8> = vec![255, 254];
+    let c = String::from_utf8(bad2).unwrap_or_else(|_| String::from("zz"));
+    if c == "zz" { m += 4; }
+    let mut k: i32 = 0;
+    let g2: Vec<u8> = vec![104, 105];
+    let d: String = String::from_utf8(g2).unwrap_or_else(|_| bump(&mut k));
+    if d == "hi" { m += 8; }
+    if k == 0 { m += 16; }
+    let b3: Vec<u8> = vec![255, 254];
+    let e: String = String::from_utf8(b3).unwrap_or_else(|_| bump(&mut k));
+    if e == "fb" { m += 32; }
+    if k == 1 { m += 64; }
+    let bad4: Vec<u8> = vec![255, 254];
+    let f: String = str::from_utf8(&bad4).unwrap_or_else(|_| "fb").to_string();
+    if f == "fb" { m += 128; }
+    let g4: Vec<u8> = vec![104, 105];
+    let g: String = str::from_utf8(&g4).unwrap_or_else(|_| "fb").to_string();
+    if g == "hi" { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("utf8else.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("utf8else.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn from_utf8_is_ok_and_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let b1: Vec<u8> = vec![104, 105];
+    if String::from_utf8(b1).is_ok_and(|s| s == "hi") { m += 1; }
+    let b2: Vec<u8> = vec![104, 105];
+    if String::from_utf8(b2).is_ok_and(|s| s == "no") == false { m += 2; }
+    let b3: Vec<u8> = vec![255, 254];
+    if String::from_utf8(b3).is_ok_and(|s| s.len() > 0) == false { m += 4; }
+    let b4: Vec<u8> = vec![104, 105];
+    let ok: bool = String::from_utf8(b4).is_ok_and(|_| true);
+    if ok { m += 8; }
+    let b5: Vec<u8> = vec![255, 254];
+    if String::from_utf8(b5).is_ok_and(|_| true) == false { m += 16; }
+    let b6: Vec<u8> = vec![104, 105];
+    if str::from_utf8(&b6).is_ok_and(|s| s == "hi") { m += 32; }
+    let mut k: i32 = 0;
+    let g: Vec<u8> = vec![104, 105];
+    let bd: Vec<u8> = vec![255, 254];
+    let a = String::from_utf8(g).is_ok_and(|_| bump(&mut k));
+    let b = String::from_utf8(bd).is_ok_and(|_| bump(&mut k));
+    if a { m += 64; }
+    if b == false { m += 128; }
+    if k == 1 { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("utf8isokand.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("utf8isokand.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn from_utf8_is_err_and_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let b1: Vec<u8> = vec![255, 254];
+    if String::from_utf8(b1).is_err_and(|_| true) { m += 1; }
+    let b2: Vec<u8> = vec![104, 105];
+    if String::from_utf8(b2).is_err_and(|_| true) == false { m += 2; }
+    let b3: Vec<u8> = vec![255, 254];
+    if String::from_utf8(b3).is_err_and(|_| false) == false { m += 4; }
+    let b4: Vec<u8> = vec![255, 254];
+    let ok: bool = String::from_utf8(b4).is_err_and(|_| true);
+    if ok { m += 8; }
+    let b5: Vec<u8> = vec![255, 254];
+    if str::from_utf8(&b5).is_err_and(|_| true) { m += 16; }
+    let mut k: i32 = 0;
+    let good: Vec<u8> = vec![104, 105];
+    let bad: Vec<u8> = vec![255, 254];
+    let a = String::from_utf8(good).is_err_and(|_| bump(&mut k));
+    let b = String::from_utf8(bad).is_err_and(|_| bump(&mut k));
+    if a == false { m += 32; }
+    if b { m += 64; }
+    if k == 1 { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("utf8iserr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("utf8iserr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_scalar_unwrap_or_default_rustc_parity() {
+    let src = r##"
+fn get(o: Option<i32>) -> i32 {
+    o.unwrap_or_default()
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i32> = Some(5);
+    let b: Option<i32> = None;
+    if a.unwrap_or_default() == 5 { m += 1; }
+    if b.unwrap_or_default() == 0 { m += 2; }
+    let c: Option<i64> = Some(7i64);
+    let d: Option<i64> = None;
+    if c.unwrap_or_default() == 7i64 { m += 4; }
+    if d.unwrap_or_default() == 0i64 { m += 8; }
+    let e: Option<bool> = Some(true);
+    let f: Option<bool> = None;
+    if e.unwrap_or_default() { m += 16; }
+    if f.unwrap_or_default() == false { m += 32; }
+    let g: Option<f64> = Some(2.5);
+    let h: Option<f64> = None;
+    if g.unwrap_or_default() == 2.5 { m += 64; }
+    if h.unwrap_or_default() == 0.0 { m += 128; }
+    let i: Option<f32> = Some(1.5);
+    let j: Option<f32> = None;
+    if i.unwrap_or_default() == 1.5 { m += 256; }
+    if j.unwrap_or_default() == 0.0 { m += 512; }
+    let x = a.unwrap_or_default();
+    if x == 5 { m += 1024; }
+    if get(b) == 0 { m += 2048; }
+    if get(a) == 5 { m += 4096; }
+    let ch1: Option<char> = Some('z');
+    let ch2: Option<char> = None;
+    if ch1.unwrap_or_default() == 'z' { m += 8192; }
+    if ch2.unwrap_or_default() == '\u{0}' { m += 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optdef.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optdef.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_checked_duration_since_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let c = a + Duration::from_secs(2);
+    let d = b.checked_duration_since(a);
+    let e = a.checked_duration_since(b);
+    if d.is_some() { m += 1; }
+    if e.is_none() { m += 2; }
+    if d.unwrap_or_default().as_millis() == 50 { m += 4; }
+    if e.unwrap_or_default().as_secs() == 0 { m += 8; }
+    if let Some(x) = d { if x.as_millis() == 50 { m += 16; } }
+    if let Some(x) = e { m += 32; }
+    if let Some(y) = b.checked_duration_since(a) { if y.as_millis() == 50 { m += 64; } }
+    if let Some(z) = a.checked_duration_since(c) { m += 128; } else { m += 256; }
+    if let Some(w) = b.checked_duration_since(b) { if w.as_secs() == 0 { m += 512; } }
+    if d.unwrap().as_millis() == 50 { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a = Instant::now();
+    let b = a + Duration::from_secs(1);
+    let d = a.checked_duration_since(b);
+    let x = d.unwrap();
+    x.as_millis() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("checkedds.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("checkedds.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1887 1887 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_map_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<String> = Some(String::from("abc"));
+    let b = a.map(|s| s);
+    if let Some(t) = b { if t == "abc" { m += 1; } }
+    let c: Option<String> = Some(String::from("abc"));
+    let d = c.map(|s| format!("[{}]", s));
+    if let Some(t) = d { if t == "[abc]" { m += 2; } }
+    let e: Option<String> = Some(String::from("  hi  "));
+    let f = e.map(|s| s.trim().to_string());
+    if let Some(t) = f { if t == "hi" { m += 4; } }
+    let g: Option<String> = Some(String::from("ab"));
+    let h: Option<String> = g.map(|s| s.to_uppercase());
+    if let Some(t) = h { if t == "AB" { m += 8; } }
+    let i: Option<String> = None;
+    let j = i.map(|s| s);
+    if j.is_none() { m += 16; }
+    let k: Option<String> = Some(String::from("xy"));
+    let l: Option<String> = k.map(|s| s.clone());
+    if let Some(t) = l { if t == "xy" { m += 32; } }
+    let p: Option<String> = Some(String::from("q"));
+    let q = p.map(|s| String::from("x"));
+    if let Some(t) = q { if t == "x" { m += 64; } }
+    let r: Option<String> = Some(String::from("abc"));
+    let s2 = r.map(|s| s.replace("a", "z"));
+    if let Some(t) = s2 { if t == "zbc" { m += 128; } }
+    let u: Option<String> = Some(String::from("ab"));
+    let v = u.map(|s| s.repeat(2));
+    if let Some(t) = v { if t == "abab" { m += 256; } }
+    let w: Option<String> = Some(String::from("m"));
+    let x = w.map(|s| s);
+    let y = x.map(|s| format!("<{}>", s));
+    if let Some(t) = y { if t == "<m>" { m += 512; } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrmap.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrmap.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_saturating_sub_rustc_parity() {
+    let src = r##"
+use std::time::Duration;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Duration::from_secs(1);
+    let b = Duration::from_secs(3);
+    let d = a.saturating_sub(b);
+    if d.as_secs() == 0 { m += 1; }
+    if d.as_millis() == 0 { m += 2; }
+    if d.is_zero() { m += 4; }
+    let c = Duration::from_secs(5).saturating_sub(Duration::from_secs(3));
+    if c.as_secs() == 2 { m += 8; }
+    let e = Duration::from_millis(1500);
+    let f = Duration::from_secs(1);
+    let g = e.saturating_sub(f);
+    if g.as_millis() == 500 { m += 16; }
+    if g.subsec_millis() == 500 { m += 32; }
+    let h = Duration::from_secs(1).saturating_sub(Duration::from_secs(1));
+    if h.is_zero() { m += 64; }
+    if a.saturating_sub(b).is_zero() { m += 128; }
+    let x: i64 = 1;
+    let y: i64 = 3;
+    if x.saturating_sub(y) == -2 { m += 256; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dursatsub.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dursatsub.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_saturating_duration_since_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let c = a + Duration::from_secs(2);
+    let d1 = b.saturating_duration_since(a);
+    if d1.as_millis() == 50 { m += 1; }
+    if d1.as_secs() == 0 { m += 2; }
+    if d1.subsec_millis() == 50 { m += 4; }
+    let d2 = a.saturating_duration_since(b);
+    if d2.is_zero() { m += 8; }
+    if d2.as_secs() == 0 { m += 16; }
+    let d3 = b.saturating_duration_since(b);
+    if d3.is_zero() { m += 32; }
+    let d4: Duration = c.saturating_duration_since(a);
+    if d4.as_secs() == 2 { m += 64; }
+    if d4.as_millis() == 2000 { m += 128; }
+    if b.saturating_duration_since(a).as_millis() == 50 { m += 256; }
+    if a.saturating_duration_since(b).is_zero() { m += 512; }
+    let ds = b.duration_since(a);
+    if ds.as_millis() == 50 { m += 1024; }
+    let nw = Instant::now().saturating_duration_since(a);
+    if nw.as_secs() == 0 { m += 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("instsat.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("instsat.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_next_last_unwrap_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> &'static str {
+    *c += 1;
+    "fb"
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a bb ccc");
+    let l = s.split_whitespace().last().unwrap();
+    if l == "ccc" { m += 1; }
+    let f = s.split_whitespace().next().unwrap();
+    if f == "a" { m += 2; }
+    let e: String = String::from("   ");
+    let d1 = e.split_whitespace().last().unwrap_or("fb");
+    if d1 == "fb" { m += 4; }
+    let d2 = e.split_whitespace().next().unwrap_or_default();
+    if d2.len() == 0 { m += 8; }
+    let l2: String = String::from("a\nbb\nccc");
+    let ln = l2.lines().last().expect("last");
+    if ln == "ccc" { m += 16; }
+    let ln1 = l2.lines().next().unwrap();
+    if ln1 == "a" { m += 32; }
+    if s.split_whitespace().last().unwrap() == "ccc" { m += 64; }
+    let sp: String = String::from("x-y-z");
+    let lastsp = sp.split("-").last().unwrap();
+    if lastsp == "z" { m += 128; }
+    let mut k: i32 = 0;
+    let d3 = s.split_whitespace().last().unwrap_or(bump(&mut k));
+    if d3 == "ccc" { m += 256; }
+    if k == 1 { m += 512; }
+    let d4 = e.split_whitespace().next().unwrap_or(bump(&mut k));
+    if d4 == "fb" { m += 1024; }
+    if k == 2 { m += 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e: String = String::from("   ");
+    let l = e.split_whitespace().last().unwrap();
+    l.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e: String = String::from("");
+    let l = e.lines().next().expect("leer");
+    l.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitnextlast.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitnextlast.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_abs_diff_rustc_parity() {
+    let src = r##"
+use std::time::Duration;
+
+fn diff(a: Duration, b: Duration) -> Duration {
+    a.abs_diff(b)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Duration::from_secs(1);
+    let b = Duration::from_secs(3);
+    let d1 = a.abs_diff(b);
+    if d1.as_secs() == 2 { m += 1; }
+    let d2 = b.abs_diff(a);
+    if d2.as_secs() == 2 { m += 2; }
+    let d3 = a.abs_diff(a);
+    if d3.is_zero() { m += 4; }
+    let d4 = Duration::from_millis(1500).abs_diff(Duration::from_secs(1));
+    if d4.as_millis() == 500 { m += 8; }
+    if d4.subsec_millis() == 500 { m += 16; }
+    let d5 = Duration::from_secs(5).abs_diff(Duration::from_secs(2));
+    if d5.as_secs() == 3 { m += 32; }
+    if Duration::from_millis(1500).abs_diff(Duration::from_secs(1)).as_millis() == 500 { m += 64; }
+    let d6 = diff(a, b);
+    if d6.as_secs() == 2 { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("duraseabsdiff.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("duraseabsdiff.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_next_last_closures_rustc_parity() {
+    let src = r##"
+fn fb(c: &mut i32) -> &'static str {
+    *c += 1;
+    "fb"
+}
+
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a bb ccc");
+    let e: String = String::from("   ");
+    let mut k: i32 = 0;
+    let a = s.split_whitespace().last().unwrap_or_else(|| fb(&mut k));
+    if a == "ccc" { m += 1; }
+    if k == 0 { m += 2; }
+    let b = e.split_whitespace().next().unwrap_or_else(|| fb(&mut k));
+    if b == "fb" { m += 4; }
+    if k == 1 { m += 8; }
+    let c = e.split_whitespace().last().unwrap_or_else(|| "zz");
+    if c == "zz" { m += 16; }
+    if s.split_whitespace().last().is_some_and(|x| x == "ccc") { m += 32; }
+    if e.split_whitespace().last().is_some_and(|_| bump(&mut k)) == false { m += 64; }
+    if k == 1 { m += 128; }
+    if s.split_whitespace().last().is_some_and(|_| bump(&mut k)) { m += 256; }
+    if k == 2 { m += 512; }
+    if s.split_whitespace().last().is_some_and(|x| x.starts_with("c")) { m += 1024; }
+    if e.split_whitespace().last().is_none_or(|_| bump(&mut k)) { m += 2048; }
+    if k == 2 { m += 4096; }
+    if s.split_whitespace().last().is_none_or(|x| x == "ccc") { m += 8192; }
+    if s.split_whitespace().last().is_none_or(|x| x == "no") == false { m += 16384; }
+    if k == 2 { m += 32768; }
+    if s.split_whitespace().last().is_none_or(|_| bump(&mut k)) { m += 65536; }
+    if k == 3 { m += 131072; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitclos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitclos.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "262143 262143",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_duration_since_direct_chain_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let c = a + Duration::from_secs(2);
+    if b.duration_since(a).as_millis() == 50 { m += 1; }
+    if c.duration_since(a).as_secs() == 2 { m += 2; }
+    if b.duration_since(b).is_zero() { m += 4; }
+    if a.duration_since(b).is_zero() { m += 8; }
+    let d = b.checked_sub(Duration::from_millis(20)).unwrap();
+    if d.duration_since(a).as_millis() == 30 { m += 16; }
+    let ds = b.duration_since(a);
+    if ds.as_millis() == 50 { m += 32; }
+    let t = UNIX_EPOCH + Duration::from_secs(5);
+    if t.duration_since(UNIX_EPOCH).is_ok() { m += 64; }
+    if UNIX_EPOCH.duration_since(t).is_err() { m += 128; }
+    if let Ok(x) = t.duration_since(UNIX_EPOCH) {
+        if x.as_secs() == 5 { m += 256; }
+    }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = UNIX_EPOCH + Duration::from_secs(1);
+    let d = UNIX_EPOCH.duration_since(t).unwrap();
+    d.as_secs() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("instdsdirect.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("instdsdirect.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511 1",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_next_back_rustc_parity() {
+    let src = r##"
+fn fb(c: &mut i32) -> &'static str {
+    *c += 1;
+    "fb"
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a bb ccc");
+    let e: String = String::from("   ");
+    let em: String = String::from("");
+    let l1 = s.split_whitespace().next_back().unwrap();
+    if l1 == "ccc" { m += 1; }
+    let nl: String = String::from("a\nbb\nccc");
+    let l2 = nl.lines().next_back().unwrap();
+    if l2 == "ccc" { m += 2; }
+    let l3 = s.split(' ').next_back().unwrap();
+    if l3 == "ccc" { m += 4; }
+    let l4 = s.rsplit(' ').next_back().unwrap();
+    if l4 == "a" { m += 8; }
+    let t: String = String::from("x,y,");
+    let l5 = t.split_terminator(',').next_back().unwrap();
+    if l5 == "y" { m += 16; }
+    let l6 = t.rsplit_terminator(',').next_back().unwrap();
+    if l6 == "x" { m += 32; }
+    let d7 = e.split_whitespace().next_back().unwrap_or("fb");
+    if d7 == "fb" { m += 64; }
+    let d8 = em.lines().next_back().unwrap_or_default();
+    if d8.len() == 0 { m += 128; }
+    if s.split_whitespace().next_back().is_some_and(|x| x == "ccc") { m += 256; }
+    if e.split_whitespace().next_back().is_none_or(|_| false) { m += 512; }
+    let mut k: i32 = 0;
+    let d11 = s.split_whitespace().next_back().unwrap_or_else(|| fb(&mut k));
+    if d11 == "ccc" && k == 0 { m += 1024; }
+    let d12 = e.split_whitespace().next_back().unwrap_or_else(|| fb(&mut k));
+    if d12 == "fb" && k == 1 { m += 2048; }
+    if s.split_whitespace().next_back() == Some("ccc") { m += 4096; }
+    if s.rsplit(' ').next_back() == Some("a") { m += 8192; }
+    if e.split_whitespace().next_back() == None { m += 16384; }
+    if let Some(x) = s.split_whitespace().next_back() {
+        if x == "ccc" { m += 32768; }
+    }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e: String = String::from("   ");
+    let l = e.split_whitespace().next_back().unwrap();
+    l.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e: String = String::from("");
+    let l = e.lines().next_back().expect("leer");
+    l.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("nextback.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("nextback.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 65535 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_pred_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a1: Option<String> = Some(String::from("abc"));
+    if a1.is_some_and(|s| s.len() == 3) { m += 1; }
+    let b1: Option<String> = None;
+    if b1.is_some_and(|s| s.len() == 3) == false { m += 2; }
+    let a2: Option<String> = Some(String::from("abc"));
+    if a2.is_none_or(|s| s.len() == 3) { m += 4; }
+    let b2: Option<String> = None;
+    if b2.is_none_or(|s| s.len() == 3) { m += 8; }
+    let c1: Option<String> = Some(String::from("hello world"));
+    if c1.is_some_and(|s| s.starts_with("hello")) { m += 16; }
+    let c2: Option<String> = Some(String::from("hello world"));
+    if c2.is_some_and(|s| s.ends_with("world")) { m += 32; }
+    let c3: Option<String> = Some(String::from("hello world"));
+    if c3.is_some_and(|s| s.contains("lo wo")) { m += 64; }
+    let c4: Option<String> = Some(String::from("hello world"));
+    if c4.is_some_and(|s| s == "nope") == false { m += 128; }
+    let mut k: i32 = 0;
+    let b3: Option<String> = None;
+    if b3.is_some_and(|_| bump(&mut k)) == false { m += 256; }
+    if k == 0 { m += 512; }
+    let b4: Option<String> = None;
+    if b4.is_none_or(|_| bump(&mut k)) { m += 1024; }
+    if k == 0 { m += 2048; }
+    let a3: Option<String> = Some(String::from("abc"));
+    if a3.is_some_and(|_| bump(&mut k)) { m += 4096; }
+    if k == 1 { m += 8192; }
+    let a4: Option<String> = Some(String::from("abc"));
+    if a4.is_none_or(|s| s == "abc") { m += 16384; }
+    let a5: Option<String> = Some(String::from("abc"));
+    if a5.is_none_or(|s| s == "no") == false { m += 32768; }
+    if k == 1 { m += 65536; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrpred.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrpred.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 131071",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn result_local_pred_rustc_parity() {
+    let src = r##"
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+fn f(n: i32) -> Result<i32, i32> {
+    if n > 0 { Ok(n) } else { Err(-n) }
+}
+fn gi(n: i64) -> Result<i64, i64> {
+    if n > 0 { Ok(n) } else { Err(-n) }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let r = f(5);
+    let s = f(-3);
+    if r.is_ok_and(|x| x > 0) { m += 1; }
+    if r.is_ok_and(|x| x == 5) { m += 2; }
+    if r.is_ok_and(|x| x == 6) == false { m += 4; }
+    if s.is_ok_and(|x| x > 0) == false { m += 8; }
+    if s.is_ok_and(|_| true) == false { m += 16; }
+    if r.is_err_and(|_| true) == false { m += 32; }
+    if s.is_err_and(|e| e == 3) { m += 64; }
+    if s.is_err_and(|e| e > 0) { m += 128; }
+    if r.is_err_and(|e| e > 0) == false { m += 256; }
+    let mut k: i32 = 0;
+    if s.is_ok_and(|_| bump(&mut k)) == false { m += 512; }
+    if k == 0 { m += 1024; }
+    if r.is_err_and(|_| bump(&mut k)) == false { m += 2048; }
+    if k == 0 { m += 4096; }
+    if r.is_ok_and(|_| bump(&mut k)) { m += 8192; }
+    if k == 1 { m += 16384; }
+    if s.is_err_and(|_| bump(&mut k)) { m += 32768; }
+    if k == 2 { m += 65536; }
+    let a = gi(7);
+    let b = gi(-9);
+    if a.is_ok_and(|x| x == 7) { m += 131072; }
+    if b.is_err_and(|e| e == 9) { m += 262144; }
+    if a.is_err_and(|e| e == 0) == false { m += 524288; }
+    let ann: Result<i32, i32> = f(4);
+    if ann.is_ok_and(|x| x == 4) { m += 1048576; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("respred.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("respred.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_checked_duration_since_direct_chain_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, Instant};
+
+fn bump(c: &mut i32) -> Duration {
+    *c += 1;
+    Duration::from_millis(9)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let c = a + Duration::from_secs(2);
+    if b.checked_duration_since(a).is_some() { m += 1; }
+    if a.checked_duration_since(b).is_none() { m += 2; }
+    if b.checked_duration_since(b).is_some() { m += 4; }
+    if a.checked_duration_since(b).is_some() == false { m += 8; }
+    if b.checked_duration_since(a).is_none() == false { m += 16; }
+    let d1 = b.checked_duration_since(a).unwrap();
+    if d1.as_millis() == 50 { m += 32; }
+    let d2 = b.checked_duration_since(a).expect("ok");
+    if d2.as_millis() == 50 { m += 64; }
+    if d2.subsec_millis() == 50 { m += 128; }
+    let d3 = c.checked_duration_since(a).unwrap();
+    if d3.as_secs() == 2 { m += 256; }
+    let e1 = a.checked_duration_since(b).unwrap_or_default();
+    if e1.is_zero() { m += 512; }
+    let e2 = b.checked_duration_since(a).unwrap_or_default();
+    if e2.as_millis() == 50 { m += 1024; }
+    let e3 = a.checked_duration_since(b).unwrap_or(Duration::from_millis(7));
+    if e3.as_millis() == 7 { m += 2048; }
+    let e4 = b.checked_duration_since(a).unwrap_or(Duration::from_millis(7));
+    if e4.as_millis() == 50 { m += 4096; }
+    let mut k: i32 = 0;
+    let f1 = b.checked_duration_since(a).unwrap_or_else(|| bump(&mut k));
+    if f1.as_millis() == 50 { m += 8192; }
+    if k == 0 { m += 16384; }
+    let f2 = a.checked_duration_since(b).unwrap_or_else(|| bump(&mut k));
+    if f2.as_millis() == 9 { m += 32768; }
+    if k == 1 { m += 65536; }
+    let z = b.checked_duration_since(b).unwrap();
+    if z.is_zero() { m += 131072; }
+    if b.checked_duration_since(b).unwrap_or(Duration::from_secs(5)).is_zero() { m += 262144; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let d = a.checked_duration_since(b).unwrap();
+    d.as_secs() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a = Instant::now();
+    let b = a + Duration::from_millis(50);
+    let d = a.checked_duration_since(b).expect("x");
+    d.as_secs() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("checkedds_direct.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("checkedds_direct.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "524287 524287 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_scale_f64_f32_rustc_parity() {
+    let src = r##"
+use std::time::Duration;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Duration::from_secs(2);
+    let d1 = a.mul_f64(1.5);
+    if d1.as_secs() == 3 { m += 1; }
+    if d1.as_millis() == 3000 { m += 2; }
+    let b = Duration::from_secs(3);
+    let d2 = b.div_f64(2.0);
+    if d2.as_millis() == 1500 { m += 4; }
+    if d2.subsec_millis() == 500 { m += 8; }
+    let c = Duration::from_millis(1);
+    let d3 = c.mul_f64(2.5);
+    if d3.as_nanos() == 2500000 { m += 16; }
+    let e = Duration::from_millis(1500);
+    let d4 = e.mul_f32(2.0);
+    if d4.as_secs() == 3 { m += 32; }
+    let f = Duration::from_secs(1);
+    let d5 = f.div_f32(4.0);
+    if d5.as_millis() == 250 { m += 64; }
+    let d6 = f.mul_f32(0.5);
+    if d6.as_millis() == 500 { m += 128; }
+    let d7 = f.div_f64(3.0);
+    if d7.as_nanos() == 333333333 { m += 256; }
+    if f.mul_f64(1.5).as_millis() == 1500 { m += 512; }
+    if Duration::from_secs(4).div_f64(2.0).as_secs() == 2 { m += 1024; }
+    if Duration::from_secs(1).mul_f32(0.25).as_millis() == 250 { m += 2048; }
+    if Duration::from_secs(1).div_f32(2.0).as_millis() == 500 { m += 4096; }
+    let z = Duration::from_secs(1);
+    if z.mul_f64(0.0).is_zero() { m += 8192; }
+    if z.div_f64(2.0).mul_f64(2.0).as_secs() == 1 { m += 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a = Duration::from_secs(1);
+    let d = a.mul_f64(-1.0);
+    d.as_secs() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a = Duration::from_secs(1);
+    let d = a.div_f64(0.0);
+    d.as_secs() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let a = Duration::from_secs(1);
+    let d = a.mul_f64(1e30);
+    d.as_secs() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let a = Duration::from_secs(1);
+    let d = a.div_f32(-2.0);
+    d.as_secs() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("durscale.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("durscale.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chars_bytes_next_back_rev_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("abc");
+    let e = String::from("");
+    if s.chars().next() == Some('a') { m += 1; }
+    if s.chars().last() == Some('c') { m += 2; }
+    if s.chars().next_back() == Some('c') { m += 4; }
+    if s.bytes().next() == Some(97) { m += 8; }
+    if s.bytes().last() == Some(99) { m += 16; }
+    if s.bytes().next_back() == Some(99) { m += 32; }
+    if s.chars().rev().next() == Some('c') { m += 64; }
+    if s.chars().rev().last() == Some('a') { m += 128; }
+    if s.chars().rev().next_back() == Some('a') { m += 256; }
+    if s.bytes().rev().next() == Some(99) { m += 512; }
+    if s.bytes().rev().last() == Some(97) { m += 1024; }
+    if s.bytes().rev().next_back() == Some(97) { m += 2048; }
+    let c1 = s.chars().next_back().unwrap();
+    if c1 == 'c' { m += 4096; }
+    let c2 = s.chars().rev().last().expect("x");
+    if c2 == 'a' { m += 8192; }
+    let b1 = s.bytes().next_back().unwrap_or(0);
+    if b1 == 99 { m += 16384; }
+    let b2 = e.bytes().next_back().unwrap_or_default();
+    if b2 == 0 { m += 32768; }
+    let c3 = e.chars().next_back().unwrap_or('z');
+    if c3 == 'z' { m += 65536; }
+    if e.chars().next_back().is_none() { m += 131072; }
+    if s.chars().rev().next().is_some() { m += 262144; }
+    if e.chars().rev().next().is_none() { m += 524288; }
+    if e.bytes().rev().last().is_none() { m += 1048576; }
+    let s2 = String::from("xy");
+    let c4 = s2.chars().rev().next().unwrap();
+    if c4 == 'y' { m += 2097152; }
+    let b3 = s2.bytes().rev().next_back().unwrap();
+    if b3 == 120 { m += 4194304; }
+    let b4 = s2.bytes().next_back().unwrap_or_default();
+    if b4 == 121 { m += 8388608; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e = String::from("");
+    let c = e.chars().next_back().unwrap();
+    c as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e = String::from("");
+    let c = e.chars().rev().next().expect("leer");
+    c as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let e = String::from("");
+    let b = e.bytes().next_back().expect("x");
+    b as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charsrev.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charsrev.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16777215 16777215 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_into_bytes_to_vec_rustc_parity() {
+    let src = r##"
+struct S { name: String }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("abc");
+    let a = s.clone().into_bytes();
+    if a.len() == 3 { m += 1; }
+    if a[0] == 97 { m += 2; }
+    if a[2] == 99 { m += 4; }
+    let b = s.as_bytes().to_vec();
+    if b.len() == 3 { m += 8; }
+    if b[1] == 98 { m += 16; }
+    let mut c = s.as_bytes().to_vec();
+    c[0] = 120;
+    if c[0] == 120 { m += 32; }
+    if s == "abc" { m += 64; }
+    let d: Vec<u8> = s.bytes().collect();
+    if d.len() == 3 && d[2] == 99 { m += 128; }
+    let e = String::from("hi").into_bytes();
+    let mut sum: i32 = 0;
+    for x in e { sum += x as i32; }
+    if sum == 209 { m += 256; }
+    let r = S { name: String::from("xy") };
+    let f = r.name.clone().into_bytes();
+    if f.len() == 2 && f[0] == 120 { m += 512; }
+    let mut g = r.name.as_bytes().to_vec();
+    g[0] = 65;
+    if r.name == "xy" && g[0] == 65 { m += 1024; }
+    let h: Vec<u8> = r.name.bytes().collect();
+    if h.len() == 2 && h[1] == 121 { m += 2048; }
+    let i = format!("a{}", 7).into_bytes();
+    if i.len() == 2 && i[1] == 55 { m += 4096; }
+    let empty = String::from("").into_bytes();
+    if empty.len() == 0 { m += 8192; }
+    let j = s.clone().into_bytes();
+    if j.len() == 3 && j[0] == 97 && j[1] == 98 && j[2] == 99 { m += 16384; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strintobytes.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strintobytes.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                  console.log([e.run(0),e.run(7)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_get_strip_option_methods_rustc_parity() {
+    let src = r##"
+fn fb(c: &mut i32) -> &'static str {
+    *c += 1;
+    "zz"
+}
+fn fb2(c: &mut i32) -> &'static str {
+    *c += 1;
+    "yy"
+}
+fn bpred(c: &mut i32) -> bool {
+    *c += 50;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("abcdef");
+    let mut k: i32 = 0;
+    let a = s.get(1..3).unwrap();
+    if a == "bc" { m += 1; }
+    let b = s.get(0..2).expect("x");
+    if b == "ab" { m += 2; }
+    let c = s.get(9..12).unwrap_or("zz");
+    if c == "zz" { m += 4; }
+    let d = s.get(9..12).unwrap_or_default();
+    if d == "" { m += 8; }
+    if s.get(2..).unwrap() == "cdef" { m += 16; }
+    if s.get(0..=2).unwrap() == "abc" { m += 32; }
+    if s.get(1..3) == Some("bc") { m += 64; }
+    let e = s.get(1..3).unwrap_or_else(|| fb(&mut k));
+    if e == "bc" && k == 0 { m += 128; }
+    let f = s.get(9..12).unwrap_or_else(|| fb(&mut k));
+    if f == "zz" && k == 1 { m += 256; }
+    if s.get(9..12).is_some_and(|_| bpred(&mut k)) == false { m += 512; }
+    if k == 1 { m += 1024; }
+    if s.get(1..3).is_some_and(|x| x == "bc") { m += 2048; }
+    if s.get(9..12).is_none_or(|_| bpred(&mut k)) { m += 4096; }
+    if k == 1 { m += 8192; }
+    if s.get(1..3).is_none_or(|x| x == "bc") { m += 16384; }
+    if s.get(1..3).is_some() { m += 32768; }
+    if s.get(9..12).is_none() { m += 65536; }
+    let g = s.strip_prefix("ab").unwrap();
+    if g == "cdef" { m += 131072; }
+    let h = s.strip_suffix("ef").expect("x");
+    if h == "abcd" { m += 262144; }
+    let i = s.strip_prefix("xy").unwrap_or("q");
+    if i == "q" { m += 524288; }
+    let j = s.strip_suffix("zz").unwrap_or_default();
+    if j == "" { m += 1048576; }
+    if s.strip_prefix("ab").is_some_and(|x| x == "cdef") { m += 2097152; }
+    if s.strip_suffix("zz").is_some_and(|_| true) == false { m += 4194304; }
+    if s.strip_prefix("xy").is_none_or(|_| true) { m += 8388608; }
+    if s.strip_prefix("ab").is_none_or(|x| x == "cdef") { m += 16777216; }
+    if s.strip_prefix("ab").is_some() { m += 33554432; }
+    if s.strip_suffix("zz").is_none() { m += 67108864; }
+    let q1 = s.strip_suffix("zz").unwrap_or_else(|| fb2(&mut k));
+    if q1 == "yy" && k == 2 { m += 134217728; }
+    let q2 = s.strip_prefix("ab").unwrap_or_else(|| fb2(&mut k));
+    if q2 == "cdef" && k == 2 { m += 268435456; }
+    if s.strip_prefix("ab") == Some("cdef") { m += 536870912; }
+    let mut lh: i32 = 0;
+    if let Some(x) = s.get(1..3) { if x == "bc" { lh = 1; } }
+    if lh == 1 { m += 1073741824; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let t = s.get(9..12).unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let t = s.get(9..12).expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let t = s.strip_prefix("xy").unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let t = s.strip_suffix("zz").expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let t = s.get(3..1).unwrap();
+    t.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrget.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrget.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2147483647 2147483647 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_deque_heap_option_methods_rustc_parity() {
+    let src = r##"
+use std::collections::BinaryHeap;
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+fn dflt(c: &mut i32) -> i32 {
+    *c += 1;
+    77
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v0: Vec<i32> = vec![10, 20];
+    let x0 = v0.pop().unwrap();
+    if x0 == 20 && v0.len() == 1 { m += 1; }
+    let mut v1: Vec<i32> = vec![5];
+    if v1.pop().is_some() && v1.len() == 0 { m += 2; }
+    let mut v2: Vec<i32> = Vec::new();
+    if v2.pop().is_none() { m += 4; }
+    let mut v3: Vec<i32> = vec![8];
+    let a3 = v3.pop().unwrap_or(9);
+    if a3 == 8 { m += 8; }
+    let b3 = v3.pop().unwrap_or(9);
+    if b3 == 9 { m += 16; }
+    let mut v4: Vec<i32> = vec![6];
+    if v4.pop().unwrap_or_default() == 6 { m += 32; }
+    if v4.pop().unwrap_or_default() == 0 { m += 64; }
+    let mut v5: Vec<i32> = vec![5];
+    let mut k5: i32 = 0;
+    let a5 = v5.pop().unwrap_or(dflt(&mut k5));
+    if a5 == 5 && k5 == 1 { m += 128; }
+    let mut v6: Vec<i32> = vec![5];
+    let mut k6: i32 = 0;
+    let a6 = v6.pop().unwrap_or_else(|| dflt(&mut k6));
+    if a6 == 5 && k6 == 0 { m += 256; }
+    let b6 = v6.pop().unwrap_or_else(|| dflt(&mut k6));
+    if b6 == 77 && k6 == 1 { m += 512; }
+    let mut v7: Vec<i32> = vec![7];
+    if v7.pop().expect("x") == 7 { m += 1024; }
+    let mut v8: Vec<i32> = vec![3, 8];
+    if v8.pop().is_some_and(|x| x > 5) { m += 2048; }
+    if v8.pop().is_some_and(|x| x > 5) == false { m += 4096; }
+    let mut k8: i32 = 0;
+    if v8.pop().is_some_and(|_| bump(&mut k8)) == false { m += 8192; }
+    if k8 == 0 { m += 16384; }
+    if v8.pop().is_none_or(|_| bump(&mut k8)) { m += 32768; }
+    if k8 == 0 { m += 65536; }
+    let mut v9: Vec<i32> = vec![7];
+    if v9.pop().is_none_or(|x| x > 5) { m += 131072; }
+    if k8 == 0 { m += 262144; }
+    let mut v10: Vec<i32> = vec![7];
+    if v10.pop().is_none_or(|_| bump(&mut k8)) { m += 524288; }
+    if k8 == 1 { m += 1048576; }
+    let mut v11: Vec<i32> = vec![4];
+    if v11.pop() == Some(4) { m += 2097152; }
+    let mut v12: Vec<i32> = Vec::new();
+    if v12.pop() == None { m += 4194304; }
+    let mut v13: Vec<i32> = vec![5];
+    let o13: Option<i32> = v13.pop();
+    let mut m13: i32 = 0;
+    if o13.is_some() { m13 += 1; }
+    if let Some(y13) = o13 { if y13 == 5 { m13 += 2; } }
+    if v13.is_empty() { m13 += 4; }
+    if m13 == 7 { m += 8388608; }
+    let mut v14: Vec<i32> = Vec::new();
+    let mut m14: i32 = 0;
+    if let Some(z14) = v14.pop() { m14 += z14; } else { m14 += 9; }
+    if m14 == 9 { m += 16777216; }
+    let mut v15: Vec<i64> = vec![10000000000, 20000000000];
+    let x15 = v15.pop().unwrap();
+    if x15 == 20000000000 { m += 33554432; }
+    let mut v16: Vec<f64> = vec![1.5, 2.5];
+    let x16 = v16.pop().unwrap();
+    if x16 == 2.5 { m += 67108864; }
+    let mut d: VecDeque<i32> = VecDeque::new();
+    d.push_back(1);
+    d.push_back(2);
+    d.push_back(3);
+    let mut md: i32 = 0;
+    if *d.front().unwrap() == 1 { md += 1; }
+    if *d.back().unwrap() == 3 { md += 2; }
+    if d.len() == 3 { md += 4; }
+    if d.front().is_some_and(|x| *x == 1) { md += 8; }
+    if d.back().is_none_or(|x| *x == 3) { md += 16; }
+    let da = d.pop_front().unwrap();
+    if da == 1 && d.len() == 2 { md += 32; }
+    let db = d.pop_back().unwrap();
+    if db == 3 && d.len() == 1 { md += 64; }
+    let dc = d.pop_front().expect("x");
+    if dc == 2 && d.len() == 0 { md += 128; }
+    if md == 255 { m += 134217728; }
+    let mut d2: VecDeque<i32> = VecDeque::new();
+    let mut md2: i32 = 0;
+    if d2.front().is_none() { md2 += 1; }
+    if d2.back().is_none() { md2 += 2; }
+    if d2.pop_front().is_none() { md2 += 4; }
+    if d2.pop_back().is_none() { md2 += 8; }
+    if d2.pop_front().unwrap_or(9) == 9 { md2 += 16; }
+    if d2.pop_back().unwrap_or_default() == 0 { md2 += 32; }
+    let mut kd: i32 = 0;
+    if d2.pop_front().unwrap_or_else(|| dflt(&mut kd)) == 77 && kd == 1 { md2 += 64; }
+    if d2.pop_back().is_some_and(|_| bump(&mut kd)) == false { md2 += 128; }
+    if kd == 1 { md2 += 256; }
+    d2.push_back(5);
+    if *d2.front().unwrap() == 5 && *d2.back().unwrap() == 5 { md2 += 512; }
+    if md2 == 1023 { m += 268435456; }
+    let mut l: LinkedList<i32> = LinkedList::new();
+    let mut ml: i32 = 0;
+    if l.front().is_none() { ml += 1; }
+    if l.back().is_none() { ml += 2; }
+    l.push_back(1);
+    l.push_back(2);
+    l.push_back(3);
+    if *l.front().unwrap() == 1 { ml += 4; }
+    if *l.back().unwrap() == 3 { ml += 8; }
+    if l.front().is_some_and(|x| *x == 1) { ml += 16; }
+    if l.pop_front().unwrap() == 1 && l.len() == 2 { ml += 32; }
+    if l.pop_back().expect("x") == 3 && l.len() == 1 { ml += 64; }
+    if l.pop_front().unwrap_or(9) == 2 { ml += 128; }
+    if l.pop_front().is_none() { ml += 256; }
+    if l.len() == 0 { ml += 512; }
+    if ml == 1023 { m += 536870912; }
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    let mut mh: i32 = 0;
+    if h.peek().is_none() { mh += 1; }
+    if h.pop().is_none() { mh += 2; }
+    if h.pop().unwrap_or(9) == 9 { mh += 4; }
+    if h.pop().unwrap_or_default() == 0 { mh += 8; }
+    h.push(3);
+    h.push(9);
+    h.push(5);
+    if *h.peek().unwrap() == 9 { mh += 16; }
+    if h.len() == 3 { mh += 32; }
+    if h.peek().is_some_and(|x| *x == 9) { mh += 64; }
+    if h.peek().is_none_or(|x| *x == 9) { mh += 128; }
+    if h.pop().unwrap() == 9 && h.len() == 2 { mh += 256; }
+    if h.pop().expect("x") == 5 && h.len() == 1 { mh += 512; }
+    if h.pop().unwrap_or(0) == 3 && h.len() == 0 { mh += 1024; }
+    if h.pop().is_none() { mh += 2048; }
+    if mh == 4095 { m += 1073741824; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    let x = v.pop().unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    let x = v.pop().expect("x");
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut d: VecDeque<i32> = VecDeque::new();
+    let x = d.pop_front().unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let mut l: LinkedList<i32> = LinkedList::new();
+    let x = l.pop_front().expect("x");
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    let x = *h.peek().unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom6(n: i32) -> i32 {
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    let x = h.pop().expect("x");
+    x + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vecoptchain.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vecoptchain.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}try{e.boom6(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2147483647 2147483647 6",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_option_locals_rustc_parity() {
+    let src = r##"
+fn fb(c: &mut i32) -> &'static str {
+    *c += 1;
+    "zz"
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("abcdef");
+    let o1: Option<&str> = s.get(1..3);
+    if o1.is_some() { m += 1; }
+    if o1.unwrap() == "bc" { m += 2; }
+    let o2 = s.get(1..3);
+    if o2.is_some() { m += 4; }
+    if o2.unwrap() == "bc" { m += 8; }
+    let e = s.get(9..12);
+    if e.is_none() { m += 16; }
+    if e.unwrap_or("zz") == "zz" { m += 32; }
+    if e.unwrap_or_default() == "" { m += 64; }
+    let a = s.get(2..);
+    if a.unwrap() == "cdef" { m += 128; }
+    let b = s.get(0..=2);
+    if b.unwrap() == "abc" { m += 256; }
+    let c = s.as_str().get(1..3);
+    if c.is_some() && c.unwrap() == "bc" { m += 512; }
+    let d = s.get(5..5);
+    if d.is_some() && d.unwrap() == "" { m += 1024; }
+    let bad = s.get(3..1);
+    if bad.is_none() && bad.unwrap_or("q") == "q" { m += 2048; }
+    let p1: Option<&str> = s.strip_prefix("ab");
+    if p1.unwrap() == "cdef" { m += 4096; }
+    let s1: Option<&str> = s.strip_suffix("ef");
+    if s1.unwrap() == "abcd" { m += 8192; }
+    let p2 = s.strip_prefix("ab");
+    if p2.is_some_and(|t| t == "cdef") { m += 16384; }
+    let p3 = s.strip_prefix("xy");
+    if p3.is_none() && p3.unwrap_or_default() == "" { m += 32768; }
+    let s2 = s.strip_suffix("zz");
+    if s2.is_none_or(|t| t == "zz") { m += 65536; }
+    let s3 = s.strip_suffix("ef");
+    if s3.unwrap() == "abcd" { m += 131072; }
+    let pe = s.strip_prefix("");
+    let se = s.strip_suffix("");
+    if pe.is_some() && pe.unwrap() == "abcdef" && se.is_some() && se.unwrap() == "abcdef" { m += 262144; }
+    let mut k19: i32 = 0;
+    let mut r19: i32 = 0;
+    if e.is_some_and(|_| bump(&mut k19)) == false { r19 += 1; }
+    if k19 == 0 { r19 += 2; }
+    if e.is_none_or(|_| bump(&mut k19)) { r19 += 4; }
+    if k19 == 0 { r19 += 8; }
+    if r19 == 15 { m += 524288; }
+    let o20 = s.get(1..3);
+    let mut k20: i32 = 0;
+    let mut r20: i32 = 0;
+    if o20.is_some_and(|_| bump(&mut k20)) { r20 += 1; }
+    if k20 == 1 { r20 += 2; }
+    if o20.is_none_or(|_| bump(&mut k20)) { r20 += 4; }
+    if k20 == 2 { r20 += 8; }
+    if r20 == 15 { m += 1048576; }
+    let o21 = s.get(1..3);
+    let e21 = s.get(9..12);
+    let mut k21: i32 = 0;
+    let mut r21: i32 = 0;
+    let a21 = o21.unwrap_or_else(|| fb(&mut k21));
+    if a21 == "bc" && k21 == 0 { r21 += 1; }
+    let b21 = e21.unwrap_or_else(|| fb(&mut k21));
+    if b21 == "zz" && k21 == 1 { r21 += 2; }
+    if r21 == 3 { m += 2097152; }
+    let mut k22: i32 = 0;
+    let a22 = o21.unwrap_or(fb(&mut k22));
+    let b22 = e21.unwrap_or(fb(&mut k22));
+    if a22 == "bc" && b22 == "zz" && k22 == 2 { m += 4194304; }
+    let mut r23: i32 = 0;
+    if let Some(t) = o21 { if t == "bc" { r23 += 1; } }
+    if let Some(t) = e21 { r23 += 2; } else { r23 += 4; }
+    if r23 == 5 { m += 8388608; }
+    let o24 = s.get(1..3);
+    let t24 = o24.unwrap();
+    if t24 == "bc" && t24.len() == 2 { m += 16777216; }
+    let a25 = s.get(1..3);
+    let b25 = s.get(0..2);
+    let c25 = s.strip_prefix("ab");
+    if a25.unwrap() == "bc" && b25.unwrap() == "ab" && c25.unwrap() == "cdef" { m += 33554432; }
+    let o26 = s.get(2..);
+    let t26 = o26.unwrap();
+    if t26.starts_with("cd") && t26.ends_with("ef") && t26.len() == 4 { m += 67108864; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let o = s.get(9..12);
+    let t = o.unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let o = s.get(3..1);
+    let t = o.expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let o = s.strip_prefix("xy");
+    let t = o.unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let o: Option<&str> = s.strip_suffix("zz");
+    let t = o.expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let s = String::from("abcdef");
+    let o: Option<&str> = s.get(9..12);
+    let t = o.unwrap();
+    t.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrlocals.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrlocals.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "134217727 134217727 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_first_last_get_rustc_parity() {
+    let src = r##"
+use std::collections::VecDeque;
+
+static NINE: i32 = 99;
+fn fb(c: &mut i32) -> &'static i32 {
+    *c += 1;
+    &NINE
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+fn idx(c: &mut i32) -> i32 {
+    *c += 1;
+    1
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let e: Vec<i32> = Vec::new();
+    let ten: i32 = 10;
+    let twenty: i32 = 20;
+    let thirty: i32 = 30;
+    let nine: i32 = 9;
+    if v.first().is_some() { m += 1; }
+    if e.first().is_none() { m += 2; }
+    if v.last().is_some() && e.last().is_none() { m += 4; }
+    if *v.first().unwrap() == 10 { m += 8; }
+    if *v.last().unwrap() == 30 { m += 16; }
+    if *v.first().expect("x") == 10 { m += 32; }
+    if *v.last().expect("x") == 30 { m += 64; }
+    if *v.get(1).unwrap() == 20 { m += 128; }
+    if *v.get(2).expect("x") == 30 { m += 256; }
+    if v.get(5).is_none() { m += 512; }
+    if *v.first().unwrap_or(&nine) == 10 { m += 1024; }
+    if *e.first().unwrap_or(&nine) == 9 { m += 2048; }
+    if *v.get(1).unwrap_or(&nine) == 20 { m += 4096; }
+    if *v.get(5).unwrap_or(&nine) == 9 { m += 8192; }
+    let mut k14: i32 = 0;
+    let a14 = v.first().unwrap_or_else(|| fb(&mut k14));
+    let b14 = e.first().unwrap_or_else(|| fb(&mut k14));
+    if *a14 == 10 && *b14 == 99 && k14 == 1 { m += 16384; }
+    let mut k15: i32 = 0;
+    let a15 = v.get(1).unwrap_or_else(|| fb(&mut k15));
+    let b15 = v.get(5).unwrap_or_else(|| fb(&mut k15));
+    if *a15 == 20 && *b15 == 99 && k15 == 1 { m += 32768; }
+    if v.first().is_some_and(|x| *x == 10) && v.last().is_some_and(|x| *x == 10) == false { m += 65536; }
+    if v.get(1).is_some_and(|x| *x == 20) && v.get(5).is_some_and(|x| *x == 0) == false { m += 131072; }
+    if v.first().is_none_or(|x| *x == 10) && v.last().is_none_or(|x| *x == 10) == false && e.first().is_none_or(|x| *x == 0) { m += 262144; }
+    let mut k19: i32 = 0;
+    let mut r19: i32 = 0;
+    if e.first().is_some_and(|_| bump(&mut k19)) == false { r19 += 1; }
+    if k19 == 0 { r19 += 2; }
+    if v.get(5).is_none_or(|_| bump(&mut k19)) { r19 += 4; }
+    if k19 == 0 { r19 += 8; }
+    if r19 == 15 { m += 524288; }
+    let mut k20: i32 = 0;
+    let mut r20: i32 = 0;
+    if v.first().is_some_and(|_| bump(&mut k20)) { r20 += 1; }
+    if k20 == 1 { r20 += 2; }
+    if v.last().is_none_or(|_| bump(&mut k20)) { r20 += 4; }
+    if k20 == 2 { r20 += 8; }
+    if r20 == 15 { m += 1048576; }
+    if v.first() == Some(&ten) && v.last() == Some(&thirty) && v.get(1) == Some(&twenty) { m += 2097152; }
+    let e2: Vec<i32> = Vec::new();
+    if v.get(5) == None && e2.first() == None && e2.last() == None { m += 4194304; }
+    let a23: Option<&i32> = v.first();
+    let b23: Option<&i32> = v.last();
+    let c23: Option<&i32> = v.get(1);
+    let d23: Option<&i32> = v.get(5);
+    let mut r23: i32 = 0;
+    if a23.is_some() { r23 += 1; }
+    if *a23.unwrap() == 10 { r23 += 2; }
+    if *b23.expect("x") == 30 { r23 += 4; }
+    if *c23.unwrap_or(&nine) == 20 { r23 += 8; }
+    if d23.is_none() { r23 += 16; }
+    if r23 == 31 { m += 8388608; }
+    let v64: Vec<i64> = vec![10000000000, 20000000000];
+    let a64: Option<&i64> = v64.first();
+    let b64 = v64.last().unwrap();
+    let c64 = v64.get(1).unwrap();
+    if *a64.unwrap() == 10000000000 && *b64 == 20000000000 && *c64 == 20000000000 { m += 16777216; }
+    let vf: Vec<f64> = vec![1.5, 2.5];
+    if *vf.first().unwrap() == 1.5 && *vf.last().unwrap() == 2.5 && *vf.get(1).unwrap() == 2.5 { m += 33554432; }
+    let mut dq: VecDeque<i32> = VecDeque::new();
+    dq.push_back(1);
+    dq.push_back(2);
+    let mut r26: i32 = 0;
+    if *dq.get(0).unwrap() == 1 { r26 += 1; }
+    if dq.get(1).is_some_and(|x| *x == 2) { r26 += 2; }
+    if dq.get(5).is_none_or(|x| *x == 0) { r26 += 4; }
+    if *dq.get(1).unwrap_or(&nine) == 2 { r26 += 8; }
+    let q26: Option<&i32> = dq.get(0);
+    if *q26.unwrap() == 1 { r26 += 16; }
+    if r26 == 31 { m += 67108864; }
+    let mut k27: i32 = 0;
+    let x27 = v.get(idx(&mut k27) as usize).unwrap();
+    let y27 = v.get(5).is_some();
+    if *x27 == 20 && y27 == false && k27 == 1 { m += 134217728; }
+    let mut r28: i32 = 0;
+    if let Some(x) = v.first() { if *x == 10 { r28 += 1; } }
+    if let Some(x) = v.get(1) { if *x == 20 { r28 += 2; } }
+    if let Some(x) = e.first() { r28 += 4; } else { r28 += 8; }
+    if let Some(x) = v.get(5) { r28 += 16; } else { r28 += 32; }
+    if r28 == 43 { m += 268435456; }
+    let a29: Option<&i32> = v.first();
+    let b29: Option<&i32> = v.last();
+    let c29: Option<&i32> = v.get(1);
+    let one: Vec<i32> = vec![7];
+    if *a29.unwrap() == 10 && *b29.unwrap() == 30 && *c29.unwrap() == 20 && *one.first().unwrap() == 7 && *one.last().unwrap() == 7 && *one.get(0).unwrap() == 7 { m += 536870912; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = Vec::new();
+    let x = v.first().unwrap();
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = Vec::new();
+    let x = v.last().expect("x");
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10];
+    let x = v.get(5).unwrap();
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10];
+    let x = v.get(5).expect("x");
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let d: VecDeque<i32> = VecDeque::new();
+    let x = d.get(0).unwrap();
+    *x + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vecfirstlastget.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vecfirstlastget.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1073741823 1073741823 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn hashmap_get_option_chains_rustc_parity() {
+    let src = r##"
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+static NINE: i32 = 99;
+fn fb(c: &mut i32) -> &'static i32 {
+    *c += 1;
+    &NINE
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    hm.insert(String::from("a"), 5);
+    hm.insert(String::from("b"), 7);
+    let mut bt: BTreeMap<String, i32> = BTreeMap::new();
+    bt.insert(String::from("a"), 5);
+    bt.insert(String::from("b"), 7);
+    let five: i32 = 5;
+    let nine: i32 = 9;
+    if hm.get("a").is_some() && hm.get("z").is_none() { m += 1; }
+    if *hm.get("a").unwrap() == 5 { m += 2; }
+    if *hm.get("b").expect("x") == 7 { m += 4; }
+    if *hm.get("a").unwrap_or(&nine) == 5 { m += 8; }
+    if *hm.get("z").unwrap_or(&nine) == 9 { m += 16; }
+    let mut k5: i32 = 0;
+    let a5 = hm.get("a").unwrap_or_else(|| fb(&mut k5));
+    let b5 = hm.get("z").unwrap_or_else(|| fb(&mut k5));
+    if *a5 == 5 && *b5 == 99 && k5 == 1 { m += 32; }
+    if hm.get("a").is_some_and(|x| *x == 5) && hm.get("z").is_some_and(|x| *x == 5) == false { m += 64; }
+    if hm.get("z").is_none_or(|x| *x == 0) && hm.get("a").is_none_or(|x| *x == 5) && hm.get("b").is_none_or(|x| *x == 5) == false { m += 128; }
+    let mut k8: i32 = 0;
+    let mut r8: i32 = 0;
+    if hm.get("z").is_some_and(|_| bump(&mut k8)) == false { r8 += 1; }
+    if k8 == 0 { r8 += 2; }
+    if hm.get("z").is_none_or(|_| bump(&mut k8)) { r8 += 4; }
+    if k8 == 0 { r8 += 8; }
+    if r8 == 15 { m += 256; }
+    let mut k9: i32 = 0;
+    let mut r9: i32 = 0;
+    if hm.get("a").is_some_and(|_| bump(&mut k9)) { r9 += 1; }
+    if k9 == 1 { r9 += 2; }
+    if hm.get("a").is_none_or(|_| bump(&mut k9)) { r9 += 4; }
+    if k9 == 2 { r9 += 8; }
+    if r9 == 15 { m += 512; }
+    if hm.get("a") == Some(&five) && hm.get("z") == None { m += 1024; }
+    let o11: Option<&i32> = hm.get("a");
+    let e11: Option<&i32> = hm.get("z");
+    if o11.is_some() && e11.is_none() && *o11.unwrap() == 5 && *e11.unwrap_or(&nine) == 9 { m += 2048; }
+    let mut m64: HashMap<String, i64> = HashMap::new();
+    m64.insert(String::from("a"), 10000000000);
+    if *m64.get("a").unwrap() == 10000000000 && m64.get("a").is_some_and(|x| *x == 10000000000) { m += 4096; }
+    let key13: String = String::from("a");
+    if *hm.get(&key13).unwrap() == 5 && hm.get(&key13).is_some() { m += 8192; }
+    let mut mf: HashMap<String, f64> = HashMap::new();
+    mf.insert(String::from("a"), 1.5);
+    if *mf.get("a").unwrap() == 1.5 { m += 16384; }
+    if *bt.get("a").unwrap() == 5 && *bt.get("b").expect("x") == 7 && bt.get("z").is_none() && *bt.get("z").unwrap_or(&nine) == 9 { m += 32768; }
+    let ob16: Option<&i32> = bt.get("b");
+    if bt.get("a") == Some(&five) && bt.get("z") == None && *ob16.unwrap() == 7 { m += 65536; }
+    if bt.get("a").is_some_and(|x| *x == 5) && bt.get("z").is_none_or(|x| *x == 0) && bt.get("z").is_some_and(|x| *x == 5) == false { m += 131072; }
+    let mut r18: i32 = 0;
+    if let Some(x) = hm.get("a") { if *x == 5 { r18 += 1; } }
+    if let Some(x) = hm.get("z") { r18 += 2; } else { r18 += 4; }
+    if let Some(x) = bt.get("b") { if *x == 7 { r18 += 8; } }
+    if let Some(x) = bt.get("z") { r18 += 16; } else { r18 += 32; }
+    if r18 == 45 { m += 262144; }
+    if *hm.get("a").unwrap() == 5 && *hm.get("b").unwrap() == 7 && hm.get("z").is_none() && *hm.get("b").unwrap_or(&nine) == 7 { m += 524288; }
+    let mut hm20: HashMap<String, i32> = HashMap::new();
+    hm20.insert(String::from("x"), 1);
+    hm20.insert(String::from("x"), 2);
+    if *hm20.get("x").unwrap() == 2 { m += 1048576; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.get("z").unwrap();
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.get("z").expect("x");
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let bt: BTreeMap<String, i32> = BTreeMap::new();
+    let x = bt.get("z").unwrap();
+    *x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let bt: BTreeMap<String, i32> = BTreeMap::new();
+    let x = bt.get("z").expect("x");
+    *x + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("hmget.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("hmget.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn optstr_container_chains_rustc_parity() {
+    let src = r##"
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+fn idx(c: &mut i32) -> i32 {
+    *c += 1;
+    1
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("ab"), String::from("cd"), String::from("ef")];
+    let e: Vec<String> = Vec::new();
+    let ab: String = String::from("ab");
+    let cd: String = String::from("cd");
+    let alpha: String = String::from("alpha");
+    let fallback: String = String::from("zz");
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert("a".to_string(), "alpha".to_string());
+    hm.insert("b".to_string(), "beta".to_string());
+    let mut bt: BTreeMap<String, String> = BTreeMap::new();
+    bt.insert("a".to_string(), "alpha".to_string());
+    bt.insert("b".to_string(), "beta".to_string());
+    if v.first().is_some() && v.last().is_some() && e.first().is_none() { m += 1; }
+    let a1 = v.first().unwrap();
+    if a1.as_str() == "ab" { m += 2; }
+    let a2 = v.last().unwrap();
+    if a2.as_str() == "ef" { m += 4; }
+    let a3 = v.get(1).unwrap();
+    if a3.as_str() == "cd" { m += 8; }
+    if v.first().expect("x").as_str() == "ab" && v.last().expect("x").as_str() == "ef" && v.get(1).expect("x").as_str() == "cd" { m += 16; }
+    if v.first().unwrap_or(&fallback).as_str() == "ab" && v.get(5).unwrap_or(&fallback).as_str() == "zz" { m += 32; }
+    let mut k6: i32 = 0;
+    let a6 = v.get(1).unwrap_or_else(|| { k6 += 1; &fallback });
+    let b6 = v.get(5).unwrap_or_else(|| { k6 += 1; &fallback });
+    if a6.as_str() == "cd" && b6.as_str() == "zz" && k6 == 1 { m += 64; }
+    if v.first().is_some_and(|s| s.as_str() == "ab") && v.last().is_some_and(|s| s.as_str() == "ef") && v.get(1).is_some_and(|s| s.as_str() == "cd") && v.get(5).is_some_and(|s| s.as_str() == "x") == false { m += 128; }
+    if v.get(5).is_none_or(|s| s.as_str() == "x") && v.first().is_none_or(|s| s.as_str() == "ab") && v.last().is_none_or(|s| s.as_str() == "ab") == false { m += 256; }
+    let mut k9: i32 = 0;
+    if e.first().is_some_and(|_| bump(&mut k9)) == false && k9 == 0 && v.get(5).is_none_or(|_| bump(&mut k9)) && k9 == 0 { m += 512; }
+    if v.first() == Some(&ab) && v.last() != Some(&ab) && v.get(1) == Some(&cd) { m += 1024; }
+    let o11: Option<&String> = v.first();
+    let e11: Option<&String> = v.get(5);
+    let u11 = o11.unwrap();
+    if o11.is_some() && e11.is_none() && u11.as_str() == "ab" { m += 2048; }
+    let mut r12: i32 = 0;
+    if let Some(x) = v.first() { if x.as_str() == "ab" { r12 += 1; } }
+    if let Some(x) = v.get(1) { if x.as_str() == "cd" { r12 += 2; } }
+    if let Some(x) = v.get(5) { r12 += 4; } else { r12 += 8; }
+    if let Some(x) = e.first() { r12 += 16; } else { r12 += 32; }
+    if r12 == 43 { m += 4096; }
+    let mut k13: i32 = 0;
+    let x13 = v.get(idx(&mut k13) as usize).unwrap();
+    if x13.as_str() == "cd" && k13 == 1 && v.get(5).is_some() == false { m += 8192; }
+    if hm.get("a").unwrap().as_str() == "alpha" && hm.get("b").expect("x").as_str() == "beta" { m += 16384; }
+    if hm.get("a").is_some() && hm.get("z").is_none() { m += 32768; }
+    if hm.get("a").unwrap_or(&fallback).as_str() == "alpha" && hm.get("z").unwrap_or(&fallback).as_str() == "zz" { m += 65536; }
+    let mut k17: i32 = 0;
+    let a17 = hm.get("a").unwrap_or_else(|| { k17 += 1; &fallback });
+    let b17 = hm.get("z").unwrap_or_else(|| { k17 += 1; &fallback });
+    if a17.as_str() == "alpha" && b17.as_str() == "zz" && k17 == 1 { m += 131072; }
+    if hm.get("a").is_some_and(|s| s.as_str() == "alpha") && hm.get("z").is_some_and(|s| s.as_str() == "x") == false && hm.get("z").is_none_or(|s| s.as_str() == "x") && hm.get("a").is_none_or(|s| s.as_str() == "alpha") { m += 262144; }
+    let mut k19: i32 = 0;
+    if hm.get("z").is_some_and(|_| bump(&mut k19)) == false && k19 == 0 && hm.get("z").is_none_or(|_| bump(&mut k19)) && k19 == 0 { m += 524288; }
+    if hm.get("a") == Some(&alpha) && hm.get("b") != Some(&alpha) { m += 1048576; }
+    let ho: Option<&String> = hm.get("a");
+    let he: Option<&String> = hm.get("z");
+    let hu = ho.unwrap();
+    if ho.is_some() && he.is_none() && hu.as_str() == "alpha" { m += 2097152; }
+    let key22: String = String::from("b");
+    if hm.get(&key22).unwrap().as_str() == "beta" { m += 4194304; }
+    if bt.get("a").unwrap().as_str() == "alpha" && bt.get("b").expect("x").as_str() == "beta" && bt.get("z").is_none() { m += 8388608; }
+    if bt.get("a").is_some_and(|s| s.as_str() == "alpha") && bt.get("z").is_none_or(|s| s.as_str() == "x") && bt.get("z").unwrap_or(&fallback).as_str() == "zz" && bt.get("a") == Some(&alpha) { m += 16777216; }
+    let bo: Option<&String> = bt.get("b");
+    let mut r25: i32 = 0;
+    if let Some(t) = bt.get("a") { if t.as_str() == "alpha" { r25 += 1; } }
+    if let Some(t) = bo { if t.as_str() == "beta" { r25 += 2; } }
+    if r25 == 3 { m += 33554432; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<String> = Vec::new();
+    let t = v.first().unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("ab")];
+    let t = v.get(5).expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let hm: HashMap<String, String> = HashMap::new();
+    let t = hm.get("z").unwrap();
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let hm: HashMap<String, String> = HashMap::new();
+    let t = hm.get("z").expect("x");
+    t.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let bt: BTreeMap<String, String> = BTreeMap::new();
+    let t = bt.get("z").unwrap();
+    t.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrcontainer.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrcontainer.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "67108863 67108863 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_find_option_chains_locals_rustc_parity() {
+    let src = r##"
+fn fb(c: &mut i32) -> usize {
+    *c += 1;
+    77 as usize
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abcabc");
+    if s.find("bc").is_some() && s.find("zz").is_none() { m += 1; }
+    if s.rfind("bc").is_some() && s.rfind("zz").is_none() { m += 2; }
+    if s.find("bc").unwrap() == 1 { m += 4; }
+    if s.rfind("bc").unwrap() == 4 { m += 8; }
+    if s.find("bc").expect("x") == 1 { m += 16; }
+    if s.rfind("bc").expect("x") == 4 { m += 32; }
+    if s.find("bc").unwrap_or(9) == 1 { m += 64; }
+    if s.find("zz").unwrap_or(9) == 9 { m += 128; }
+    if s.rfind("bc").unwrap_or(9) == 4 { m += 256; }
+    if s.rfind("zz").unwrap_or(9) == 9 { m += 512; }
+    if s.find("zz").unwrap_or_default() == 0 { m += 1024; }
+    if s.rfind("bc").unwrap_or_default() == 4 { m += 2048; }
+    let mut k12: i32 = 0;
+    let a12 = s.find("bc").unwrap_or_else(|| fb(&mut k12));
+    let b12 = s.find("zz").unwrap_or_else(|| fb(&mut k12));
+    if a12 == 1 && b12 == 77 && k12 == 1 { m += 4096; }
+    let mut k13: i32 = 0;
+    let a13 = s.rfind("bc").unwrap_or_else(|| fb(&mut k13));
+    let b13 = s.rfind("zz").unwrap_or_else(|| fb(&mut k13));
+    if a13 == 4 && b13 == 77 && k13 == 1 { m += 8192; }
+    if s.find("bc").is_some_and(|i| i == 1) && s.rfind("bc").is_some_and(|i| i == 4) && s.find("zz").is_some_and(|i| i == 0) == false { m += 16384; }
+    if s.find("zz").is_none_or(|i| i == 0) && s.rfind("zz").is_none_or(|i| i == 0) && s.find("bc").is_none_or(|i| i == 1) && s.rfind("bc").is_none_or(|i| i == 4) == false { m += 32768; }
+    let mut k16: i32 = 0;
+    let mut r16: i32 = 0;
+    if s.find("zz").is_some_and(|_| bump(&mut k16)) == false { r16 += 1; }
+    if k16 == 0 { r16 += 2; }
+    if s.find("zz").is_none_or(|_| bump(&mut k16)) { r16 += 4; }
+    if k16 == 0 { r16 += 8; }
+    if r16 == 15 { m += 65536; }
+    let mut k17: i32 = 0;
+    let mut r17: i32 = 0;
+    if s.rfind("bc").is_some_and(|_| bump(&mut k17)) { r17 += 1; }
+    if k17 == 1 { r17 += 2; }
+    if s.find("bc").is_none_or(|_| bump(&mut k17)) { r17 += 4; }
+    if k17 == 2 { r17 += 8; }
+    if r17 == 15 { m += 131072; }
+    if s.find("bc") == Some(1) && s.rfind("bc") == Some(4) && s.find("zz") == None && s.rfind("zz") == None { m += 262144; }
+    let o19 = s.find("bc");
+    let e19 = s.rfind("zz");
+    if o19.is_some() && e19.is_none() && o19.unwrap() == 1 && e19.unwrap_or(99) == 99 { m += 524288; }
+    if o19 == Some(1) && e19 == None && o19.is_some_and(|i| i == 1) && e19.is_some_and(|i| i == 0) == false && e19.is_none_or(|i| i == 0) { m += 1048576; }
+    let p21: Option<usize> = s.rfind("bc");
+    let q21: Option<usize> = s.find("zz");
+    if p21.unwrap() == 4 && q21.is_none() { m += 2097152; }
+    let mut r23: i32 = 0;
+    if let Some(x) = o19 { if x == 1 { r23 += 1; } }
+    if let Some(x) = e19 { r23 += 2; } else { r23 += 4; }
+    if let Some(x) = s.rfind("bc") { if x == 4 { r23 += 8; } }
+    if let Some(x) = s.find("zz") { r23 += 16; } else { r23 += 32; }
+    if r23 == 45 { m += 4194304; }
+    let emp: String = String::new();
+    if emp.find("") == Some(0) && emp.rfind("") == Some(0) && emp.find("a") == None { m += 8388608; }
+    if s.find('b').unwrap() == 1 && s.rfind('b').unwrap() == 4 && s.find('x') == None { m += 16777216; }
+    let mut k26: i32 = 0;
+    if o19.is_some_and(|_| bump(&mut k26)) && e19.is_some_and(|_| bump(&mut k26)) == false && k26 == 1 { m += 33554432; }
+    let mut k27: i32 = 0;
+    let mut r27: i32 = 0;
+    if e19.is_none_or(|_| bump(&mut k27)) { r27 += 1; }
+    if k27 == 0 { r27 += 2; }
+    if o19.is_none_or(|_| bump(&mut k27)) { r27 += 4; }
+    if k27 == 1 { r27 += 8; }
+    if r27 == 15 { m += 67108864; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let o = s.find("zz");
+    let x = o.unwrap();
+    x as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let o: Option<usize> = s.rfind("zz");
+    let x = o.expect("x");
+    x as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let x = s.find("zz").unwrap();
+    x as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let x = s.rfind("zz").expect("x");
+    x as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("findopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("findopt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "134184959 134184959 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn hashmap_insert_remove_option_chains_rustc_parity() {
+    let src = r##"
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+fn fb(c: &mut i32) -> i32 {
+    *c += 1;
+    77
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+fn mk(c: &mut i32) -> String {
+    *c += 1;
+    String::from("a")
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    hm.insert(String::from("a"), 5);
+    hm.insert(String::from("b"), 6);
+    hm.insert(String::from("c"), 7);
+    hm.insert(String::from("a"), 8);
+    if hm.remove("a").is_some() { m += 1; }
+    if hm.remove("a").is_none() { m += 2; }
+    if hm.remove("b").unwrap() == 6 { m += 4; }
+    hm.insert(String::from("x"), 9);
+    if hm.remove("x").expect("x") == 9 { m += 8; }
+    if hm.remove("z").unwrap_or(11) == 11 { m += 16; }
+    if hm.remove("z").unwrap_or_default() == 0 { m += 32; }
+    hm.insert(String::from("d"), 12);
+    if hm.remove("d").is_some_and(|v| v == 12) { m += 64; }
+    if hm.remove("d").is_none_or(|v| v == 0) { m += 128; }
+    let mut k1: i32 = 0;
+    if hm.remove("z").is_some_and(|_| bump(&mut k1)) == false { m += 256; }
+    if k1 == 0 { m += 512; }
+    if hm.remove("z").is_none_or(|_| bump(&mut k1)) { m += 1024; }
+    if k1 == 0 { m += 2048; }
+    let mut k2: i32 = 0;
+    hm.insert(String::from("e"), 13);
+    if hm.remove("e").is_some_and(|_| bump(&mut k2)) { m += 4096; }
+    if k2 == 1 { m += 8192; }
+    let mut ke: i32 = 0;
+    hm.insert(String::from("e"), 15);
+    let a = hm.remove("e").unwrap_or_else(|| fb(&mut ke));
+    let b = hm.remove("z").unwrap_or_else(|| fb(&mut ke));
+    if a == 15 && b == 77 && ke == 1 { m += 16384; }
+    hm.insert(String::from("f"), 16);
+    if hm.remove("f") == Some(16) { m += 32768; }
+    if hm.remove("f") == None { m += 65536; }
+    let a1 = hm.insert(String::from("g"), 17);
+    if a1.is_none() { m += 131072; }
+    let b1 = hm.insert(String::from("g"), 18);
+    if b1.unwrap() == 17 { m += 262144; }
+    let c1: Option<i32> = hm.remove("g");
+    if c1.is_some() { m += 524288; }
+    let d1 = hm.remove("g");
+    if d1.is_none() { m += 1048576; }
+    let e1 = hm.insert(String::from("h"), 19);
+    if e1 == None { m += 2097152; }
+    let f1 = hm.remove("h");
+    if f1 == Some(19) { m += 4194304; }
+    if let Some(x) = c1 { if x == 18 { m += 8388608; } }
+    if let Some(x) = d1 { m += 16777216; } else { m += 33554432; }
+    let mut hm2: HashMap<String, i32> = HashMap::new();
+    if hm2.insert(String::from("a"), 20).is_none() { m += 67108864; }
+    if hm2.insert(String::from("a"), 21).unwrap() == 20 { m += 134217728; }
+    if hm2.insert(String::from("b"), 22).unwrap_or(0) == 0 { m += 268435456; }
+    if hm2.insert(String::from("a"), 23).is_some_and(|v| v == 21) { m += 536870912; }
+    if hm2.insert(String::from("c"), 24).is_none_or(|v| v == 0) { m += 1073741824; }
+    let mut ke2: i32 = 0;
+    let z1 = hm2.insert(String::from("a"), 26).unwrap_or_else(|| fb(&mut ke2));
+    let z2 = hm2.insert(String::from("e"), 27).unwrap_or_else(|| fb(&mut ke2));
+    if z1 == 23 && z2 == 77 && ke2 == 1 { m += 1; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut bt: BTreeMap<String, i32> = BTreeMap::new();
+    if bt.insert(String::from("a"), 1).is_none() { m += 1; }
+    if bt.insert(String::from("a"), 2).unwrap() == 1 { m += 2; }
+    if bt.remove("a").unwrap() == 2 { m += 4; }
+    if bt.remove("z").is_none() { m += 8; }
+    let bo: Option<i32> = bt.insert(String::from("b"), 3);
+    if bo.is_none() { m += 16; }
+    let bp = bt.remove("b");
+    if bp == Some(3) { m += 32; }
+    let mut m64: HashMap<String, i64> = HashMap::new();
+    m64.insert(String::from("a"), 10000000000);
+    let x64 = m64.remove("a").unwrap();
+    if x64 == 10000000000 { m += 64; }
+    m64.insert(String::from("b"), 20000000000);
+    if m64.insert(String::from("b"), 30000000000).unwrap() == 20000000000 && m64.get("b") == Some(&30000000000) { m += 128; }
+    let mut mf: HashMap<String, f64> = HashMap::new();
+    mf.insert(String::from("a"), 1.5);
+    if mf.insert(String::from("b"), 2.5).is_none() && mf.remove("b").unwrap() == 2.5 { m += 256; }
+    let mut mb: HashMap<String, bool> = HashMap::new();
+    mb.insert(String::from("t"), true);
+    if mb.insert(String::from("t"), false).unwrap() == true && mb.remove("f").is_none() { m += 512; }
+    let mut k1: i32 = 0;
+    let mut ks: HashMap<String, i32> = HashMap::new();
+    ks.insert(String::from("a"), 5);
+    let r1 = ks.remove(&mk(&mut k1));
+    if k1 == 1 && r1.unwrap() == 5 { m += 1024; }
+    let mut k2: i32 = 0;
+    let r2 = ks.insert(mk(&mut k2), 9);
+    if k2 == 1 && r2.is_none() && ks.get("a") == Some(&9) { m += 2048; }
+    let key: String = String::from("a");
+    if ks.remove(&key).unwrap() == 9 && ks.get(&key).is_none() { m += 4096; }
+    let mut gm: HashMap<String, i32> = HashMap::new();
+    gm.insert(String::from("a"), 5);
+    let mut g: i32 = 0;
+    if gm.get_mut("a").is_some() { g += 1; }
+    if gm.get_mut("z").is_none() { g += 2; }
+    if gm.get_mut("a").is_some_and(|v| *v == 5) { g += 4; }
+    if gm.get_mut("z").is_some_and(|v| *v == 5) == false { g += 8; }
+    if gm.get_mut("z").is_none_or(|v| *v == 0) { g += 16; }
+    if gm.get_mut("a").is_none_or(|v| *v == 5) { g += 32; }
+    let mut kg: i32 = 0;
+    if gm.get_mut("z").is_some_and(|_| bump(&mut kg)) == false { g += 64; }
+    if kg == 0 { g += 128; }
+    if gm.get_mut("z").is_none_or(|_| bump(&mut kg)) { g += 256; }
+    if kg == 0 { g += 512; }
+    if gm.get_mut("a").is_some_and(|_| bump(&mut kg)) { g += 1024; }
+    if kg == 1 { g += 2048; }
+    if let Some(v) = gm.get_mut("a") { *v += 3; }
+    if gm.get("a") == Some(&8) { g += 4096; }
+    if g == 8191 { m += 8192; }
+    let mut gb: BTreeMap<String, i32> = BTreeMap::new();
+    gb.insert(String::from("a"), 4);
+    if gb.get_mut("a").is_some_and(|v| *v == 4) && gb.get_mut("z").is_none() { m += 16384; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.remove("z").unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.remove("z").expect("x");
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.insert(String::from("a"), 1).unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let mut bt: BTreeMap<String, i32> = BTreeMap::new();
+    let x = bt.remove("z").unwrap();
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    let x = hm.insert(String::from("a"), 1).expect("x");
+    x + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom6(n: i32) -> i32 {
+    let mut hm: HashMap<String, i32> = HashMap::new();
+    let o = hm.remove("z");
+    let x = o.unwrap();
+    x + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("hmremove.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("hmremove.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}try{e.boom6(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2130706432 32767 2130706432 32767 6",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn hashmap_string_mut_option_chains_rustc_parity() {
+    let src = r##"
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+fn fb(c: &mut i32) -> String {
+    *c += 1;
+    String::from("zz")
+}
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("a"), String::from("alpha"));
+    hm.insert(String::from("b"), String::from("beta"));
+    hm.insert(String::from("c"), String::from("gamma"));
+    hm.insert(String::from("a"), String::from("delta"));
+    if hm.remove("a").is_some() { m += 1; }
+    if hm.remove("a").is_none() { m += 2; }
+    if hm.remove("b").unwrap() == "beta" { m += 4; }
+    hm.insert(String::from("x"), String::from("xray"));
+    if hm.remove("x").expect("x") == "xray" { m += 8; }
+    if hm.remove("z").unwrap_or(String::from("yy")) == "yy" { m += 16; }
+    if hm.remove("z").unwrap_or_default() == "" { m += 32; }
+    hm.insert(String::from("d"), String::from("delta"));
+    if hm.remove("d").is_some_and(|s| s == "delta") { m += 64; }
+    if hm.remove("d").is_none_or(|s| s == "x") { m += 128; }
+    let mut k1: i32 = 0;
+    if hm.remove("z").is_some_and(|_| bump(&mut k1)) == false { m += 256; }
+    if k1 == 0 { m += 512; }
+    if hm.remove("z").is_none_or(|_| bump(&mut k1)) { m += 1024; }
+    if k1 == 0 { m += 2048; }
+    hm.insert(String::from("e"), String::from("echo"));
+    if hm.remove("e").is_some_and(|_| bump(&mut k1)) { m += 4096; }
+    if k1 == 1 { m += 8192; }
+    let mut ke: i32 = 0;
+    hm.insert(String::from("f"), String::from("foxtrot"));
+    let a = hm.remove("f").unwrap_or_else(|| fb(&mut ke));
+    let b = hm.remove("z").unwrap_or_else(|| fb(&mut ke));
+    if a == "foxtrot" && b == "zz" && ke == 1 { m += 16384; }
+    hm.insert(String::from("g"), String::from("golf"));
+    if hm.remove("g") == Some(String::from("golf")) { m += 32768; }
+    if hm.remove("g") == None { m += 65536; }
+    let l1 = hm.insert(String::from("h"), String::from("hotel"));
+    if l1.is_none() { m += 131072; }
+    let l2 = hm.insert(String::from("h"), String::from("india"));
+    if l2.is_some() { m += 262144; }
+    let l3: Option<String> = hm.remove("h");
+    if l3.is_some() { m += 524288; }
+    let l4 = hm.remove("h");
+    if l4.is_none() { m += 1048576; }
+    let l5 = hm.insert(String::from("i"), String::from("india2"));
+    if l5.is_none() { m += 2097152; }
+    let l6 = hm.remove("i");
+    if let Some(x) = l6 { if x == "india2" { m += 4194304; } }
+    let l7 = hm.remove("z");
+    if l7.unwrap_or(String::from("yy")) == "yy" { m += 8388608; }
+    let l8 = hm.remove("z");
+    if l8.unwrap_or_default() == "" { m += 16777216; }
+    let l9 = hm.insert(String::from("h2"), String::from("hotel2"));
+    if l9.is_none() { m += 33554432; }
+    let l10 = hm.insert(String::from("h2"), String::from("hotel3"));
+    if l10.unwrap() == "hotel2" { m += 67108864; }
+    let l11 = hm.remove("h2");
+    if l11.is_some_and(|s| s == "hotel3") { m += 134217728; }
+    let l12 = hm.remove("z");
+    if l12.is_none_or(|s| s == "x") { m += 268435456; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut hm: HashMap<String, String> = HashMap::new();
+    if hm.insert(String::from("a"), String::from("alpha")).is_none() { m += 1; }
+    if hm.insert(String::from("a"), String::from("beta")).is_some() { m += 2; }
+    if hm.insert(String::from("a"), String::from("gamma")).unwrap() == "beta" { m += 4; }
+    if hm.insert(String::from("b"), String::from("bee")).unwrap_or(String::from("zz")) == "zz" { m += 8; }
+    if hm.insert(String::from("c"), String::from("cee")).unwrap_or_default() == "" { m += 16; }
+    if hm.insert(String::from("a"), String::from("delta")).is_some_and(|s| s == "gamma") { m += 32; }
+    if hm.insert(String::from("d"), String::from("dee")).is_none_or(|s| s == "x") { m += 64; }
+    let mut ke: i32 = 0;
+    let i1 = hm.insert(String::from("a"), String::from("echo")).unwrap_or_else(|| fb(&mut ke));
+    let i2 = hm.insert(String::from("e"), String::from("eee")).unwrap_or_else(|| fb(&mut ke));
+    if i1 == "delta" && i2 == "zz" && ke == 1 { m += 128; }
+    if hm.remove("a").unwrap() == "echo" && hm.remove("e").unwrap() == "eee" { m += 256; }
+    if hm.insert(String::from("f"), String::from("foxtrot")) == None { m += 512; }
+    if hm.remove("f") == Some(String::from("foxtrot")) { m += 1024; }
+    if hm.remove("f") == None { m += 2048; }
+    if hm.insert(String::from("g"), String::from("golf")) != Some(String::from("x")) { m += 4096; }
+    let key: String = String::from("g");
+    if hm.remove(&key).unwrap() == "golf" { m += 8192; }
+    if hm.remove(&key) == None { m += 16384; }
+    let mut bt: BTreeMap<String, String> = BTreeMap::new();
+    if bt.insert(String::from("a"), String::from("alpha")).is_none() { m += 32768; }
+    if bt.insert(String::from("a"), String::from("beta")).unwrap() == "alpha" { m += 65536; }
+    if bt.remove("a").unwrap() == "beta" { m += 131072; }
+    if bt.remove("z").is_none() { m += 262144; }
+    let bo = bt.insert(String::from("b"), String::from("bee"));
+    if bo.is_none() { m += 524288; }
+    let bp = bt.remove("b");
+    if bp.unwrap() == "bee" { m += 1048576; }
+    if bt.insert(String::from("c"), String::from("cee")).is_none_or(|s| s == "x") { m += 2097152; }
+    if bt.insert(String::from("c"), String::from("dee")).is_some_and(|s| s == "cee") { m += 4194304; }
+    let s: String = String::from("abcdef");
+    if s.get(1..3) == Some("bc") { m += 8388608; }
+    if s.get(9..12) == None { m += 16777216; }
+    if s.strip_prefix("ab") == Some("cdef") { m += 33554432; }
+    if s.strip_prefix("zz") == None { m += 67108864; }
+    if s.strip_suffix("ef") == Some("abcd") { m += 134217728; }
+    if s.strip_suffix("zz") == None { m += 268435456; }
+    let v: Vec<String> = vec![String::from("ab")];
+    let ve: Vec<String> = Vec::new();
+    if v.first() == None { m += 536870912; }
+    if ve.first() == None { m += 1073741824; }
+    let mut hm2: HashMap<String, String> = HashMap::new();
+    hm2.insert(String::from("a"), String::from("alpha"));
+    let alpha: String = String::from("alpha");
+    if hm2.get("z") == None && hm2.get("a") == Some(&alpha) { m += 1; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut hm: HashMap<String, String> = HashMap::new();
+    let y = hm.remove("z").unwrap();
+    y.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut hm: HashMap<String, String> = HashMap::new();
+    let x = hm.insert(String::from("a"), String::from("alpha")).expect("x");
+    x.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut bt: BTreeMap<String, String> = BTreeMap::new();
+    let x = bt.remove("z").unwrap();
+    x.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let mut hm: HashMap<String, String> = HashMap::new();
+    let o = hm.remove("z");
+    let x = o.unwrap();
+    x.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom5(n: i32) -> i32 {
+    let mut hm: HashMap<String, String> = HashMap::new();
+    let o = hm.insert(String::from("a"), String::from("alpha"));
+    let x = o.expect("x");
+    x.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("hmstrmut.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("hmstrmut.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}try{e.boom4(0);}catch(_){t++;}\
+                  try{e.boom5(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "536870911 1610612736 536870911 1610612736 5",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_once_opt_chains_locals_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+fn bump(c: &mut i32) -> bool {
+    *c += 1;
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("ab:cd");
+    if s.split_once(":").is_some() { m += 1; }
+    if s.split_once("zz").is_none() { m += 2; }
+    if s.rsplit_once(":").is_some() { m += 4; }
+    if s.rsplit_once("zz").is_none() { m += 8; }
+    if s.split_once(":").is_some_and(|(a, b)| a == "ab" && b == "cd") { m += 16; }
+    if s.split_once("zz").is_some_and(|(a, b)| a == "ab") == false { m += 32; }
+    if s.split_once("zz").is_none_or(|(a, b)| a == "x") { m += 64; }
+    if s.rsplit_once(":").is_some_and(|(a, b)| a == "ab" && b == "cd") { m += 128; }
+    if s.rsplit_once(":").is_none_or(|(a, b)| a == "ab") { m += 256; }
+    let mut k: i32 = 0;
+    if s.split_once("zz").is_some_and(|(_, _)| bump(&mut k)) == false { m += 512; }
+    if k == 0 { m += 1024; }
+    if s.split_once("zz").is_none_or(|(_, _)| bump(&mut k)) { m += 2048; }
+    if k == 0 { m += 4096; }
+    if s.split_once(":").is_some_and(|(_, _)| bump(&mut k)) { m += 8192; }
+    if k == 1 { m += 16384; }
+    if s.rsplit_once("zz").is_none_or(|_| bump(&mut k)) { m += 32768; }
+    if k == 1 { m += 65536; }
+    let mut r1: i32 = 0;
+    if let Some((a, b)) = s.split_once(":") { if a == "ab" && b == "cd" { r1 += 1; } }
+    if let Some((a, b)) = s.split_once("zz") { r1 += 2; } else { r1 += 4; }
+    if let Some((a, b)) = s.rsplit_once(":") { if a == "ab" && b == "cd" { r1 += 8; } }
+    if r1 == 13 { m += 131072; }
+    let r0 = S { name: String::from("xy:zw") };
+    if r0.name.split_once(":").is_some() { m += 262144; }
+    if r0.name.split_once(":").is_some_and(|(a, b)| a == "xy" && b == "zw") { m += 524288; }
+    let t: String = String::from("a:b:c");
+    if t.split_once(":").is_some_and(|(a, b)| a == "a" && b == "b:c") { m += 1048576; }
+    if t.rsplit_once(":").is_some_and(|(a, b)| a == "a:b" && b == "c") { m += 2097152; }
+    if t.split_once(":").is_none_or(|(a, b)| a == "z") == false { m += 4194304; }
+    if t.rsplit_once(":").is_none_or(|(a, b)| b == "z") == false { m += 8388608; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("ab:cd");
+    let p: Option<(&str, &str)> = s.split_once(":");
+    let e: Option<(&str, &str)> = s.rsplit_once("zz");
+    if p.is_some() { m += 1; }
+    if p.is_none() == false { m += 2; }
+    if e.is_none() { m += 4; }
+    if p.is_some_and(|(a, b)| a == "ab" && b == "cd") { m += 8; }
+    if e.is_some_and(|(a, b)| a == "ab") == false { m += 16; }
+    if e.is_none_or(|(a, b)| a == "ab") { m += 32; }
+    if p.is_none_or(|(a, b)| a == "ab") { m += 64; }
+    if p.is_some_and(|_| true) { m += 128; }
+    if let Some((a, b)) = p { if a == "ab" && b == "cd" { m += 256; } }
+    if let Some((a, b)) = e { m += 512; } else { m += 1024; }
+    let u = s.split_once(":");
+    let ez = s.rsplit_once("zz");
+    if u.is_some_and(|(a, b)| b == "cd") { m += 2048; }
+    if ez.is_none_or(|(a, b)| a == "q") { m += 4096; }
+    if u.is_some_and(|_| true) { m += 8192; }
+    let o: Option<(&str, &str)> = Some(("xy", "zw"));
+    let n0: Option<(&str, &str)> = None;
+    if o.is_some_and(|(a, b)| a == "xy" && b == "zw") { m += 16384; }
+    if n0.is_some_and(|(a, b)| a == "xy") == false { m += 32768; }
+    if n0.is_none_or(|(a, b)| a == "xy") { m += 65536; }
+    if o.is_none_or(|(a, b)| a == "xy") { m += 131072; }
+    if o.is_some_and(|_| true) { m += 262144; }
+    let mut r: i32 = 0;
+    let (a1, b1) = s.split_once(":").unwrap_or(("x", "y"));
+    if a1 == "ab" && b1 == "cd" { r += 1; }
+    let (a2, b2) = s.split_once("zz").unwrap_or(("x", "y"));
+    if a2 == "x" && b2 == "y" { r += 2; }
+    let (a3, b3) = s.rsplit_once("zz").unwrap_or(("p", "q"));
+    if a3 == "p" && b3 == "q" { r += 4; }
+    let (a4, b4) = s.rsplit_once(":").unwrap_or(("p", "q"));
+    if a4 == "ab" && b4 == "cd" { r += 8; }
+    if r == 15 { m += 524288; }
+    let x: String = String::from("DX");
+    let y: String = String::from("DY");
+    let (c1, d1) = s.split_once("zz").unwrap_or((x.as_str(), y.as_str()));
+    if c1 == "DX" && d1 == "DY" { m += 1048576; }
+    let mut r2: i32 = 0;
+    if let Some((a, b)) = s.split_once(":") { if a == "ab" { r2 += 1; } }
+    if let Some((a, b)) = s.rsplit_once("zz") { r2 += 2; } else { r2 += 4; }
+    if r2 == 5 { m += 2097152; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("ab:cd");
+    let (a, b) = s.split_once("zz").unwrap();
+    a.len() as i32 + b.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = String::from("ab:cd");
+    let (a, b) = s.rsplit_once("zz").expect("x");
+    a.len() as i32 + b.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitopt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16777215 4193791 16777215 4193791 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_systemtime_rest_rustc_parity() {
+    let src = r##"
+use std::time::Duration;
+use std::time::SystemTime;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Duration::from_secs(3);
+    let b = Duration::from_secs(2);
+    if (a.div_duration_f64(b) - 1.5).abs() < 0.0001 { m += 1; }
+    if (a.div_duration_f32(b) - 1.5f32).abs() < 0.0001f32 { m += 2; }
+    if (Duration::from_secs(3).div_duration_f64(Duration::from_secs(2)) - 1.5).abs() < 0.0001 { m += 4; }
+    let q64 = Duration::from_millis(750).div_duration_f64(Duration::from_secs(1));
+    if (q64 - 0.75).abs() < 0.000001 { m += 8; }
+    let q32 = Duration::from_millis(750).div_duration_f32(Duration::from_secs(1));
+    if (q32 - 0.75f32).abs() < 0.00001f32 { m += 16; }
+    let d = Duration::from_secs_f64(1.5);
+    if d.as_secs() == 1 && d.subsec_millis() == 500 { m += 32; }
+    let e = Duration::from_secs_f32(2.5);
+    if e.as_secs() == 2 && e.subsec_nanos() == 500000000 { m += 64; }
+    if (a.as_secs_f64() - 3.0).abs() < 0.0001 && (a.as_secs_f32() - 3.0f32).abs() < 0.0001f32 { m += 128; }
+    if a.as_nanos() == 3000000000 { m += 256; }
+    if Duration::ZERO.is_zero() && Duration::MAX.is_zero() == false { m += 512; }
+    if Duration::MAX > Duration::from_secs(1000000000) { m += 1024; }
+    if Duration::MAX.checked_add(Duration::from_secs(1)).is_none() { m += 2048; }
+    if Duration::MAX.checked_mul(2).is_none() { m += 4096; }
+    if Duration::MAX.saturating_add(Duration::from_secs(1)) == Duration::MAX { m += 8192; }
+    if Duration::MAX.as_secs() > 0 && Duration::MAX > a { m += 16384; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = SystemTime::UNIX_EPOCH;
+    if t.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() == 0 { m += 1; }
+    let a = t.checked_add(Duration::from_secs(5)).unwrap();
+    if a.duration_since(t).unwrap().as_secs() == 5 { m += 2; }
+    if a.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() == 5 { m += 4; }
+    let b = a.checked_sub(Duration::from_secs(3)).unwrap();
+    if b.duration_since(t).unwrap().as_secs() == 2 { m += 8; }
+    if a.checked_sub(Duration::from_secs(2)).is_some() { m += 16; }
+    let c = t + Duration::from_secs(10);
+    let d = c - Duration::from_secs(4);
+    if d.duration_since(t).unwrap().as_secs() == 6 { m += 32; }
+    let e = d.checked_sub(Duration::from_secs(6)).unwrap();
+    if e.duration_since(t).unwrap().as_secs() == 0 { m += 64; }
+    let now = SystemTime::now();
+    if now.elapsed().is_ok() { m += 128; }
+    if SystemTime::now().checked_add(Duration::from_secs(5)).is_some() { m += 256; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = SystemTime::UNIX_EPOCH;
+    let fut = t + Duration::from_secs(1);
+    let d = t.duration_since(fut).unwrap();
+    d.as_secs() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let now = SystemTime::now();
+    let fut = now + Duration::from_secs(5);
+    let d = now.duration_since(fut).unwrap();
+    d.as_secs() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("timerest.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("timerest.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 511 32767 511 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn path_display_and_pathbuf_rest_rustc_parity() {
+    let src_a = r##"
+use std::path::PathBuf;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let b = PathBuf::from("/a/b.txt");
+    if b.display().to_string() == "/a/b.txt" { m += 1; }
+    if b.to_str().unwrap() == "/a/b.txt" { m += 2; }
+    if b.to_string_lossy() == "/a/b.txt" { m += 4; }
+    if b.as_os_str().to_str().unwrap() == "/a/b.txt" { m += 8; }
+    if b.to_path_buf().to_str().unwrap() == "/a/b.txt" { m += 16; }
+    if b.parent().unwrap().to_str().unwrap() == "/a" { m += 32; }
+    if b.parent().unwrap().display().to_string() == "/a" { m += 64; }
+    if b.file_name().unwrap().to_str().unwrap() == "b.txt" { m += 128; }
+    if b.file_name().unwrap().to_string_lossy() == "b.txt" { m += 256; }
+    if b.extension().unwrap() == "txt" { m += 512; }
+    if b.with_extension("md").to_str().unwrap() == "/a/b.md" { m += 1024; }
+    if b.with_file_name("c.txt").to_str().unwrap() == "/a/c.txt" { m += 2048; }
+    if b.ends_with("b.txt") { m += 4096; }
+    if b.starts_with("/a") { m += 8192; }
+    if b.is_absolute() { m += 16384; }
+    if b.to_str().is_some() { m += 32768; }
+    if b.to_str().is_none() == false { m += 65536; }
+    if b.to_str().unwrap_or("") == "/a/b.txt" { m += 131072; }
+    if b.to_str().unwrap_or_default() == "/a/b.txt" { m += 262144; }
+    if b.to_str().expect("x") == "/a/b.txt" { m += 524288; }
+    if b.to_str() == Some("/a/b.txt") { m += 1048576; }
+    if b.to_str() == None { m += 2097152; }
+    if b.to_str().is_some_and(|s| s.starts_with("/a")) { m += 4194304; }
+    if b.to_str().is_none_or(|s| s.len() == 8) { m += 8388608; }
+    if b.parent().unwrap().to_str().is_some() { m += 16777216; }
+    if b.file_name().unwrap().to_str() == Some("b.txt") { m += 33554432; }
+    if b.with_extension("md").to_str().is_some_and(|s| s == "/a/b.md") { m += 67108864; }
+    if b.parent().unwrap().to_str().is_none_or(|s| s == "/a") { m += 134217728; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut b = PathBuf::from("/a/b.txt");
+    let o = b.to_str();
+    if o.is_some() && o.unwrap() == "/a/b.txt" { m += 1; }
+    let o2: Option<&str> = b.to_str();
+    if o2.is_some_and(|s| s.ends_with(".txt")) { m += 2; }
+    if o2.is_none_or(|s| s.len() == 8) { m += 4; }
+    let mut r1: i32 = 0;
+    if let Some(s) = b.to_str() { if s == "/a/b.txt" { r1 += 1; } }
+    if let Some(s) = b.file_name().unwrap().to_str() { if s == "b.txt" { r1 += 2; } }
+    if let Some(s) = b.parent().unwrap().to_str() { if s == "/a" { r1 += 4; } }
+    if b.with_extension("md").to_str() == Some("/a/b.md") { r1 += 8; }
+    if r1 == 15 { m += 8; }
+    let ap = b.as_path();
+    if ap.to_str().unwrap() == "/a/b.txt" { m += 16; }
+    if ap.ends_with("b.txt") { m += 32; }
+    if ap.starts_with("/a") { m += 64; }
+    if ap.display().to_string() == "/a/b.txt" { m += 128; }
+    if ap.file_name().unwrap().to_str().unwrap() == "b.txt" { m += 256; }
+    if PathBuf::from("/x/y.rs").as_path().to_str().unwrap() == "/x/y.rs" { m += 512; }
+    if PathBuf::from("/x/y.rs").ends_with("y.rs") { m += 1024; }
+    if PathBuf::from("/x/y.rs").starts_with("/x") { m += 2048; }
+    if PathBuf::from("/x/y.rs").extension().unwrap() == "rs" { m += 4096; }
+    b.push("sub");
+    let s1 = b.display().to_string();
+    if s1 == "/a/b.txt/sub" { m += 8192; }
+    if b.ends_with("sub") { m += 16384; }
+    b.pop();
+    let s2 = b.display().to_string();
+    if s2 == "/a/b.txt" { m += 32768; }
+    b.set_extension("md");
+    if b.display().to_string() == "/a/b.md" { m += 65536; }
+    if b.to_str().unwrap() == "/a/b.md" { m += 131072; }
+    if b.ends_with("b.md") { m += 262144; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b = PathBuf::from("/");
+    let f = b.file_name().unwrap();
+    let x = f.to_str().unwrap();
+    x.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let b = PathBuf::from("a/b");
+    let q = b.strip_prefix("c").unwrap();
+    let x = q.to_str().unwrap();
+    x.len() as i32 + n * 0
+}
+"##;
+    let src_b = r##"
+use std::path::Path;
+use std::path::PathBuf;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p = Path::new("/a/b.txt");
+    if p.to_str().unwrap() == "/a/b.txt" { m += 1; }
+    if p.display().to_string() == "/a/b.txt" { m += 2; }
+    if p.parent().unwrap().to_str().unwrap() == "/a" { m += 4; }
+    if p.parent().unwrap().display().to_string() == "/a" { m += 8; }
+    if p.file_name().unwrap().to_str().unwrap() == "b.txt" { m += 16; }
+    if p.file_name().unwrap().to_string_lossy() == "b.txt" { m += 32; }
+    if p.with_extension("md").to_str().unwrap() == "/a/b.md" { m += 64; }
+    if p.with_file_name("c.txt").to_str().unwrap() == "/a/c.txt" { m += 128; }
+    if p.to_string_lossy() == "/a/b.txt" { m += 256; }
+    if p.as_os_str().to_str().unwrap() == "/a/b.txt" { m += 512; }
+    if p.as_os_str().to_string_lossy() == "/a/b.txt" { m += 1024; }
+    if p.to_path_buf().as_path().to_str().unwrap() == "/a/b.txt" { m += 2048; }
+    if p.to_path_buf().ends_with("b.txt") { m += 4096; }
+    if p.extension().unwrap() == "txt" { m += 8192; }
+    if p.to_str().is_some() { m += 16384; }
+    if p.to_str().is_none() == false { m += 32768; }
+    if p.to_str().unwrap_or("") == "/a/b.txt" { m += 65536; }
+    if p.to_str().unwrap_or_default() == "/a/b.txt" { m += 131072; }
+    if p.to_str() == Some("/a/b.txt") { m += 262144; }
+    if p.to_str() == None { m += 524288; }
+    if p.to_str().is_some_and(|s| s == "/a/b.txt") { m += 1048576; }
+    if p.to_str().is_none_or(|s| s == "/a/b.txt") { m += 2097152; }
+    if p.parent().unwrap().to_str().is_some() { m += 4194304; }
+    if p.file_name().unwrap().to_str() == Some("b.txt") { m += 8388608; }
+    let mut b = PathBuf::new();
+    if b.as_path().to_str().unwrap() == "" { m += 16777216; }
+    b.push("/a");
+    b.push("b.txt");
+    if b.as_path().to_str().unwrap() == "/a/b.txt" { m += 33554432; }
+    if b.display().to_string() == "/a/b.txt" { m += 67108864; }
+    if b.ends_with("b.txt") { m += 134217728; }
+    if b.starts_with("/a") { m += 268435456; }
+    let s = b.as_path().to_str().unwrap();
+    if s == "/a/b.txt" { m += 536870912; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p = Path::new("/a/b.txt");
+    let o = p.to_str();
+    if o.is_some() && o.unwrap() == "/a/b.txt" { m += 1; }
+    let o2: Option<&str> = p.to_str();
+    if o2.is_some_and(|s| s.ends_with(".txt")) { m += 2; }
+    if o2.is_none_or(|s| s.len() == 8) { m += 4; }
+    let mut r1: i32 = 0;
+    if let Some(s) = p.to_str() { if s == "/a/b.txt" { r1 += 1; } }
+    if let Some(s) = p.file_name().unwrap().to_str() { if s == "b.txt" { r1 += 2; } }
+    if let Some(s) = p.parent().unwrap().to_str() { if s == "/a" { r1 += 4; } }
+    if let Some(s) = p.with_extension("md").to_str() { if s == "/a/b.md" { r1 += 8; } }
+    if let Some(s) = p.to_str() { if s.len() == 8 { r1 += 16; } } else { r1 += 32; }
+    if r1 == 31 { m += 8; }
+    if let Some(s) = Path::new("/x/y").to_str() { if s == "/x/y" { m += 16; } }
+    let mut b = PathBuf::new();
+    let mut r2: i32 = 0;
+    b.push("/q");
+    if b.as_path().ends_with("q") { r2 += 1; }
+    b.push("r.rs");
+    if b.as_path().to_str().unwrap() == "/q/r.rs" { r2 += 2; }
+    if b.as_path().file_name().unwrap().to_str().unwrap() == "r.rs" { r2 += 4; }
+    if b.as_path().starts_with("/q") { r2 += 8; }
+    if r2 == 15 { m += 32; }
+    let ap = b.as_path();
+    let q: Option<&str> = ap.to_str();
+    if q.is_some_and(|s| s == "/q/r.rs") { m += 64; }
+    if q == None { m += 256; }
+    if let Some(s) = ap.to_str() { if s == "/q/r.rs" { m += 128; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+"##;
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wa = compiler::compile(src_a).expect("compilen a");
+    let wb = compiler::compile(src_b).expect("compilen b");
+    let wpa = dir.join("pathrest_a.wasm");
+    let wpb = dir.join("pathrest_b.wasm");
+    std::fs::write(&wpa, &wa).expect("write wasm a");
+    std::fs::write(&wpb, &wb).expect("write wasm b");
+    let ja = dir.join("pathrest_a.cjs");
+    let script_a = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                    WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                    try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                    console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&ja, script_a).expect("write js a");
+    let out = std::process::Command::new("node")
+        .arg(ja.to_str().unwrap())
+        .arg(wpa.to_str().unwrap())
+        .output()
+        .expect("node a");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "266338303 524287 266338303 524287 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let jb = dir.join("pathrest_b.cjs");
+    let script_b = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                    WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;\
+                    console.log([e.run(0),e.run2(0),e.run(7),e.run2(7)].join(' '));});";
+    std::fs::write(&jb, script_b).expect("write js b");
+    let out2 = std::process::Command::new("node")
+        .arg(jb.to_str().unwrap())
+        .arg(wpb.to_str().unwrap())
+        .output()
+        .expect("node b");
+    assert_eq!(
+        String::from_utf8_lossy(&out2.stdout).trim(),
+        "1073217535 255 1073217535 255",
+        "stderr: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+}
+
+#[test]
+fn option_string_local_compare_and_string_chain_methods_rustc_parity() {
+    let src = r##"
+use std::collections::HashMap;
+use std::path::Path;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from(" abcdef ");
+    let o = s.trim().get(1..3);
+    let e = s.trim().get(9..12);
+    if o == Some("bc") { m += 1; }
+    if o != Some("bc") { m += 2; }
+    if o != Some("x") { m += 4; }
+    if o == None { m += 8; }
+    if e == None { m += 16; }
+    if e != None { m += 32; }
+    if e != Some("x") { m += 64; }
+    if e == Some("x") { m += 128; }
+    if Some("bc") == o { m += 256; }
+    let ab: String = String::from("bc");
+    if o == Some(ab.as_str()) { m += 512; }
+    let v: Vec<String> = vec![String::from("ab"), String::from("cd")];
+    let f = v.first();
+    let l = v.last();
+    let g = v.get(5);
+    let abv: String = String::from("ab");
+    let cdv: String = String::from("cd");
+    if f == Some(&abv) { m += 1024; }
+    if f != Some(&cdv) { m += 2048; }
+    if l == Some(&cdv) { m += 4096; }
+    if g == None { m += 8192; }
+    if g != Some(&abv) { m += 16384; }
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    let alpha: String = String::from("val");
+    let hv = hm.get("k");
+    let hz = hm.get("z");
+    if hv == Some(&alpha) { m += 32768; }
+    if hv != Some(&abv) { m += 65536; }
+    if hz == None { m += 131072; }
+    if hz != Some(&alpha) { m += 262144; }
+    let p = Path::new("/a/b.txt");
+    let ps = p.to_str();
+    if ps == Some("/a/b.txt") { m += 524288; }
+    if ps != Some("x") { m += 1048576; }
+    let os: Option<String> = Some(String::from("bc"));
+    let oe: Option<String> = None;
+    if os == Some(String::from("bc")) { m += 2097152; }
+    if os != Some(String::from("x")) { m += 4194304; }
+    if os == None { m += 8388608; }
+    if oe == None { m += 16777216; }
+    if oe != Some(String::from("bc")) { m += 33554432; }
+    if oe == Some(String::from("bc")) { m += 67108864; }
+    let bcs: String = String::from("bc");
+    if os == Some(bcs.clone()) { m += 134217728; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from(" AbC ");
+    if s.trim().starts_with("A") { m += 1; }
+    if s.trim().ends_with("C") { m += 2; }
+    if s.trim().contains("bC") { m += 4; }
+    if s.trim().contains("zz") == false { m += 8; }
+    if s.trim().starts_with("a") == false { m += 16; }
+    if s.trim().ends_with("c") == false { m += 32; }
+    if s.trim().eq_ignore_ascii_case("abc") { m += 64; }
+    if s.trim().eq_ignore_ascii_case("abd") == false { m += 128; }
+    let pat: String = String::from("bC");
+    if s.trim().contains(&pat) { m += 256; }
+    if s.trim().starts_with(' ') == false { m += 512; }
+    if s.trim().contains('b') { m += 1024; }
+    if s.trim().to_uppercase().starts_with("ABC") { m += 2048; }
+    if s.trim().to_uppercase().ends_with("ABC") { m += 4096; }
+    if s.trim().to_lowercase().contains("abc") { m += 8192; }
+    let e: String = String::from("");
+    if e.trim().is_empty() && e.trim().starts_with("") && e.trim().ends_with("") && e.trim().contains("") { m += 16384; }
+    let p = Path::new("/a/b.txt");
+    if p.to_str().unwrap().starts_with("/a") { m += 32768; }
+    if p.to_str().unwrap().ends_with(".txt") { m += 65536; }
+    if p.to_str().unwrap().contains("b") { m += 131072; }
+    if p.to_str().unwrap().eq_ignore_ascii_case("/A/B.TXT") { m += 262144; }
+    if p.display().to_string().starts_with("/a") { m += 524288; }
+    if p.display().to_string().ends_with(".txt") { m += 1048576; }
+    if p.display().to_string().contains("/b") { m += 2097152; }
+    if p.to_string_lossy().starts_with("/a") { m += 4194304; }
+    if p.to_string_lossy().contains(".txt") { m += 8388608; }
+    if p.to_string_lossy().ends_with("txt") { m += 16777216; }
+    let p2 = Path::new("/a/b.rs");
+    if p2.with_extension("md").display().to_string().ends_with(".md") { m += 33554432; }
+    if p2.file_name().unwrap().to_string_lossy().starts_with("b.") { m += 67108864; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let o = s.get(5..8);
+    let mut t: i32 = 0;
+    if o == Some("x") { t += 1; }
+    let x = o.unwrap();
+    x.len() as i32 + t + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<String> = None;
+    let mut t: i32 = 0;
+    if o == Some(String::from("x")) { t += 1; }
+    if o != Some(String::from("x")) { t += 2; }
+    let x = o.unwrap();
+    x.len() as i32 + t + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstr_chain.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstr_chain.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "192937813 134217727 192937813 134217727 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_field_methods_and_chains_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+struct Two {
+    a: String,
+    b: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S { name: String::from(" AbC ") };
+    if s.name == " AbC " { m += 1; }
+    if s.name.len() == 5 { m += 2; }
+    if s.name.is_empty() == false { m += 4; }
+    if s.name.starts_with(" ") { m += 8; }
+    if s.name.ends_with(" ") { m += 16; }
+    if s.name.contains("Ab") { m += 32; }
+    if s.name.trim() == "AbC" { m += 64; }
+    if s.name.trim_start() == "AbC " { m += 128; }
+    if s.name.trim_end() == " AbC" { m += 256; }
+    if s.name.to_uppercase() == " ABC " { m += 512; }
+    if s.name.to_lowercase() == " abc " { m += 1024; }
+    if s.name.to_ascii_uppercase() == " ABC " { m += 2048; }
+    if s.name.to_ascii_lowercase() == " abc " { m += 4096; }
+    if s.name.replace("b", "x") == " AxC " { m += 8192; }
+    if s.name.replacen(" ", "_", 1) == "_AbC " { m += 16384; }
+    let rep = S { name: String::from("ab") };
+    if rep.name.repeat(2) == "abab" { m += 32768; }
+    if s.name.trim_matches(' ') == "AbC" { m += 65536; }
+    if s.name.trim_start_matches(' ') == "AbC " { m += 131072; }
+    if s.name.trim_end_matches(' ') == " AbC" { m += 262144; }
+    if s.name.trim().starts_with("A") { m += 524288; }
+    if s.name.trim().ends_with("C") { m += 1048576; }
+    if s.name.trim().contains("b") { m += 2097152; }
+    if s.name.trim().eq_ignore_ascii_case("abc") { m += 4194304; }
+    if s.name.trim().to_uppercase().starts_with("ABC") { m += 8388608; }
+    if s.name.to_ascii_uppercase().starts_with(" ABC") { m += 16777216; }
+    if s.name.trim().to_lowercase().contains("abc") { m += 33554432; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S { name: String::from("abcabc") };
+    if s.name.find("bc") == Some(1) { m += 1; }
+    if s.name.rfind("bc") == Some(4) { m += 2; }
+    if s.name.find("zz") == None { m += 4; }
+    if s.name.rfind("zz") == None { m += 8; }
+    if s.name.find("bc").is_some() { m += 16; }
+    if s.name.find("zz").is_none() { m += 32; }
+    if s.name.find("bc").is_some_and(|i| i == 1) { m += 64; }
+    if s.name.find("zz").is_none_or(|i| i == 0) { m += 128; }
+    if s.name.find("bc").unwrap() == 1 { m += 256; }
+    if s.name.find("zz").unwrap_or(99) == 99 { m += 512; }
+    if s.name.find("zz").unwrap_or_default() == 0 { m += 1024; }
+    if s.name.get(1..3) == Some("bc") { m += 2048; }
+    if s.name.get(9..12) == None { m += 4096; }
+    if s.name.strip_prefix("ab") == Some("cabc") { m += 8192; }
+    if s.name.strip_suffix("bc") == Some("abca") { m += 16384; }
+    if s.name.strip_prefix("zz") == None { m += 32768; }
+    if s.name.get(1..3).is_some_and(|t| t == "bc") { m += 65536; }
+    if s.name.get(9..12).is_none_or(|t| t == "x") { m += 131072; }
+    if s.name.get(1..3).unwrap() == "bc" { m += 262144; }
+    if s.name.get(9..12).unwrap_or("x") == "x" { m += 524288; }
+    if s.name.get(9..12).unwrap_or_default() == "" { m += 1048576; }
+    if s.name.strip_prefix("zz").unwrap_or_default() == "" { m += 2097152; }
+    if s.name.strip_prefix("ab").unwrap() == "cabc" { m += 4194304; }
+    let f = s.name.find("bc");
+    if f == Some(1) { m += 8388608; }
+    let g: Option<&str> = s.name.get(1..3);
+    if g == Some("bc") { m += 16777216; }
+    let ts = S { name: String::from(" xy ") };
+    let t2 = ts.name.trim();
+    if t2 == "xy" { m += 33554432; }
+    let mut r1: i32 = 0;
+    if let Some(i) = s.name.find("bc") { if i == 1 { r1 += 1; } }
+    if let Some(t) = s.name.get(1..3) { if t == "bc" { r1 += 2; } }
+    if let Some(t) = s.name.strip_prefix("ab") { if t == "cabc" { r1 += 4; } } else { r1 += 8; }
+    if let Some(t) = s.name.strip_suffix("zz") { r1 += 16; } else { r1 += 32; }
+    if let Some(i) = s.name.rfind("bc") { if i == 4 { r1 += 64; } }
+    if r1 == 103 { m += 67108864; }
+    let two = Two { a: String::from(" Ab "), b: String::from(" Cd ") };
+    if two.a.trim() == "Ab" { m += 134217728; }
+    if two.b.trim() == "Cd" { m += 268435456; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = S { name: String::from("abc") };
+    let x = s.name.find("zz").unwrap();
+    x as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = S { name: String::from("abc") };
+    let t = s.name.get(9..12).unwrap();
+    t.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fieldstr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fieldstr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "67108863 536870911 67108863 536870911 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_field_mutators_and_split_once_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+struct Two {
+    a: String,
+    b: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S { name: String::from("ab:cd:ef") };
+    if let Some((a, b)) = s.name.split_once(":") {
+        if a == "ab" && b == "cd:ef" { m += 1; }
+    }
+    if let Some((a, b)) = s.name.rsplit_once(":") {
+        if a == "ab:cd" && b == "ef" { m += 2; }
+    }
+    if let Some((a, b)) = s.name.split_once("zz") {
+        m += 1000;
+    } else {
+        m += 4;
+    }
+    if let Some((a, _)) = s.name.split_once(":") {
+        if a == "ab" { m += 8; }
+    }
+    let sep: String = String::from("-");
+    let d = S { name: String::from("ab-cd-ef") };
+    if let Some((a, b)) = d.name.split_once(&sep) {
+        if a == "ab" && b == "cd-ef" { m += 16; }
+    }
+    if let Some((a, b)) = d.name.rsplit_once(&sep) {
+        if a == "ab-cd" && b == "ef" { m += 32; }
+    }
+    let c = S { name: String::from("abXcd") };
+    if let Some((a, b)) = c.name.split_once('X') {
+        if a == "ab" && b == "cd" { m += 64; }
+    }
+    if let Some((a, b)) = c.name.rsplit_once('X') {
+        if a == "ab" && b == "cd" { m += 128; }
+    }
+    let empty = S { name: String::from("") };
+    if let Some((a, b)) = empty.name.split_once(":") {
+        m += 1000;
+    } else {
+        m += 256;
+    }
+    let lead = S { name: String::from(":xy") };
+    if let Some((a, b)) = lead.name.split_once(":") {
+        if a == "" && b == "xy" { m += 512; }
+    }
+    let trail = S { name: String::from("xy:") };
+    if let Some((a, b)) = trail.name.rsplit_once(":") {
+        if a == "xy" && b == "" { m += 1024; }
+    }
+    let multi = S { name: String::from("a::b") };
+    if let Some((a, b)) = multi.name.split_once(":") {
+        if a == "a" && b == ":b" { m += 2048; }
+    }
+    if let Some((a, b)) = multi.name.rsplit_once(":") {
+        if a == "a:" && b == "b" { m += 4096; }
+    }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = S { name: String::from("abcdef") };
+    s.name.push('X');
+    if s.name == "abcdefX" { m += 1; }
+    s.name.push_str("yz");
+    if s.name == "abcdefXyz" { m += 2; }
+    s.name.truncate(4);
+    if s.name == "abcd" { m += 4; }
+    s.name.insert(1, 'Q');
+    if s.name == "aQbcd" { m += 8; }
+    s.name.insert_str(1, "zz");
+    if s.name == "azzQbcd" { m += 16; }
+    let c = s.name.remove(0);
+    if s.name == "zzQbcd" { m += 32; }
+    if c == 'a' { m += 64; }
+    s.name.replace_range(0..2, "W");
+    if s.name == "WQbcd" { m += 128; }
+    s.name.retain(|ch| ch != 'b');
+    if s.name == "WQcd" { m += 256; }
+    s.name.make_ascii_uppercase();
+    if s.name == "WQCD" { m += 512; }
+    s.name.make_ascii_lowercase();
+    if s.name == "wqcd" { m += 1024; }
+    let mut t = S { name: String::from("abcdef") };
+    t.name.insert(1, 'X');
+    t.name.push_str("1234567890");
+    if t.name == "aXbcdef1234567890" { m += 2048; }
+    t.name.remove(0);
+    t.name.push('!');
+    if t.name == "Xbcdef1234567890!" { m += 4096; }
+    t.name.replace_range(0..1, "LONG");
+    t.name.push_str("end");
+    if t.name == "LONGbcdef1234567890!end" { m += 8192; }
+    t.name.retain(|ch| ch != '1' && ch != '2');
+    t.name.push('?');
+    if t.name == "LONGbcdef34567890!end?" { m += 16384; }
+    let mut two = Two { a: String::from(" ab "), b: String::from("cd") };
+    two.a.truncate(2);
+    two.a.push('Z');
+    two.b.insert_str(1, "XY");
+    if two.a == " aZ" && two.b == "cXYd" { m += 32768; }
+    let mut e = S { name: String::from("") };
+    e.name.push('a');
+    e.name.insert(0, 'b');
+    if e.name == "ba" { m += 65536; }
+    let mut t9 = S { name: String::from("abc") };
+    t9.name.truncate(9);
+    if t9.name == "abc" { m += 131072; }
+    let mut vs: String = String::from("abc");
+    vs.truncate(9);
+    if vs == "abc" { m += 262144; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s = S { name: String::from("abc") };
+    s.name.insert(9, 'x');
+    n + 1
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut s = S { name: String::from("abc") };
+    s.name.remove(9);
+    n + 1
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut s = S { name: String::from("abc") };
+    s.name.replace_range(0..9, "X");
+    n + 1
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_mut2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_mut2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  try{e.boom3(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 524287 8191 524287 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_trim_start_matches_clear_pop_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("ababXab");
+    if s.trim_start_matches("ab") == "Xab" { m += 1; }
+    let p: String = String::from("ab");
+    if s.trim_start_matches(&p) == "Xab" { m += 2; }
+    let f = S { name: String::from("xyxyZ") };
+    if f.name.trim_start_matches("xy") == "Z" { m += 4; }
+    let q: String = String::from("xy");
+    if f.name.trim_start_matches(&q) == "Z" { m += 8; }
+    if "ababX".trim_start_matches("ab") == "X" { m += 16; }
+    if s.trim_start_matches('a') == "babXab" { m += 32; }
+    if "ababab".trim_start_matches("ab") == "" { m += 64; }
+    if "abc".trim_start_matches("") == "abc" { m += 128; }
+    if "abab".trim_start_matches("aba") == "b" { m += 256; }
+    if "abab".trim_start_matches("ab") == "" { m += 512; }
+    if "Xab".trim_start_matches("ab") == "Xab" { m += 1024; }
+    if s.trim_start_matches("ab").starts_with("Xa") { m += 2048; }
+    if s.trim_start_matches("ab").ends_with("ab") { m += 4096; }
+    if s.trim_start_matches("ab").contains("X") { m += 8192; }
+    if s.trim_start_matches("ab").len() == 3 { m += 16384; }
+    let sp = S { name: String::from("  xyZ") };
+    if sp.name.trim().trim_start_matches("xy") == "Z" { m += 32768; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s: String = String::from("abc");
+    s.push_str("def");
+    s.clear();
+    if s == "" { m += 1; }
+    if s.len() == 0 { m += 2; }
+    s.push('x');
+    s.push_str("yz");
+    if s == "xyz" { m += 4; }
+    let mut f = S { name: String::from("abc") };
+    f.name.push_str("def");
+    f.name.clear();
+    if f.name == "" { m += 8; }
+    if f.name.is_empty() { m += 16; }
+    f.name.push('q');
+    f.name.push_str("rs");
+    if f.name == "qrs" { m += 32; }
+    let mut e = S { name: String::from("") };
+    e.name.clear();
+    if e.name == "" { m += 64; }
+    e.name.push_str("z");
+    if e.name == "z" { m += 128; }
+    let mut p: String = String::from("abc");
+    p.pop();
+    if p == "ab" { m += 256; }
+    if p.len() == 2 { m += 512; }
+    if let Some(c) = p.pop() {
+        if c == 'b' { m += 1024; }
+    }
+    if p == "a" { m += 2048; }
+    let o: Option<char> = p.pop();
+    if o == Some('a') { m += 4096; }
+    if p == "" { m += 8192; }
+    if p.pop() == None { m += 16384; }
+    if p.pop().is_none() { m += 32768; }
+    let mut g = S { name: String::from("abcd") };
+    if let Some(c) = g.name.pop() {
+        if c == 'd' { m += 65536; }
+    }
+    if g.name == "abc" { m += 131072; }
+    let oc: Option<char> = g.name.pop();
+    if oc == Some('c') { m += 262144; }
+    if g.name == "ab" { m += 524288; }
+    if g.name.pop() == Some('b') { m += 1048576; }
+    if g.name == "a" { m += 2097152; }
+    let go: Option<char> = g.name.pop();
+    if go == Some('a') { m += 4194304; }
+    if g.name == "" { m += 8388608; }
+    if g.name.pop() == None { m += 16777216; }
+    if g.name.pop() == None { m += 33554432; }
+    g.name.pop();
+    if g.name == "" { m += 67108864; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s: String = String::from("");
+    if s.pop().unwrap() == 'a' { 1 } else { n }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut f = S { name: String::from("") };
+    let o: Option<char> = f.name.pop();
+    if o.unwrap() == 'a' { 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_trim_clear_pop.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_trim_clear_pop.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 134217727 65535 134217727 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_field_pop_chains_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut g = S { name: String::from("abcd") };
+    if g.name.pop().is_some() { m += 1; }
+    if g.name == "abc" { m += 2; }
+    if g.name.pop().unwrap() == 'c' { m += 4; }
+    if g.name == "ab" { m += 8; }
+    if g.name.pop().is_none() == false { m += 16; }
+    if g.name == "a" { m += 32; }
+    if g.name.pop().expect("x") == 'a' { m += 64; }
+    if g.name == "" { m += 128; }
+    if g.name.pop().is_none() { m += 256; }
+    if g.name.pop().unwrap_or('q') == 'q' { m += 512; }
+    if g.name.pop().unwrap_or('z') == 'z' { m += 1024; }
+    let mut t = S { name: String::from("xy") };
+    if t.name.pop().unwrap_or('?') == 'y' { m += 2048; }
+    if t.name.pop().is_none() == false { m += 4096; }
+    if t.name == "" { m += 8192; }
+    let mut u = S { name: String::from("m") };
+    if u.name.pop() == Some('m') { m += 16384; }
+    if u.name.pop().is_none() { m += 32768; }
+    g.name.push('Z');
+    if g.name == "Z" { m += 65536; }
+    if g.name.pop().unwrap() == 'Z' { m += 131072; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut a = S { name: String::from("ab") };
+    let mut b = S { name: String::from("") };
+    if a.name.pop().is_some() { m += 1; }
+    if a.name == "a" { m += 2; }
+    if b.name.pop().is_none() { m += 4; }
+    if b.name.pop().unwrap_or('x') == 'x' { m += 8; }
+    if a.name.pop().expect("y") == 'a' { m += 16; }
+    if a.name == "" { m += 32; }
+    if a.name.pop().is_some() == false { m += 64; }
+    if b.name.pop().is_none() { m += 128; }
+    a.name.push_str("Q");
+    if a.name == "Q" { m += 256; }
+    if a.name.pop().unwrap() == 'Q' { m += 512; }
+    if a.name == "" { m += 1024; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut g = S { name: String::from("") };
+    if g.name.pop().unwrap() == 'a' { 1 } else { n }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut g = S { name: String::from("") };
+    if g.name.pop().expect("x") == 'a' { 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_pop_chains.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_pop_chains.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "262143 2047 262143 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_pop_adapters_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s: String = String::from("abc");
+    if s.pop().is_some_and(|c| c == 'c') { m += 1; }
+    if s == "ab" { m += 2; }
+    if s.pop().is_none_or(|c| c == 'b') { m += 4; }
+    if s == "a" { m += 8; }
+    if s.pop().unwrap_or_else(|| 'q') == 'a' { m += 16; }
+    if s == "" { m += 32; }
+    if s.pop().unwrap_or_else(|| 'z') == 'z' { m += 64; }
+    if s.pop().unwrap_or_default() == '\0' { m += 128; }
+    if s.pop().is_none_or(|c| c == 'x') { m += 256; }
+    if s.pop().is_some_and(|c| c == 'x') { m += 512; } else { m += 1024; }
+    let mut side: i32 = 0;
+    let mut t = String::from("k");
+    if t.pop().is_some_and(|c| { side += 10; c == 'k' }) { m += 2048; }
+    if side == 10 { m += 4096; }
+    if t.pop().is_none_or(|c| { side += 100; c == 'x' }) { m += 8192; }
+    if side == 10 { m += 16384; }
+    if t.pop().unwrap_or_else(|| { side += 1000; 'r' }) == 'r' { m += 32768; }
+    if side == 1010 { m += 65536; }
+    let mut u = String::from("q");
+    if u.pop().unwrap_or_else(|| { side += 500; 'r' }) == 'q' { m += 131072; }
+    if side == 1010 { m += 262144; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut f = S { name: String::from("abc") };
+    if f.name.pop().is_some_and(|c| c == 'c') { m += 1; }
+    if f.name == "ab" { m += 2; }
+    if f.name.pop().is_none_or(|c| c == 'b') { m += 4; }
+    if f.name == "a" { m += 8; }
+    if f.name.pop().unwrap_or_else(|| 'q') == 'a' { m += 16; }
+    if f.name == "" { m += 32; }
+    if f.name.pop().unwrap_or_else(|| 'z') == 'z' { m += 64; }
+    if f.name.pop().unwrap_or_default() == '\0' { m += 128; }
+    if f.name.pop().is_none_or(|c| c == 'x') { m += 256; }
+    if f.name.pop().is_some_and(|c| c == 'x') { m += 512; } else { m += 1024; }
+    let mut side: i32 = 0;
+    let mut g = S { name: String::from("k") };
+    if g.name.pop().is_some_and(|c| { side += 10; c == 'k' }) { m += 2048; }
+    if side == 10 { m += 4096; }
+    if g.name.pop().is_none_or(|c| { side += 100; c == 'x' }) { m += 8192; }
+    if side == 10 { m += 16384; }
+    if g.name.pop().unwrap_or_else(|| { side += 1000; 'r' }) == 'r' { m += 32768; }
+    if side == 1010 { m += 65536; }
+    let mut h = S { name: String::from("q") };
+    if h.name.pop().unwrap_or_else(|| { side += 500; 'r' }) == 'q' { m += 131072; }
+    if side == 1010 { m += 262144; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s: String = String::from("");
+    if s.pop().unwrap_or_else(|| unreachable!()) == 'x' { 1 } else { n }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut f = S { name: String::from("") };
+    if f.name.pop().unwrap_or_else(|| unreachable!()) == 'x' { 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("pop_adapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("pop_adapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "523775 523775 523775 523775 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn wildcard_let_discard_rustc_parity() {
+    let src = r##"
+struct S {
+    name: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s: String = String::from("abc");
+    let _ = s.pop();
+    if s == "ab" { m += 1; }
+    let _ = s.clear();
+    if s == "" { m += 2; }
+    let _ = s.push('x');
+    let _ = s.push_str("yz");
+    if s == "xyz" { m += 4; }
+    let _ = s.truncate(2);
+    if s == "xy" { m += 8; }
+    let _ = s.insert(1, 'q');
+    if s == "xqy" { m += 16; }
+    let _ = s.insert_str(1, "ZW");
+    if s == "xZWqy" { m += 32; }
+    let _ = s.remove(0);
+    if s == "ZWqy" { m += 64; }
+    let _ = s.retain(|c| c != 'Z');
+    if s == "Wqy" { m += 128; }
+    let _ = s.replace_range(0..1, "R");
+    if s == "Rqy" { m += 256; }
+    let _ = s.pop();
+    let _ = s.pop();
+    let _ = s.pop();
+    let _ = s.pop();
+    if s == "" { m += 512; }
+    let mut v: Vec<i32> = vec![3, 1, 2, 1];
+    let _ = v.sort();
+    let _ = v.dedup();
+    if v.len() == 3 { m += 1024; }
+    let _ = s.trim();
+    let _ = n + 1;
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut f = S { name: String::from("abc") };
+    let _ = f.name.pop();
+    if f.name == "ab" { m += 1; }
+    let _ = f.name.clear();
+    if f.name == "" { m += 2; }
+    let _ = f.name.push('x');
+    let _ = f.name.push_str("yz");
+    if f.name == "xyz" { m += 4; }
+    let _ = f.name.truncate(2);
+    if f.name == "xy" { m += 8; }
+    let _ = f.name.insert(1, 'q');
+    if f.name == "xqy" { m += 16; }
+    let _ = f.name.insert_str(1, "ZW");
+    if f.name == "xZWqy" { m += 32; }
+    let _ = f.name.remove(0);
+    if f.name == "ZWqy" { m += 64; }
+    let _ = f.name.retain(|c| c != 'Z');
+    if f.name == "Wqy" { m += 128; }
+    let _ = f.name.make_ascii_uppercase();
+    if f.name == "WQY" { m += 256; }
+    let _ = f.name.make_ascii_lowercase();
+    if f.name == "wqy" { m += 512; }
+    let _ = f.name.pop();
+    let _ = f.name.pop();
+    let _ = f.name.pop();
+    let _ = f.name.pop();
+    if f.name == "" { m += 1024; }
+    let _ = f.name.pop();
+    if f.name == "" { m += 2048; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s: String = String::from("");
+    let _ = s.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut f = S { name: String::from("") };
+    let _ = f.name.pop().unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("wildcard_let_discard.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("wildcard_let_discard.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 4095 2047 4095 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_pop_discard_rustc_parity() {
+    let src = r##"
+use std::collections::BinaryHeap;
+use std::collections::VecDeque;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v: Vec<i32> = vec![10, 20, 30];
+    let _ = v.pop();
+    if v.len() == 2 { m += 1; }
+    if v[0] == 10 && v[1] == 20 { m += 2; }
+    v.pop();
+    if v.len() == 1 { m += 4; }
+    if v[0] == 10 { m += 8; }
+    let _ = v.pop();
+    if v.len() == 0 { m += 16; }
+    let _ = v.pop();
+    v.pop();
+    if v.len() == 0 { m += 32; }
+    let mut e: Vec<i32> = Vec::new();
+    let _ = e.pop();
+    if e.is_empty() { m += 64; }
+    let mut b: Vec<i32> = vec![7];
+    let _ = b.pop();
+    if b.len() == 0 { m += 128; }
+    let _ = v.len();
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut q: VecDeque<i32> = VecDeque::new();
+    q.push_back(1);
+    q.push_back(2);
+    q.push_front(9);
+    q.push_front(8);
+    let _ = q.pop_front();
+    if q.len() == 3 { m += 1; }
+    if q[0] == 9 && q[1] == 1 && q[2] == 2 { m += 2; }
+    q.pop_back();
+    if q.len() == 2 { m += 4; }
+    if q[0] == 9 && q[1] == 1 { m += 8; }
+    let _ = q.pop_back();
+    let _ = q.pop_front();
+    if q.len() == 0 { m += 16; }
+    let _ = q.pop_front();
+    q.pop_back();
+    if q.len() == 0 { m += 32; }
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    h.push(3);
+    h.push(7);
+    h.push(5);
+    let _ = h.pop();
+    if h.len() == 2 { m += 64; }
+    if let Some(x) = h.pop() {
+        if x == 5 { m += 128; }
+    }
+    h.pop();
+    if h.len() == 0 { m += 256; }
+    let _ = h.pop();
+    if h.is_empty() { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut v: Vec<i32> = Vec::new();
+    let _ = v.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut q: VecDeque<i32> = VecDeque::new();
+    let _ = q.pop_front().unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vec_pop_discard.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vec_pop_discard.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 1023 255 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_option_discard_rustc_parity() {
+    let src = r##"
+use std::collections::BinaryHeap;
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    h.push(4);
+    h.push(9);
+    let _ = h.peek();
+    h.peek();
+    if h.len() == 2 { m += 1; }
+    if let Some(x) = h.peek() { if *x == 9 { m += 2; } }
+    let mut e: BinaryHeap<i32> = BinaryHeap::new();
+    let _ = e.peek();
+    e.peek();
+    if e.is_empty() { m += 4; }
+    let mut v: Vec<i32> = vec![5, 6, 7];
+    let _ = v.first();
+    v.last();
+    if v.len() == 3 { m += 8; }
+    if let Some(x) = v.first() { if *x == 5 { m += 16; } }
+    if let Some(x) = v.last() { if *x == 7 { m += 32; } }
+    let mut ev: Vec<i32> = Vec::new();
+    let _ = ev.first();
+    ev.last();
+    if ev.is_empty() { m += 64; }
+    let mut q: VecDeque<i32> = VecDeque::new();
+    q.push_back(2);
+    q.push_back(3);
+    q.push_front(1);
+    let _ = q.front();
+    q.back();
+    if q.len() == 3 { m += 128; }
+    if let Some(x) = q.front() { if *x == 1 { m += 256; } }
+    if let Some(x) = q.back() { if *x == 3 { m += 512; } }
+    let _ = q.pop_front();
+    let _ = q.pop_back();
+    if q.len() == 1 { m += 1024; }
+    let mut eq: VecDeque<i32> = VecDeque::new();
+    let _ = eq.front();
+    eq.back();
+    if eq.is_empty() { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut l: LinkedList<i32> = LinkedList::new();
+    l.push_back(2);
+    l.push_back(3);
+    l.push_front(1);
+    let _ = l.front();
+    l.back();
+    if l.len() == 3 { m += 1; }
+    if let Some(x) = l.front() { if *x == 1 { m += 2; } }
+    if let Some(x) = l.back() { if *x == 3 { m += 4; } }
+    let _ = l.pop_front();
+    let _ = l.pop_back();
+    if l.len() == 1 { m += 8; }
+    let mut el: LinkedList<i32> = LinkedList::new();
+    let _ = el.front();
+    el.back();
+    if el.is_empty() { m += 16; }
+    let mut h: BinaryHeap<i32> = BinaryHeap::new();
+    h.push(10);
+    h.push(20);
+    let _ = h.pop();
+    let _ = h.peek();
+    h.peek();
+    if h.len() == 1 { m += 32; }
+    let mut q: VecDeque<i32> = VecDeque::new();
+    q.push_back(11);
+    q.push_back(12);
+    let _ = q.pop_back();
+    let _ = q.front();
+    q.back();
+    if q.len() == 1 { m += 64; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let h: BinaryHeap<i32> = BinaryHeap::new();
+    let _ = h.peek().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let q: VecDeque<i32> = VecDeque::new();
+    let _ = q.front().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v: Vec<i32> = Vec::new();
+    let _ = v.last().unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vec_option_discard.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vec_option_discard.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}try{e.boom3(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 127 4095 127 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn systemtime_duration_since_err_and_expect_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let earlier = UNIX_EPOCH - Duration::from_secs(5);
+    let t = UNIX_EPOCH;
+    let mut seen: i32 = 0;
+    if let Err(e) = earlier.duration_since(t) {
+        if e.duration().as_secs() == 5 { m += 1; }
+        if e.duration().as_nanos() == 5000000000 { m += 2; }
+        if e.duration().subsec_nanos() == 0 { m += 4; }
+        seen += 1;
+    } else {
+        m += 1000;
+    }
+    if seen == 1 { m += 8; } else { m += 2000; }
+    if let Err(_e) = t.duration_since(UNIX_EPOCH) {
+        m += 4000;
+    } else {
+        m += 16;
+    }
+    if let Err(_e) = t.duration_since(earlier) {
+        m += 8000;
+    } else {
+        m += 32;
+    }
+    let later = UNIX_EPOCH + Duration::from_secs(9);
+    if let Err(e) = earlier.duration_since(later) {
+        if e.duration().as_secs() == 14 { m += 64; }
+        if e.duration().as_nanos() == 14000000000 { m += 128; }
+    }
+    if let Ok(d) = later.duration_since(t) {
+        if d.as_secs() == 9 { m += 256; }
+    }
+    if let Ok(d) = t.duration_since(t) {
+        if d.as_secs() == 0 { m += 512; }
+    }
+    if let Ok(d) = later.duration_since(earlier) {
+        if d.as_secs() == 14 { m += 1024; }
+    }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = UNIX_EPOCH - Duration::from_millis(1500);
+    let t = UNIX_EPOCH;
+    if let Err(e) = a.duration_since(t) {
+        if e.duration().as_millis() == 1500 { m += 1; }
+        if e.duration().as_secs() == 1 { m += 2; }
+        if e.duration().subsec_millis() == 500 { m += 4; }
+        if e.duration().as_secs_f64() == 1.5 { m += 8; }
+    }
+    let b = UNIX_EPOCH - Duration::from_nanos(7);
+    if let Err(e) = b.duration_since(t) {
+        if e.duration().as_nanos() == 7 { m += 16; }
+        if e.duration().subsec_micros() == 0 { m += 32; }
+    }
+    let c = UNIX_EPOCH - Duration::from_secs(10);
+    let mut hitc: i32 = 0;
+    if let Err(e) = c.duration_since(t) {
+        hitc = e.duration().as_secs() as i32;
+    }
+    if hitc == 10 { m += 64; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(5);
+    let t = UNIX_EPOCH;
+    let _ = earlier.duration_since(t).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(5);
+    let t = UNIX_EPOCH;
+    let _ = earlier.duration_since(t).expect("duration");
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("systemtime_err_expect.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("systemtime_err_expect.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 127 2047 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_pop_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v: Vec<String> = vec![String::from("a"), String::from("b"), String::from("c")];
+    if let Some(s) = v.pop() {
+        if s == "c" { m += 1; }
+    }
+    if v.len() == 2 { m += 2; }
+    if let Some(s) = v.pop() { if s == "b" { m += 4; } }
+    if v.len() == 1 { m += 8; }
+    if let Some(s) = v.pop() { if s == "a" { m += 16; } }
+    if v.len() == 0 { m += 32; }
+    if let Some(s) = v.pop() { m += 1000; } else { m += 64; }
+    if v.len() == 0 { m += 128; }
+    let mut w: Vec<String> = vec![String::from("x"), String::from("y")];
+    let o: Option<String> = w.pop();
+    if o == Some(String::from("y")) { m += 256; }
+    if w.len() == 1 { m += 512; }
+    if w.pop() == Some(String::from("x")) { m += 1024; }
+    if w.len() == 0 { m += 2048; }
+    if w.pop() == None { m += 4096; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v: Vec<String> = vec![String::from("1"), String::from("2"), String::from("3")];
+    let a = v.pop();
+    let b = v.pop();
+    if a == Some(String::from("3")) { m += 1; }
+    if b == Some(String::from("2")) { m += 2; }
+    if v.len() == 1 { m += 4; }
+    if v.pop() == Some(String::from("1")) { m += 8; }
+    let mut q: Vec<String> = vec![String::from("p"), String::from("q")];
+    if q.pop().is_some() { m += 16; }
+    if q.pop().is_none() == false { m += 32; }
+    if q.pop().is_none() { m += 64; }
+    let mut r: Vec<String> = vec![String::from("u"), String::from("v")];
+    if r.pop().unwrap() == "v" { m += 128; }
+    if r.pop().unwrap() == "u" { m += 256; }
+    r.push(String::from("w"));
+    if let Some(s) = r.pop() { if s == "w" { m += 512; } }
+    let mut e: Vec<String> = vec![String::from("e1"), String::from("e2")];
+    if e.pop().unwrap_or(String::from("d")) == "e2" { m += 1024; }
+    if e.pop().unwrap_or_else(|| String::from("d")) == "e1" { m += 2048; }
+    let mut z: Vec<String> = Vec::new();
+    if z.pop().unwrap_or_else(|| String::from("zz")) == "zz" { m += 4096; }
+    let mut d: Vec<String> = vec![String::from("d1"), String::from("d2")];
+    d.pop();
+    if d.len() == 1 { m += 8192; }
+    let _ = d.pop();
+    if d.len() == 0 { m += 16384; }
+    d.push(String::from("d3"));
+    if let Some(s) = d.pop() { if s == "d3" { m += 32768; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    let _ = v.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    let _ = v.pop().expect("empty");
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vec_string_pop.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vec_string_pop.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 65535 8191 65535 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_queue_push_front_back_rustc_parity() {
+    let src = r##"
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut q: VecDeque<String> = VecDeque::new();
+    q.push_back(String::from("b"));
+    q.push_back(String::from("c"));
+    q.push_front(String::from("a"));
+    if q.len() == 3 { m += 1; }
+    if q[0] == "a" && q[1] == "b" && q[2] == "c" { m += 2; }
+    if let Some(s) = q.front() { if s == "a" { m += 4; } }
+    if let Some(s) = q.back() { if s == "c" { m += 8; } }
+    if q.front().is_some() { m += 16; }
+    if let Some(s) = q.back() { if s == "c" { m += 32; } }
+    if let Some(s) = q.pop_front() { if s == "a" { m += 64; } }
+    if let Some(s) = q.pop_back() { if s == "c" { m += 128; } }
+    if q.len() == 1 && q[0] == "b" { m += 256; }
+    q.push_front(String::from("z"));
+    if q.front().unwrap() == "z" { m += 512; }
+    if let Some(s) = q.pop_front() { if s == "z" { m += 1024; } }
+    if let Some(s) = q.pop_back() { if s == "b" { m += 2048; } }
+    if q.is_empty() { m += 4096; }
+    let mut e: VecDeque<String> = VecDeque::new();
+    if e.is_empty() { m += 8192; }
+    if e.front().is_none() && e.back().is_none() { m += 16384; }
+    if e.pop_front().is_none() { m += 32768; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut l: LinkedList<String> = LinkedList::new();
+    l.push_back(String::from("b"));
+    l.push_front(String::from("a"));
+    l.push_back(String::from("c"));
+    if l.len() == 3 { m += 1; }
+    if let Some(s) = l.front() { if s == "a" { m += 2; } }
+    if let Some(s) = l.back() { if s == "c" { m += 4; } }
+    if l.front().is_some() { m += 8; }
+    if let Some(s) = l.pop_back() { if s == "c" { m += 16; } }
+    if let Some(s) = l.pop_front() { if s == "a" { m += 32; } }
+    if let Some(s) = l.pop_front() { if s == "b" { m += 64; } }
+    if l.is_empty() { m += 128; }
+    let mut e: LinkedList<String> = LinkedList::new();
+    if e.front().is_none() && e.back().is_none() { m += 256; }
+    if e.pop_back().is_none() { m += 512; }
+    if e.pop_front().unwrap_or(String::from("q")) == "q" { m += 1024; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut q: VecDeque<String> = VecDeque::new();
+    let _ = q.pop_front().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let l: LinkedList<String> = LinkedList::new();
+    let _ = l.front().expect("empty");
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("vec_string_queue.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("vec_string_queue.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 2047 65535 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_option_lookup_map_predicates_rustc_parity() {
+    let src = r##"
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v: Vec<String> = vec![String::from("a"), String::from("b"), String::from("c")];
+    if v.pop().is_some_and(|s| s == "c") { m += 1; }
+    if v.pop().is_none_or(|s| s == "b") { m += 2; }
+    if v.pop().is_none_or(|s| s == "x") { m += 4; }
+    if v.pop().is_none_or(|s| s == "x") { m += 8; }
+    if v.pop().is_some_and(|s| s == "x") { m += 16; } else { m += 32; }
+    let mut w: Vec<String> = vec![String::from("alpha"), String::from("beta")];
+    let m1 = w.pop().map(|s| s.to_uppercase());
+    if m1 == Some(String::from("BETA")) { m += 64; }
+    if w.pop().map(|s| s.to_uppercase()) == Some(String::from("ALPHA")) { m += 128; }
+    if w.pop().map(|s| s.to_uppercase()) == None { m += 256; }
+    if w.pop().map(|s| s.to_uppercase()).is_none() { m += 512; }
+    let v2: Vec<String> = vec![String::from("x"), String::from("y")];
+    if let Some(u) = v2.first().map(|s| s.to_uppercase()) {
+        if u == "X" { m += 1024; }
+    }
+    if v2.last().map(|s| s.to_uppercase()) == Some(String::from("Y")) { m += 2048; }
+    let mut side: i32 = 0;
+    let empty: Vec<String> = Vec::new();
+    if empty.first().map(|s| { side += 10; s }).is_none() { m += 4096; }
+    if side == 0 { m += 8192; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut q: VecDeque<String> = VecDeque::new();
+    q.push_back(String::from("a"));
+    q.push_front(String::from("b"));
+    if q.front().is_some_and(|s| s == "b") { m += 1; }
+    if q.back().is_none_or(|s| s == "a") { m += 2; }
+    if q.front().map(|s| s.to_uppercase()) == Some(String::from("B")) { m += 4; }
+    if let Some(u) = q.pop_front().map(|s| s.to_uppercase()) {
+        if u == "B" { m += 8; }
+    }
+    if let Some(u) = q.pop_back().map(|s| s.to_uppercase()) {
+        if u == "A" { m += 16; }
+    }
+    if q.is_empty() { m += 32; }
+    let mut l: LinkedList<String> = LinkedList::new();
+    l.push_back(String::from("k"));
+    if l.front().map(|s| s.to_uppercase()) == Some(String::from("K")) { m += 64; }
+    if l.pop_front().is_some_and(|s| s == "k") { m += 128; }
+    if l.pop_back().is_none_or(|s| s == "z") { m += 256; }
+    let mut side: i32 = 0;
+    let mut w: Vec<String> = vec![String::from("p")];
+    let o = w.pop().map(|s| { side += 100; s.to_uppercase() });
+    if o == Some(String::from("P")) { m += 512; }
+    if side == 100 { m += 1024; }
+    let mut side2: i32 = 0;
+    let mut z: Vec<String> = Vec::new();
+    let o2 = z.pop().map(|s| { side2 += 200; s });
+    if o2.is_none() { m += 2048; }
+    if side2 == 0 { m += 4096; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    let _ = v.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("a")];
+    let _ = v.first().map(|s| { panic!("mapboom"); s }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("string_option_lookup_map.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("string_option_lookup_map.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16363 8191 16363 8191 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn field_vec_string_lookups_map_predicates_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<String>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S {
+        xs: vec![String::from("a"), String::from("b"), String::from("c")],
+        ys: vec![String::from("x")],
+    };
+    if let Some(x) = s.xs.first() { if x == "a" { m += 1; } }
+    if let Some(x) = s.xs.last() { if x == "c" { m += 2; } }
+    if let Some(x) = s.xs.get(1) { if x == "b" { m += 4; } }
+    if s.xs.first().map(|x| x.to_uppercase()) == Some(String::from("A")) { m += 8; }
+    if s.xs.last().map(|x| x.to_uppercase()) == Some(String::from("C")) { m += 16; }
+    if s.xs.first().is_some_and(|x| x == "a") { m += 32; }
+    if s.xs.last().is_none_or(|x| x == "c") { m += 64; }
+    if s.xs.first().is_none_or(|x| x == "z") { m += 128; }
+    if s.xs.get(2).unwrap() == "c" { m += 256; }
+    let oo = s.xs.first();
+    let mm = s.xs.last().map(|x| x.to_uppercase());
+    if let Some(x) = oo { if x == "a" { m += 512; } }
+    if mm == Some(String::from("C")) { m += 1024; }
+    if s.ys.first().unwrap() == "x" { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = S {
+        xs: vec![String::from("a"), String::from("b"), String::from("c")],
+        ys: Vec::new(),
+    };
+    if let Some(x) = s.xs.pop() { if x == "c" { m += 1; } }
+    if s.xs.pop().map(|x| x.to_uppercase()) == Some(String::from("B")) { m += 2; }
+    if s.xs.pop().is_some_and(|x| x == "a") { m += 4; }
+    if s.xs.is_empty() { m += 8; }
+    if s.xs.pop().is_none() { m += 16; }
+    if s.xs.first().is_none() { m += 32; }
+    s.xs.push(String::from("x"));
+    if s.xs.pop().map(|v| v.to_uppercase()) == Some(String::from("X")) { m += 64; }
+    if s.xs.is_empty() { m += 128; }
+    s.xs.push(String::from("p"));
+    s.xs.pop();
+    if s.xs.is_empty() { m += 256; }
+    let mut side: i32 = 0;
+    let empty: S = S { xs: Vec::new(), ys: Vec::new() };
+    if empty.xs.first().map(|v| { side += 10; v }).is_none() { m += 512; }
+    if side == 0 { m += 1024; }
+    s.xs.push(String::from("q"));
+    if s.xs.pop().map(|v| { side += 100; v.to_uppercase() }) == Some(String::from("Q")) { m += 2048; }
+    if side == 100 { m += 4096; }
+    let _ = empty.xs.first();
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s = S { xs: Vec::new(), ys: Vec::new() };
+    let _ = s.xs.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = S { xs: vec![String::from("a")], ys: Vec::new() };
+    let _ = s.xs.first().map(|x| { panic!("mapboom"); x }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_vec_string_lookups.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_vec_string_lookups.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3967 8191 3967 8191 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn field_queue_string_push_front_back_rustc_parity() {
+    let src = r##"
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+struct Q {
+    xs: VecDeque<String>,
+}
+
+struct L {
+    xs: LinkedList<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = Q { xs: VecDeque::new() };
+    s.xs.push_back(String::from("a"));
+    s.xs.push_back(String::from("b"));
+    s.xs.push_front(String::from("z"));
+    if s.xs.len() == 3 { m += 1; }
+    if let Some(x) = s.xs.front() { if x == "z" { m += 2; } }
+    if let Some(x) = s.xs.back() { if x == "b" { m += 4; } }
+    if s.xs[0] == "z" && s.xs[1] == "a" && s.xs[2] == "b" { m += 8; }
+    if s.xs.front().is_some() { m += 16; }
+    if let Some(x) = s.xs.pop_front() { if x == "z" { m += 32; } }
+    if let Some(x) = s.xs.pop_back() { if x == "b" { m += 64; } }
+    if s.xs.len() == 1 && s.xs[0] == "a" { m += 128; }
+    s.xs.push_front(String::from("y"));
+    if let Some(x) = s.xs.pop_front() { if x == "y" { m += 256; } }
+    if let Some(x) = s.xs.pop_back() { if x == "a" { m += 512; } }
+    if s.xs.is_empty() { m += 1024; }
+    if s.xs.pop_front().is_none() { m += 2048; }
+    s.xs.push_back(String::from("k"));
+    if s.xs.front().map(|x| x.to_uppercase()) == Some(String::from("K")) { m += 4096; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut l = L { xs: LinkedList::new() };
+    l.xs.push_back(String::from("a"));
+    l.xs.push_front(String::from("b"));
+    l.xs.push_back(String::from("c"));
+    if l.xs.len() == 3 { m += 1; }
+    if let Some(x) = l.xs.front() { if x == "b" { m += 2; } }
+    if let Some(x) = l.xs.back() { if x == "c" { m += 4; } }
+    if l.xs.front().is_some() { m += 8; }
+    if let Some(x) = l.xs.pop_back() { if x == "c" { m += 16; } }
+    if let Some(x) = l.xs.pop_front() { if x == "b" { m += 32; } }
+    if let Some(x) = l.xs.pop_front() { if x == "a" { m += 64; } }
+    if l.xs.is_empty() { m += 128; }
+    if l.xs.pop_back().is_none() { m += 256; }
+    l.xs.push_front(String::from("p"));
+    if l.xs.front().map(|x| x.to_uppercase()) == Some(String::from("P")) { m += 512; }
+    let mut side: i32 = 0;
+    let mut e = L { xs: LinkedList::new() };
+    if e.xs.front().map(|x| { side += 10; x }).is_none() { m += 1024; }
+    if side == 0 { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = S { xs: vec![String::from("a"), String::from("b")] };
+    s.xs.push_back(String::from("c"));
+    s.xs.push_front(String::from("z"));
+    if s.xs.len() == 4 { m += 1; }
+    if s.xs[0] == "z" && s.xs[1] == "a" && s.xs[2] == "b" && s.xs[3] == "c" { m += 2; }
+    if let Some(x) = s.xs.pop() { if x == "c" { m += 4; } }
+    if let Some(x) = s.xs.pop() { if x == "b" { m += 8; } }
+    if s.xs.len() == 2 { m += 16; }
+    s.xs.push(String::from("d"));
+    if s.xs.len() == 3 && s.xs[2] == "d" { m += 32; }
+    m + n * 0
+}
+
+struct S {
+    xs: Vec<String>,
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s = Q { xs: VecDeque::new() };
+    let _ = s.xs.pop_front().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let l = L { xs: LinkedList::new() };
+    let _ = l.xs.front().expect("empty");
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_queue_string.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_queue_string.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);\
+                  WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;\
+                  try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}\
+                  console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 4095 63 8191 4095 63 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_since_result_match_rustc_parity() {
+    let src = r##"
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = UNIX_EPOCH + Duration::from_secs(10);
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => {
+            if d.as_secs() == 10 { m += 1; }
+            if d.as_nanos() == 10000000000 { m += 2; }
+        }
+        Err(_) => { m += 100; }
+    }
+    match earlier.duration_since(UNIX_EPOCH) {
+        Ok(_) => { m += 200; }
+        Err(e) => {
+            if e.duration().as_secs() == 4 { m += 4; }
+            if e.duration().as_nanos() == 4000000000 { m += 8; }
+        }
+    }
+    match UNIX_EPOCH.duration_since(UNIX_EPOCH) {
+        Ok(d) => { if d.as_secs() == 0 { m += 16; } }
+        Err(_) => { m += 400; }
+    }
+    match earlier.duration_since(t) {
+        Err(e) => { if e.duration().as_secs() == 14 { m += 32; } }
+        Ok(_) => { m += 800; }
+    }
+    let a = match t.duration_since(earlier) {
+        Err(_) => -1,
+        Ok(d) => d.as_secs() as i32,
+    };
+    let b = match earlier.duration_since(t) {
+        Ok(_) => -2,
+        Err(e) => e.duration().as_secs() as i32,
+    };
+    if a == 14 { m += 64; }
+    if b == 14 { m += 128; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = UNIX_EPOCH - Duration::from_millis(1500);
+    let t = UNIX_EPOCH;
+    match a.duration_since(t) {
+        Err(e) => {
+            if e.duration().as_millis() == 1500 { m += 1; }
+            if e.duration().as_secs() == 1 { m += 2; }
+            if e.duration().subsec_millis() == 500 { m += 4; }
+            if e.duration().subsec_micros() == 500000 { m += 8; }
+            if e.duration().as_secs_f64() == 1.5 { m += 16; }
+        }
+        Ok(_) => { m += 1000; }
+    }
+    match t.duration_since(a) {
+        Ok(d) => {
+            if d.as_millis() == 1500 { m += 32; }
+            if d.subsec_nanos() == 500000000 { m += 64; }
+            if d.as_secs_f64() == 1.5 { m += 128; }
+        }
+        Err(_) => { m += 2000; }
+    }
+    let secs: i64 = match t.duration_since(a) {
+        Ok(d) => { d.as_secs() as i64 }
+        Err(_) => { 0i64 }
+    };
+    if secs == 1 { m += 256; }
+    let tiny = UNIX_EPOCH - Duration::from_nanos(7);
+    match tiny.duration_since(t) {
+        Err(e) => {
+            if e.duration().as_nanos() == 7 { m += 512; }
+        }
+        Ok(_) => { m += 4000; }
+    }
+    match t.duration_since(a) {
+        Ok(d) => { if d.as_secs() == 1 { m += 1024; } }
+        _ => { m += 8000; }
+    }
+    match a.duration_since(t) {
+        Err(e) => { if e.duration().as_secs() == 1 { m += 2048; } }
+        _ => { m += 16000; }
+    }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(2);
+    let t = UNIX_EPOCH + Duration::from_secs(1);
+    match earlier.duration_since(t) {
+        Err(_) => {
+            let _ = earlier.duration_since(t).unwrap();
+        }
+        Ok(_) => {
+            let _ = 0;
+        }
+    }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(2);
+    let t = UNIX_EPOCH + Duration::from_secs(1);
+    match t.duration_since(earlier) {
+        Ok(_) => {
+            panic!("okboom");
+        }
+        Err(_) => {
+            let _ = 0;
+        }
+    }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("duration_since_match.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("duration_since_match.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 4095 255 4095 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn field_scalar_vec_queue_lookups_push_rustc_parity() {
+    let src = r##"
+use std::collections::LinkedList;
+use std::collections::VecDeque;
+
+struct SV {
+    xs: Vec<i32>,
+}
+
+struct SQ {
+    xs: VecDeque<i32>,
+}
+
+struct SL {
+    xs: LinkedList<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = SV { xs: Vec::new() };
+    s.xs.push(5);
+    s.xs.push(6);
+    s.xs.push(7);
+    if let Some(x) = s.xs.first() { if *x == 5 { m += 1; } }
+    if let Some(x) = s.xs.last() { if *x == 7 { m += 2; } }
+    if let Some(x) = s.xs.get(1) { if *x == 6 { m += 4; } }
+    if s.xs.first() == Some(&5) { m += 8; }
+    if s.xs.last() != Some(&6) { m += 16; }
+    if s.xs.get(2).is_some() { m += 32; }
+    if s.xs.first().is_some_and(|x| *x == 5) { m += 64; }
+    if s.xs.last().is_none_or(|x| *x == 7) { m += 128; }
+    let o: Option<&i32> = s.xs.first();
+    if let Some(x) = o { if *x == 5 { m += 256; } }
+    if let Some(x) = s.xs.pop() { if x == 7 { m += 512; } }
+    if s.xs.pop() == Some(6) { m += 1024; }
+    if s.xs.len() == 1 && s.xs[0] == 5 { m += 2048; }
+    if s.xs.pop() == Some(5) { m += 4096; }
+    if s.xs.pop() == None { m += 8192; }
+    if s.xs.is_empty() { m += 16384; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = SQ { xs: VecDeque::new() };
+    s.xs.push_back(1);
+    s.xs.push_back(2);
+    s.xs.push_front(9);
+    if s.xs.len() == 3 { m += 1; }
+    if let Some(x) = s.xs.front() { if *x == 9 { m += 2; } }
+    if let Some(x) = s.xs.back() { if *x == 2 { m += 4; } }
+    if s.xs.front() == Some(&9) { m += 8; }
+    if s.xs.back() != Some(&1) { m += 16; }
+    if s.xs[0] == 9 && s.xs[1] == 1 && s.xs[2] == 2 { m += 32; }
+    if let Some(x) = s.xs.pop_front() { if x == 9 { m += 64; } }
+    if let Some(x) = s.xs.pop_back() { if x == 2 { m += 128; } }
+    if s.xs.len() == 1 { m += 256; }
+    s.xs.push_front(7);
+    if s.xs.front() == Some(&7) { m += 512; }
+    if s.xs.pop_back() == Some(1) { m += 1024; }
+    if s.xs.pop_back() == Some(7) { m += 2048; }
+    if s.xs.is_empty() { m += 4096; }
+    if s.xs.pop_front() == None { m += 8192; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s = SL { xs: LinkedList::new() };
+    s.xs.push_back(1);
+    s.xs.push_front(2);
+    s.xs.push_back(3);
+    if s.xs.len() == 3 { m += 1; }
+    if let Some(x) = s.xs.front() { if *x == 2 { m += 2; } }
+    if let Some(x) = s.xs.back() { if *x == 3 { m += 4; } }
+    if s.xs.front() == Some(&2) { m += 8; }
+    if let Some(x) = s.xs.pop_back() { if x == 3 { m += 16; } }
+    if let Some(x) = s.xs.pop_front() { if x == 2 { m += 32; } }
+    if s.xs.len() == 1 && s.xs.front() == Some(&1) { m += 64; }
+    if s.xs.pop_front() == Some(1) { m += 128; }
+    if s.xs.pop_back() == None { m += 256; }
+    s.xs.push_front(8);
+    if let Some(x) = s.xs.pop_front() { if x == 8 { m += 512; } }
+    if s.xs.is_empty() { m += 1024; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s = SV { xs: Vec::new() };
+    let _ = s.xs.pop().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = SQ { xs: VecDeque::new() };
+    let _ = s.xs.front().expect("empty");
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("field_scalar_vec_queue.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("field_scalar_vec_queue.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 16383 2047 32767 16383 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn elapsed_result_forms_and_string_push_rustc_parity() {
+    let src = r##"
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let now = SystemTime::now();
+    if let Ok(d) = now.elapsed() {
+        if d.as_secs() >= 0 { m += 1; }
+        if d.as_nanos() >= 0 { m += 2; }
+    } else {
+        m += 100;
+    }
+    if let Err(e) = now.elapsed() {
+        let _ = e.duration();
+        m += 200;
+    } else {
+        m += 4;
+    }
+    if let Ok(d) = SystemTime::now().elapsed() {
+        if d.as_millis() >= 0 { m += 8; }
+    } else {
+        m += 400;
+    }
+    if let Err(_) = UNIX_EPOCH.elapsed() {
+        m += 800;
+    } else {
+        m += 16;
+    }
+    match now.elapsed() {
+        Ok(d) => { if d.as_secs() >= 0 { m += 32; } }
+        Err(_) => { m += 1600; }
+    }
+    match UNIX_EPOCH.elapsed() {
+        Ok(d) => { if d.as_nanos() >= 0 { m += 64; } }
+        Err(_) => { m += 3200; }
+    }
+    let a: i32 = match now.elapsed() {
+        Ok(d) => { if d.as_secs() >= 0 { 128 } else { 0 } }
+        Err(_) => { 6400 }
+    };
+    if a == 128 { m += 128; }
+    match now.elapsed() {
+        Err(_) => { m += 12800; }
+        _ => { m += 256; }
+    }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut s: String = String::from("a");
+    let c1 = 'b';
+    s.push('c');
+    s.push(c1);
+    if s == "acb" { m += 1; }
+    if s.len() == 3 { m += 2; }
+    let mut t = String::from("");
+    t.push('z');
+    if t == "z" { m += 4; }
+    let mut p = PathBuf::from("/tmp");
+    p.push("x");
+    if p.to_str().unwrap() == "/tmp/x" { m += 8; }
+    let mut q = PathBuf::new();
+    q.push("rel");
+    if q.to_str().unwrap() == "rel" { m += 16; }
+    let mut r = PathBuf::from("/a");
+    let seg = String::from("b");
+    r.push(&seg);
+    if r.to_str().unwrap() == "/a/b" { m += 32; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let now = SystemTime::now();
+    if let Ok(_d) = now.elapsed() {
+        panic!("elapsed-ok");
+    }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let now = SystemTime::now();
+    match now.elapsed() {
+        Ok(_) => {
+            panic!("elapsed-match");
+        }
+        Err(_) => {
+            let _ = 0;
+        }
+    }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("elapsed_push.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("elapsed_push.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run(7),e.run2(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 63 511 63 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_push_rejects_non_char() {
+    let bad1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let mut s: String = String::from(\"a\"); s.push(String::from(\"c\")); n }\n";
+    let e1 = compiler::compile(bad1).expect_err("String::push(String) muss abgelehnt werden");
+    assert!(e1.msg.contains("zeichen (char) erwartet"), "{}", e1.msg);
+    let bad2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let mut s: String = String::from(\"a\"); s.push(\"c\"); n }\n";
+    let e2 = compiler::compile(bad2).expect_err("String::push(&str) muss abgelehnt werden");
+    assert!(e2.msg.contains("zeichen (char) erwartet"), "{}", e2.msg);
+    let good = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let mut s: String = String::from(\"a\"); s.push('b'); if s == \"ab\" { n + 1 } else { n } }\n";
+    compiler::compile(good).expect("String::push(char) ok");
+}
+
+#[test]
+fn scalar_option_map_map_or_lookups_rustc_parity() {
+    let src = r##"
+use std::collections::VecDeque;
+
+struct S {
+    xs: Vec<i32>,
+    ys: Vec<i32>,
+}
+
+struct Q {
+    qs: VecDeque<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 6, 7];
+    let e: Vec<i32> = Vec::new();
+    if v.first().map(|x| *x * 2) == Some(10) { m += 1; }
+    if v.last().map(|x| *x + 1) == Some(8) { m += 2; }
+    if v.get(1).map(|x| *x * 3) == Some(18) { m += 4; }
+    if v.first().map(|x| *x * 2).is_some() { m += 8; }
+    if v.first().map(|x| *x * 2).unwrap() == 10 { m += 16; }
+    if let Some(y) = v.first().map(|x| *x * 3) {
+        if y == 15 { m += 32; }
+    }
+    let mm = v.last().map(|x| *x * 2);
+    if mm == Some(14) { m += 64; }
+    let ann: Option<i32> = v.get(0).map(|x| *x + 10);
+    if ann == Some(15) { m += 128; }
+    if v.first().map_or(0, |x| *x * 2) == 10 { m += 256; }
+    if v.last().map_or_else(|| 0, |x| *x * 3) == 21 { m += 512; }
+    if e.first().map_or(99, |x| *x * 2) == 99 { m += 1024; }
+    if e.last().map_or_else(|| 7, |x| *x * 3) == 7 { m += 2048; }
+    let em = e.first().map(|x| *x * 2);
+    if em == None { m += 4096; }
+    if let Some(y) = e.first().map(|x| *x) {
+        m += 100000;
+    } else {
+        m += 8192;
+    }
+    let o = v.first();
+    if let Some(x) = o {
+        if *x == 5 { m += 16384; }
+    }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S { xs: vec![5, 6], ys: Vec::new() };
+    let mut q = Q { qs: VecDeque::new() };
+    q.qs.push_back(4);
+    q.qs.push_back(6);
+    if s.xs.first().map(|x| *x * 2) == Some(10) { m += 1; }
+    if s.xs.last().map(|x| *x + 1) == Some(7) { m += 2; }
+    if let Some(y) = s.xs.get(1).map(|x| *x * 3) {
+        if y == 18 { m += 4; }
+    }
+    let mm = s.xs.last().map(|x| *x * 2);
+    if mm == Some(12) { m += 8; }
+    let ann: Option<i32> = s.xs.first().map(|x| *x * 4);
+    if ann == Some(20) { m += 16; }
+    if s.xs.first().map_or(0, |x| *x + 1) == 6 { m += 32; }
+    if s.xs.last().map_or_else(|| 0, |x| *x * 2) == 12 { m += 64; }
+    if s.ys.first().map_or(55, |x| *x) == 55 { m += 128; }
+    if s.ys.first().map_or_else(|| 9, |x| *x) == 9 { m += 256; }
+    if q.qs.front().map(|x| *x * 2) == Some(8) { m += 512; }
+    if q.qs.back().map_or(0, |x| *x + 1) == 7 { m += 1024; }
+    let fm = q.qs.front().map(|x| *x + 10);
+    if fm == Some(14) { m += 2048; }
+    let mut side: i32 = 0;
+    if s.ys.first().map(|x| { side += 10; *x }).is_none() { m += 4096; }
+    if side == 0 { m += 8192; }
+    let mut side2: i32 = 0;
+    if s.xs.first().map_or(1, |x| { side2 += 10; *x }) == 5 { m += 16384; }
+    if side2 == 10 { m += 32768; }
+    let mut side3: i32 = 0;
+    if s.ys.first().map_or_else(|| { side3 += 5; 7 }, |x| *x) == 7 { m += 65536; }
+    if side3 == 5 { m += 131072; }
+    let mut side4: i32 = 0;
+    if s.xs.first().map_or_else(|| { side4 += 5; 7 }, |x| *x) == 5 { m += 262144; }
+    if side4 == 0 { m += 524288; }
+    let v64: Vec<i64> = vec![5i64, 6i64];
+    if v64.first().map(|x| *x * 2) == Some(10i64) { m += 1048576; }
+    if v64.last().map_or(0i64, |x| *x + 1) == 7i64 { m += 2097152; }
+    let vb: Vec<i32> = vec![5, 6];
+    if vb.first().map(|x| *x > 4) == Some(true) { m += 4194304; }
+    if vb.last().map(|x| *x == 6) == Some(true) { m += 8388608; }
+    if !vb.first().map_or(false, |x| *x > 10) { m += 16777216; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20];
+    let o = v.first();
+    if let Some(x) = o {
+        if *x == 10 { m += 1; }
+    }
+    let p = v.last();
+    if let Some(y) = p {
+        if *y == 20 { m += 2; }
+    }
+    let s = S { xs: vec![30, 40], ys: Vec::new() };
+    let fo = s.xs.first();
+    if let Some(x) = fo {
+        if *x == 30 { m += 4; }
+    }
+    let fp = s.xs.last();
+    if let Some(y) = fp {
+        if *y == 40 { m += 8; }
+    }
+    let fm = v.first().map(|x| *x * 2);
+    if fm == Some(20) { m += 16; }
+    let sfm = s.xs.last().map(|x| *x + 1);
+    if sfm == Some(41) { m += 32; }
+    let mut v2: Vec<i32> = vec![99];
+    let po = v2.pop();
+    if let Some(z) = po {
+        if z == 99 { m += 64; }
+    }
+    let mut v3: Vec<i32> = vec![5];
+    if let Some(q) = v3.pop().map(|x| x * 2) {
+        if q == 10 { m += 128; }
+    }
+    let mut v4: Vec<i32> = vec![5];
+    let p2 = v4.pop();
+    if p2 == Some(5) { m += 256; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = S { xs: vec![5], ys: Vec::new() };
+    let _ = s.xs.first().map(|x| { panic!("mapboom"); *x }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = S { xs: Vec::new(), ys: Vec::new() };
+    let _ = s.xs.first().map_or_else(|| { panic!("noneboom"); 0 }, |x| *x);
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("scalar_map_lookups.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("scalar_map_lookups.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 33554431 511 32767 33554431 511 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_scalar_adapters_on_vec_lookups_rustc_parity() {
+    let src = r##"
+use std::collections::VecDeque;
+
+struct S {
+    xs: Vec<i32>,
+    ys: Vec<i32>,
+}
+
+struct Q {
+    qs: VecDeque<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 6, 7];
+    let e: Vec<i32> = Vec::new();
+    if v.first().filter(|x| **x > 4) == Some(&5) { m += 1; }
+    if v.first().filter(|x| **x > 9) == None { m += 2; }
+    if e.first().filter(|x| **x > 0) == None { m += 4; }
+    if e.first().or(Some(&9)) == Some(&9) { m += 8; }
+    if v.first().or(Some(&9)) == Some(&5) { m += 16; }
+    if v.first().and(Some(&7)) == Some(&7) { m += 32; }
+    if e.first().and(Some(&7)) == None { m += 64; }
+    if v.first().xor(Some(&7)) == None { m += 128; }
+    if e.first().xor(Some(&7)) == Some(&7) { m += 256; }
+    if v.first().and_then(|x| Some(*x * 2)) == Some(10) { m += 512; }
+    if e.first().and_then(|x| Some(*x * 2)) == None { m += 1024; }
+    if e.first().or_else(|| Some(&3)) == Some(&3) { m += 2048; }
+    if v.first().or_else(|| Some(&3)) == Some(&5) { m += 4096; }
+    if let Some(y) = v.first().filter(|x| **x > 4) {
+        if *y == 5 { m += 8192; }
+    }
+    let fm = v.first().filter(|x| **x > 0);
+    if fm == Some(&5) { m += 16384; }
+    if v.first().filter(|x| **x > 0).map(|x| *x * 2) == Some(10) { m += 32768; }
+    if e.first().or(Some(&3)).and_then(|x| Some(*x + 1)) == Some(4) { m += 65536; }
+    if v.first().and_then(|x| Some(*x * 3)).filter(|x| *x > 10) == Some(15) { m += 131072; }
+    if v.first().filter(|x| **x > 0).map_or(0, |x| *x * 2) == 10 { m += 262144; }
+    if e.first().filter(|x| **x > 0).map_or(99, |x| *x) == 99 { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = S { xs: vec![7, 8], ys: Vec::new() };
+    let mut q = Q { qs: VecDeque::new() };
+    q.qs.push_back(4);
+    q.qs.push_back(6);
+    if s.xs.last().filter(|x| **x == 8) == Some(&8) { m += 1; }
+    if s.ys.first().or(Some(&4)) == Some(&4) { m += 2; }
+    if s.ys.first().or_else(|| Some(&6)) == Some(&6) { m += 4; }
+    if let Some(y) = s.xs.first().filter(|x| **x > 5) {
+        if *y == 7 { m += 8; }
+    }
+    let qopt: Option<&i32> = Some(&9);
+    if s.ys.first().or(qopt) == Some(&9) { m += 16; }
+    if let Some(x) = q.qs.back().filter(|x| **x > 5) {
+        if *x == 6 { m += 32; }
+    }
+    if q.qs.front().and_then(|x| Some(*x * 2)) == Some(8) { m += 64; }
+    let mut side: i32 = 0;
+    if s.ys.first().filter(|x| { side += 10; **x > 0 }).is_none() { m += 128; }
+    if side == 0 { m += 256; }
+    if s.xs.first().filter(|x| { side += 100; **x > 0 }) == Some(&7) { m += 512; }
+    if side == 100 { m += 1024; }
+    if s.xs.first().or_else(|| { side += 1000; Some(&9) }) == Some(&7) { m += 2048; }
+    if side == 100 { m += 4096; }
+    if s.ys.first().or_else(|| { side += 10000; Some(&9) }) == Some(&9) { m += 8192; }
+    if side == 10100 { m += 16384; }
+    if s.ys.first().and_then(|x| { side += 100000; Some(*x) }).is_none() { m += 32768; }
+    if side == 10100 { m += 65536; }
+    if s.xs.first().and_then(|x| { side += 1000000; Some(*x * 2) }) == Some(14) { m += 131072; }
+    if side == 1010100 { m += 262144; }
+    let mut v: Vec<i32> = vec![5, 6, 7];
+    if let Some(x) = v.pop().filter(|x| *x > 5) {
+        if x == 7 { m += 524288; }
+    }
+    if v.pop().filter(|x| *x > 9) == None { m += 1048576; }
+    if s.xs.first().filter(|x| **x > 5).map_or(0, |x| *x * 2) == 14 { m += 2097152; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 6];
+    let e: Vec<i32> = Vec::new();
+    let s = S { xs: vec![7], ys: Vec::new() };
+    let a = v.first().filter(|x| **x > 4);
+    if a == Some(&5) { m += 1; }
+    let b = v.first().and_then(|x| Some(*x * 2));
+    if b == Some(10) { m += 2; }
+    let c = e.first().or_else(|| Some(&3));
+    if c == Some(&3) { m += 4; }
+    let d = v.first().or(Some(&8));
+    if d == Some(&5) { m += 8; }
+    let f = s.xs.first().filter(|x| **x > 6);
+    if f == Some(&7) { m += 16; }
+    let g = e.first().xor(Some(&6));
+    if g == Some(&6) { m += 32; }
+    let mut v2: Vec<i32> = vec![9];
+    let po = v2.pop().filter(|x| *x > 5);
+    if po == Some(9) { m += 64; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = S { xs: vec![5], ys: Vec::new() };
+    let _ = s.xs.first().filter(|x| { panic!("filterboom"); **x > 0 }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = S { xs: Vec::new(), ys: Vec::new() };
+    let _ = s.xs.first().or_else(|| { panic!("orb"); Some(&9) }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("option_adapters_lookups.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("option_adapters_lookups.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1048575 4194303 127 1048575 4194303 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_local_adapters_inline_and_closure_shadowing_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let o: Option<i32> = Some(5);
+    let b: Option<i32> = None;
+    let mut m: i32 = 0;
+    if o.filter(|x| *x > 4) == Some(5) { m += 1; }
+    if o.filter(|x| *x > 9) == None { m += 2; }
+    if o.or(Some(9)) == Some(5) { m += 4; }
+    if b.or(Some(9)) == Some(9) { m += 8; }
+    if o.and(Some(7)) == Some(7) { m += 16; }
+    if b.and(Some(7)) == None { m += 32; }
+    if o.xor(Some(7)) == None { m += 64; }
+    if b.xor(Some(7)) == Some(7) { m += 128; }
+    if o.map(|x| x * 2) == Some(10) { m += 256; }
+    if o.and_then(|v| Some(v * 2)) == Some(10) { m += 512; }
+    if b.or_else(|| Some(3)) == Some(3) { m += 1024; }
+    if o.or_else(|| Some(3)) == Some(5) { m += 2048; }
+    if let Some(y) = o.filter(|x| *x > 4) {
+        if y == 5 { m += 4096; }
+    }
+    if let Some(z) = o.map(|x| x * 3) {
+        if z == 15 { m += 8192; }
+    }
+    if let Some(w) = o.and_then(|x| Some(x + 10)) {
+        if w == 15 { m += 16384; }
+    }
+    if let Some(q) = b.or_else(|| Some(7)) {
+        if q == 7 { m += 32768; }
+    }
+    if o.filter(|x| *x > 3).map(|x| x * 2) == Some(10) { m += 65536; }
+    if o.filter(|x| *x > 3).is_some_and(|x| x == 5) { m += 131072; }
+    if o.and_then(|x| Some(x * 2)).filter(|x| *x > 5) == Some(10) { m += 262144; }
+    if b.or(Some(7)).filter(|x| *x == 7) == Some(7) { m += 524288; }
+    if b.xor(Some(9)).map(|x| x * 2) == Some(18) { m += 1048576; }
+    let mm = o.filter(|x| *x > 9);
+    if mm == None { m += 2097152; }
+    if o.map_or(0, |x| x * 2) == 10 { m += 4194304; }
+    if o.map_or_else(|| 1, |x| x + 1) == 6 { m += 8388608; }
+    let v: i32 = 100;
+    if o.map(|v| v * 2) == Some(10) { m += 16777216; }
+    if v == 100 { m += 33554432; }
+    if o.is_some_and(|v| v == 5) { m += 67108864; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<i64> = Some(5i64);
+    let f: Option<f64> = Some(2.5);
+    let t: Option<bool> = Some(true);
+    if a.map(|x| x * 2) == Some(10i64) { m += 1; }
+    if a.filter(|x| *x > 4i64) == Some(5i64) { m += 2; }
+    if f.filter(|x| *x > 1.0) == Some(2.5) { m += 4; }
+    if t.filter(|x| *x) == Some(true) { m += 8; }
+    if a.or(Some(9i64)) == Some(5i64) { m += 16; }
+    if a.and_then(|x| Some(x + 1)) == Some(6i64) { m += 32; }
+    let o: Option<i32> = Some(5);
+    let b: Option<i32> = None;
+    let mut side: i32 = 0;
+    if o.map(|v| { side += 10; v * 2 }) == Some(10) { m += 64; }
+    if side == 10 { m += 128; }
+    if b.map(|v| { side += 100; v }).is_none() { m += 256; }
+    if side == 10 { m += 512; }
+    if o.filter(|v| { side += 1000; *v > 4 }) == Some(5) { m += 1024; }
+    if side == 1010 { m += 2048; }
+    if b.filter(|v| { side += 10000; *v > 0 }).is_none() { m += 4096; }
+    if side == 1010 { m += 8192; }
+    if o.and_then(|v| { side += 100000; Some(v + 1) }) == Some(6) { m += 16384; }
+    if side == 101010 { m += 32768; }
+    if b.and_then(|v| { side += 1000000; Some(v) }).is_none() { m += 65536; }
+    if side == 101010 { m += 131072; }
+    if o.or_else(|| { side += 1; Some(1) }) == Some(5) { m += 262144; }
+    if side == 101010 { m += 524288; }
+    if b.or_else(|| { side += 10000000; Some(9) }) == Some(9) { m += 1048576; }
+    if side == 10101010 { m += 2097152; }
+    if o.and_then(|v| { let tt: i32 = v + 10; Some(tt * 2) }) == Some(30) { m += 4194304; }
+    if b.or_else(|| { let tt: i32 = 4; Some(tt + 1) }) == Some(5) { m += 8388608; }
+    let q: Option<i32> = Some(9);
+    if b.or(q) == Some(9) { m += 16777216; }
+    if o.and(q) == Some(9) { m += 33554432; }
+    if o.xor(q) == None { m += 67108864; }
+    if b.xor(q) == Some(9) { m += 134217728; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let o: Option<i32> = Some(5);
+    let b: Option<i32> = None;
+    let v: i32 = 100;
+    let mut m: i32 = 0;
+    if let Some(x) = o.map(|v| { v * 10 }) {
+        if x == 50 { m += 1; }
+    } else {
+        m += 1000;
+    }
+    if v == 100 { m += 2; }
+    if let Some(y) = o.and_then(|v| { Some(v * 2) }) {
+        if y == 10 { m += 4; }
+    } else {
+        m += 2000;
+    }
+    if let Some(q) = o.or(Some(9)) {
+        if q == 5 { m += 8; }
+    }
+    if let Some(w) = b.xor(Some(6)) {
+        if w == 6 { m += 16; }
+    } else {
+        m += 4000;
+    }
+    if o.filter(|v| *v > 4).unwrap() == 5 { m += 32; }
+    if o.filter(|v| *v > 9).is_none() { m += 64; }
+    if o.map(|v| v * 2).is_some() { m += 128; }
+    if v == 100 { m += 256; }
+    let t: Option<i32> = Some(3);
+    if t.map(|v| v + 1).filter(|v| *v > 3).is_some() { m += 512; }
+    let x = b.or(Some(9));
+    if x == Some(9) { m += 1024; }
+    let z = o.and(Some(7));
+    if z == Some(7) { m += 2048; }
+    let g = o.xor(Some(7));
+    if g == None { m += 4096; }
+    let f = o.filter(|x| *x > 4);
+    if f == Some(5) { m += 8192; }
+    let a = o.and_then(|x| { Some(x + 1) });
+    if a == Some(6) { m += 16384; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<i32> = None;
+    let _ = o.map(|v| { panic!("mapboom"); v }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<i32> = Some(5);
+    let _ = o.filter(|v| { panic!("filterboom"); *v > 0 }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("option_local_adapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("option_local_adapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "134217727 268435455 32767 134217727 268435455 32767 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_opt_lookup_adapters_rustc_parity() {
+    let src = r##"
+use std::collections::HashMap;
+
+struct S {
+    xs: Vec<String>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let t = String::from("abcdef");
+    if s.strip_prefix("he").filter(|x| x.len() == 3) == Some("llo") { m += 1; }
+    if s.strip_prefix("he").filter(|x| x.len() == 9) == None { m += 2; }
+    if s.strip_prefix("zz").filter(|x| x.len() == 3) == None { m += 4; }
+    if s.strip_prefix("zz").or(Some("fb")) == Some("fb") { m += 8; }
+    if s.strip_prefix("he").or(Some("fb")) == Some("llo") { m += 16; }
+    if s.strip_prefix("he").and(Some("q")) == Some("q") { m += 32; }
+    if s.strip_prefix("zz").and(Some("q")) == None { m += 64; }
+    if s.strip_prefix("he").xor(Some("q")) == None { m += 128; }
+    if s.strip_prefix("zz").xor(Some("q")) == Some("q") { m += 256; }
+    if s.strip_prefix("zz").and_then(|x| x.strip_prefix("h")).is_none() { m += 512; }
+    if s.strip_prefix("he").and_then(|x| x.strip_prefix("l")) == Some("lo") { m += 1024; }
+    if s.strip_prefix("zz").or_else(|| s.strip_prefix("he")) == Some("llo") { m += 2048; }
+    if s.strip_prefix("he").or_else(|| s.strip_prefix("zz")) == Some("llo") { m += 4096; }
+    if let Some(x) = s.strip_prefix("he").filter(|x| x.len() == 3) {
+        if x == "llo" { m += 8192; }
+    }
+    if s.strip_prefix("he").filter(|x| x.len() == 3).is_some() { m += 16384; }
+    if s.strip_prefix("he").filter(|x| x.len() == 9).is_none() { m += 32768; }
+    if s.strip_prefix("he").filter(|x| x.len() > 1).map(|x| x.to_uppercase()) == Some(String::from("LLO")) { m += 65536; }
+    if s.strip_prefix("zz").or(Some("abc")).filter(|x| x.len() == 3) == Some("abc") { m += 131072; }
+    if s.strip_prefix("he").and_then(|x| x.strip_prefix("l")).unwrap() == "lo" { m += 262144; }
+    if s.strip_prefix("zz").or_else(|| s.strip_prefix("he")).and_then(|x| x.strip_suffix("o")) == Some("ll") { m += 524288; }
+    if t.strip_suffix("ef").filter(|x| x.starts_with("ab")) == Some("abcd") { m += 1048576; }
+    if t.get(1..4).or(Some("zz")).and_then(|x| x.strip_suffix("d")) == Some("bc") { m += 2097152; }
+    if s.strip_prefix("he").filter(|x| x.len() == 3).is_some_and(|x| x == "llo") { m += 4194304; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let mut side: i32 = 0;
+    if s.strip_prefix("he").filter(|x| { side += 10; x.len() == 3 }) == Some("llo") { m += 1; }
+    if side == 10 { m += 2; }
+    if s.strip_prefix("zz").filter(|x| { side += 100; x.len() == 3 }).is_none() { m += 4; }
+    if side == 10 { m += 8; }
+    if s.strip_prefix("he").or_else(|| { side += 1000; Some("xx") }) == Some("llo") { m += 16; }
+    if side == 10 { m += 32; }
+    if s.strip_prefix("zz").or_else(|| { side += 10000; s.strip_prefix("he") }) == Some("llo") { m += 64; }
+    if side == 10010 { m += 128; }
+    if s.strip_prefix("he").and_then(|x| { side += 100000; x.strip_prefix("l") }) == Some("lo") { m += 256; }
+    if side == 110010 { m += 512; }
+    if s.strip_prefix("zz").and_then(|x| { side += 1000000; Some(x) }).is_none() { m += 1024; }
+    if side == 110010 { m += 2048; }
+    let o: Option<&str> = s.strip_prefix("he");
+    if s.strip_prefix("zz").or(o) == Some("llo") { m += 4096; }
+    if s.strip_prefix("he").and(o) == Some("llo") { m += 8192; }
+    if s.strip_prefix("he").xor(o) == None { m += 16384; }
+    if s.strip_prefix("zz").xor(o) == Some("llo") { m += 32768; }
+    let a = s.strip_prefix("he").filter(|x| x.len() == 3);
+    if a == Some("llo") { m += 65536; }
+    if let Some(x) = a {
+        if x == "llo" { m += 131072; }
+    }
+    let b = s.strip_prefix("zz").or(Some("fb"));
+    if b == Some("fb") { m += 262144; }
+    let c = s.strip_prefix("he").and_then(|x| x.strip_prefix("l"));
+    if c == Some("lo") { m += 524288; }
+    let d = s.strip_prefix("zz").or_else(|| s.strip_prefix("he"));
+    if d == Some("llo") { m += 1048576; }
+    let x: i32 = 100;
+    if s.strip_prefix("he").filter(|x| x.len() == 3) == Some("llo") { m += 2097152; }
+    if s.strip_prefix("he").and_then(|x| x.strip_prefix("l")) == Some("lo") { m += 4194304; }
+    if s.strip_prefix("zz").or_else(|| s.strip_prefix("he")) == Some("llo") { m += 8388608; }
+    if x == 100 { m += 16777216; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("abc"), String::from("def")];
+    let e: Vec<String> = Vec::new();
+    if let Some(x) = v.first().filter(|x| x.len() == 3) {
+        if x == "abc" { m += 1; }
+    }
+    if v.last().filter(|x| x.len() == 9).is_none() { m += 2; }
+    if v.first().map(|x| x.to_uppercase()).filter(|x| x.len() == 3) == Some(String::from("ABC")) { m += 4; }
+    let fb = String::from("fb");
+    if e.first().or_else(|| Some(&fb)) == Some(&fb) { m += 8; }
+    if let Some(s2) = v.first().and_then(|x| x.strip_prefix("a")) {
+        if s2 == "bc" { m += 16; }
+    }
+    let st = S { xs: vec![String::from("abc")], ys: Vec::new() };
+    if let Some(x) = st.xs.first().filter(|x| x.len() == 3) {
+        if x == "abc" { m += 32; }
+    }
+    if st.xs.last().and_then(|x| x.strip_prefix("ab")) == Some("c") { m += 64; }
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    if let Some(x) = hm.get("k").filter(|x| x.len() == 3) {
+        if x == "val" { m += 128; }
+    }
+    if hm.get("k").map(|x| x.as_str()) == Some("val") { m += 256; }
+    if hm.get("zz").is_none() { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s = String::from("hello");
+    let _ = s.strip_prefix("he").filter(|x| { panic!("fb"); x.len() > 0 }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = String::from("hello");
+    let _ = s.strip_prefix("zz").or_else(|| { panic!("ob"); s.strip_prefix("he") }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("str_opt_adapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("str_opt_adapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8388607 33554431 1023 8388607 33554431 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_local_adapters_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o1: Option<String> = Some(String::from("hi"));
+    if o1.map(|x| x.to_uppercase()) == Some(String::from("HI")) { m += 1; }
+    let o2: Option<String> = None;
+    if o2.map(|x| x.to_uppercase()) == None { m += 2; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if let Some(x) = o3.map(|x| x.to_uppercase()) {
+        if x == "HI" { m += 4; }
+    }
+    let o4: Option<String> = Some(String::from("hi"));
+    if o4.map(|x| x.to_uppercase()).is_some() { m += 8; }
+    let o5: Option<String> = Some(String::from("hi"));
+    if o5.map(|x| x.to_uppercase()).unwrap() == "HI" { m += 16; }
+    let o6: Option<String> = Some(String::from("hi"));
+    if o6.map(|x| x.to_uppercase()).is_some_and(|x| x == "HI") { m += 32; }
+    let o7: Option<String> = Some(String::from("hi"));
+    if o7.filter(|x| x.len() == 2) == Some(String::from("hi")) { m += 64; }
+    let o8: Option<String> = None;
+    if o8.filter(|x| x.len() == 2) == None { m += 128; }
+    let o9: Option<String> = Some(String::from("hi"));
+    if let Some(x) = o9.filter(|x| x.len() == 2) {
+        if x == "hi" { m += 256; }
+    }
+    let o10: Option<String> = Some(String::from("hi"));
+    let f = o10.filter(|x| x.len() == 2);
+    if f == Some(String::from("hi")) { m += 512; }
+    let o11: Option<String> = Some(String::from("hi"));
+    let g = o11.filter(|x| x.len() == 9);
+    if g == None { m += 1024; }
+    let o12: Option<String> = Some(String::from("hi"));
+    let h: Option<String> = o12.filter(|x| x.len() == 2);
+    if h == Some(String::from("hi")) { m += 2048; }
+    let o13: Option<String> = Some(String::from("hi"));
+    if o13.or(Some(String::from("z"))) == Some(String::from("hi")) { m += 4096; }
+    let o14: Option<String> = None;
+    if o14.or(Some(String::from("z"))) == Some(String::from("z")) { m += 8192; }
+    let o15: Option<String> = None;
+    let r1 = o15.or(Some(String::from("z")));
+    if r1 == Some(String::from("z")) { m += 16384; }
+    let o16: Option<String> = Some(String::from("hi"));
+    if o16.and(Some(String::from("q"))) == Some(String::from("q")) { m += 32768; }
+    let o17: Option<String> = None;
+    if o17.and(Some(String::from("q"))) == None { m += 65536; }
+    let o18: Option<String> = Some(String::from("hi"));
+    if o18.xor(Some(String::from("q"))) == None { m += 131072; }
+    let o19: Option<String> = None;
+    if o19.xor(Some(String::from("q"))) == Some(String::from("q")) { m += 262144; }
+    let o20: Option<String> = Some(String::from("hi"));
+    let r2 = o20.xor(Some(String::from("q")));
+    if r2 == None { m += 524288; }
+    let o21: Option<String> = None;
+    if o21.or_else(|| Some(String::from("q"))) == Some(String::from("q")) { m += 1048576; }
+    let o22: Option<String> = None;
+    let r3 = o22.or_else(|| Some(String::from("q")));
+    if r3 == Some(String::from("q")) { m += 2097152; }
+    let o23: Option<String> = Some(String::from("hi"));
+    if o23.and_then(|v| Some(v.to_uppercase())) == Some(String::from("HI")) { m += 4194304; }
+    let o24: Option<String> = Some(String::from("hi"));
+    let r4 = o24.and_then(|v| Some(v.to_uppercase()));
+    if r4 == Some(String::from("HI")) { m += 8388608; }
+    let o25: Option<String> = Some(String::from("hi"));
+    if let Some(z) = o25.and_then(|v| Some(v.to_lowercase())) {
+        if z == "hi" { m += 16777216; }
+    }
+    let o26: Option<String> = Some(String::from("hi"));
+    if o26.filter(|x| x.len() == 2).map(|x| x.to_uppercase()) == Some(String::from("HI")) { m += 33554432; }
+    let o27: Option<String> = None;
+    if o27.or(Some(String::from("q"))).map(|x| x.to_uppercase()) == Some(String::from("Q")) { m += 67108864; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let os: Option<&str> = s.strip_prefix("he");
+    let nb: Option<&str> = None;
+    let mut side: i32 = 0;
+    if os.filter(|x| x.len() == 3) == Some("llo") { m += 1; }
+    if os.filter(|x| x.len() == 9) == None { m += 2; }
+    if os.map(|x| x.to_uppercase()) == Some(String::from("LLO")) { m += 4; }
+    if let Some(x) = os.filter(|x| x.len() == 3) {
+        if x == "llo" { m += 8; }
+    }
+    if os.and_then(|x| x.strip_prefix("l")) == Some("lo") { m += 16; }
+    if os.and_then(|x| { side += 10; x.strip_prefix("l") }) == Some("lo") { m += 32; }
+    if side == 10 { m += 64; }
+    if nb.filter(|x| { side += 100; x.len() == 0 }).is_none() { m += 128; }
+    if side == 10 { m += 256; }
+    if os.or_else(|| { side += 1000; Some("zz") }) == Some("llo") { m += 512; }
+    if side == 10 { m += 1024; }
+    if nb.or_else(|| { side += 10000; Some("qq") }) == Some("qq") { m += 2048; }
+    if side == 10010 { m += 4096; }
+    if os.filter(|x| x.len() == 3).map(|x| x.to_uppercase()) == Some(String::from("LLO")) { m += 8192; }
+    if nb.or(Some("fb")).filter(|x| x.len() == 2) == Some("fb") { m += 16384; }
+    if os.and(Some("q")) == Some("q") { m += 32768; }
+    if os.xor(Some("q")) == None { m += 65536; }
+    if nb.xor(Some("q")) == Some("q") { m += 131072; }
+    let x: i32 = 100;
+    if os.filter(|x| x.len() == 3) == Some("llo") { m += 262144; }
+    if os.map(|x| x.to_uppercase()) == Some(String::from("LLO")) { m += 524288; }
+    if x == 100 { m += 1048576; }
+    let q: Option<&str> = Some("qq");
+    if nb.or(q) == Some("qq") { m += 2097152; }
+    if nb.and(q) == None { m += 4194304; }
+    if os.xor(q) == None { m += 8388608; }
+    if nb.xor(q) == Some("qq") { m += 16777216; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c1: Option<String> = Some(String::from("hi"));
+    if c1 == Some(String::from("hi")) { m += 1; }
+    let c2: Option<String> = None;
+    if c2 == None { m += 2; }
+    let c3: Option<String> = Some(String::from("hi"));
+    if c3.is_some() { m += 4; }
+    let c4: Option<String> = Some(String::from("hi"));
+    if c4.is_some_and(|x| x == "hi") { m += 8; }
+    let c5: Option<String> = Some(String::from("hi"));
+    if c5.is_none_or(|x| x == "zz") { m += 16; }
+    let c6: Option<String> = Some(String::from("hi"));
+    if c6.unwrap_or_default() == "hi" { m += 32; }
+    let c7: Option<String> = None;
+    if c7.unwrap_or(String::from("z")) == "z" { m += 64; }
+    let c8: Option<String> = Some(String::from("hi"));
+    if c8.unwrap() == "hi" { m += 128; }
+    let c9: Option<String> = Some(String::from("hi"));
+    let d9: Option<String> = c9;
+    if d9 == Some(String::from("hi")) { m += 256; }
+    let c10: Option<String> = Some(String::from("hi"));
+    let e10 = c10.map(|x| x.to_uppercase());
+    if e10 == Some(String::from("HI")) { m += 512; }
+    let c11: Option<String> = Some(String::from("hi"));
+    let e11: Option<String> = c11.map(|x| x.trim().to_string());
+    if e11 == Some(String::from("hi")) { m += 1024; }
+    let q1: Option<String> = Some(String::from("qq"));
+    let n1: Option<String> = None;
+    if n1.or(q1) == Some(String::from("qq")) { m += 2048; }
+    let q2: Option<String> = Some(String::from("qq"));
+    let s2: Option<String> = Some(String::from("hi"));
+    if s2.and(q2) == Some(String::from("qq")) { m += 4096; }
+    let q3: Option<String> = Some(String::from("qq"));
+    let s3: Option<String> = Some(String::from("hi"));
+    if s3.xor(q3) == None { m += 8192; }
+    let q4: Option<String> = Some(String::from("qq"));
+    let n4: Option<String> = None;
+    if n4.xor(q4) == Some(String::from("qq")) { m += 16384; }
+    let so = String::from("hello");
+    let os: Option<&str> = so.strip_prefix("he");
+    let om = os.map(|x| x.to_uppercase());
+    if om == Some(String::from("LLO")) { m += 32768; }
+    if os == Some("llo") { m += 65536; }
+    if let Some(y) = os {
+        if y == "llo" { m += 131072; }
+    }
+    let mut side: i32 = 0;
+    let c12: Option<String> = Some(String::from("hi"));
+    let e12 = c12.map(|x| { side += 10; x.to_uppercase() });
+    if e12 == Some(String::from("HI")) { m += 262144; }
+    if side == 10 { m += 524288; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b: Option<String> = None;
+    let _ = b.map(|v| { panic!("mapboom"); v }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<String> = Some(String::from("hi"));
+    let _ = o.filter(|v| { panic!("filterboom"); v.len() == 2 }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrlocal.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrlocal.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "134217727 33554431 1048559 134217727 33554431 1048559 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_opt_map_scalar_rustc_parity() {
+    let src = r##"
+use std::collections::HashMap;
+
+struct S {
+    xs: Vec<String>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o1: Option<String> = Some(String::from("hi"));
+    if o1.map(|x| x.len() as i32) == Some(2) { m += 1; }
+    let o2: Option<String> = None;
+    if o2.map(|x| x.len() as i32) == None { m += 2; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if let Some(k) = o3.map(|x| x.len() as i32) {
+        if k == 2 { m += 4; }
+    }
+    let o4: Option<String> = Some(String::from("hi"));
+    if o4.map(|x| x.len() as i32).is_some() { m += 8; }
+    let o5: Option<String> = Some(String::from("hi"));
+    if o5.map(|x| x.len() as i32).unwrap() == 2 { m += 16; }
+    let o6: Option<String> = Some(String::from("hi"));
+    if o6.map(|x| x.len() as i32).is_some_and(|k| k == 2) { m += 32; }
+    let o7: Option<String> = None;
+    if o7.map(|x| x.len() as i32).is_none() { m += 64; }
+    let o8: Option<String> = Some(String::from("hi"));
+    let m8: Option<i32> = o8.map(|x| x.len() as i32);
+    if m8 == Some(2) { m += 128; }
+    let o9: Option<String> = None;
+    let m9: Option<i32> = o9.map(|x| x.len() as i32);
+    if m9 == None { m += 256; }
+    let o10: Option<String> = Some(String::from("hi"));
+    let u10 = o10.map(|x| x.len() as i32);
+    if u10 == Some(2) { m += 512; }
+    let s = String::from("hello");
+    let os: Option<&str> = s.strip_prefix("he");
+    if os.map(|x| x.len() as i32) == Some(3) { m += 1024; }
+    if os.map(|x| x.len() as i64) == Some(3i64) { m += 2048; }
+    let nb: Option<&str> = None;
+    if nb.map(|x| x.len() as i32) == None { m += 4096; }
+    if let Some(k) = os.map(|x| x.len() as i32) {
+        if k == 3 { m += 8192; }
+    }
+    if os.map(|x| x.len() as i32).unwrap() == 3 { m += 16384; }
+    if os.map(|x| x.len() as i32).unwrap_or(99) == 3 { m += 32768; }
+    if nb.map(|x| x.len() as i32).unwrap_or(99) == 99 { m += 65536; }
+    if os.map(|x| x.len() as i32).filter(|k| *k > 2).map(|k| k * 10) == Some(30) { m += 131072; }
+    if os.map(|x| x.len() > 2) == Some(true) { m += 262144; }
+    if os.map(|x| x.len() as i32).map(|k| k + 1) == Some(4) { m += 524288; }
+    if os.map(|x| x.len() as i32).is_some_and(|k| k == 3) { m += 1048576; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let t = String::from("abcdef");
+    let v: Vec<String> = vec![String::from("abc"), String::from("de")];
+    let e: Vec<String> = Vec::new();
+    let st = S { xs: vec![String::from("xyz")], ys: Vec::new() };
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    if s.strip_prefix("he").map(|x| x.len() as i32) == Some(3) { m += 1; }
+    if s.strip_prefix("zz").map(|x| x.len() as i32) == None { m += 2; }
+    if s.strip_prefix("he").map(|x| x.len() as i32).unwrap() == 3 { m += 4; }
+    if s.strip_prefix("he").map(|x| x.len() as i32).unwrap_or(99) == 3 { m += 8; }
+    if s.strip_prefix("zz").map(|x| x.len() as i32).unwrap_or(99) == 99 { m += 16; }
+    if s.strip_prefix("he").map(|x| x.len() as i32).expect("x") == 3 { m += 32; }
+    if s.strip_prefix("he").map(|x| x.len() > 2) == Some(true) { m += 64; }
+    if s.strip_prefix("he").map(|x| x.len() as i64) == Some(3i64) { m += 128; }
+    if s.strip_prefix("he").map(|x| x.len() as f64) == Some(3.0) { m += 256; }
+    let l = s.strip_prefix("he").map(|x| x.len() as i32);
+    if l == Some(3) { m += 512; }
+    let l2: Option<i32> = s.strip_prefix("he").map(|x| x.len() as i32);
+    if l2 == Some(3) { m += 1024; }
+    if let Some(k) = s.strip_prefix("he").map(|x| x.len() as i32) {
+        if k == 3 { m += 2048; }
+    }
+    if s.strip_prefix("he").map(|x| x.len() as i32).filter(|k| *k > 2).map(|k| k * 10) == Some(30) { m += 4096; }
+    if t.strip_suffix("ef").map(|x| x.len() as i32) == Some(4) { m += 8192; }
+    if t.get(1..4).map(|x| x.len() as i32) == Some(3) { m += 16384; }
+    if v.first().map(|x| x.len() as i32) == Some(3) { m += 32768; }
+    if v.last().map(|x| x.len()) == Some(2) { m += 65536; }
+    if e.first().map(|x| x.len() as i32) == None { m += 131072; }
+    if st.xs.first().map(|x| x.len() as i32) == Some(3) { m += 262144; }
+    if st.ys.first().map(|x| x.len() as i32) == None { m += 524288; }
+    if hm.get("k").map(|x| x.len() as i32) == Some(3) { m += 1048576; }
+    if hm.get("zz").map(|x| x.len() as i32) == None { m += 2097152; }
+    if s.strip_prefix("he").map(|x| x.len() as i32).is_some_and(|k| k == 3) { m += 4194304; }
+    if s.strip_prefix("he").map(|x| x.len() as i32).map(|k| k + 1) == Some(4) { m += 8388608; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let b: Option<String> = None;
+    let x: i32 = 100;
+    let mut side: i32 = 0;
+    if s.strip_prefix("he").map(|x| { side += 10; x.len() as i32 }) == Some(3) { m += 1; }
+    if side == 10 { m += 2; }
+    if b.map(|x| { side += 100; x.len() as i32 }) == None { m += 4; }
+    if side == 10 { m += 8; }
+    if s.strip_prefix("zz").map(|x| { side += 1000; x.len() as i32 }) == None { m += 16; }
+    if side == 10 { m += 32; }
+    let o1: Option<String> = Some(String::from("abc"));
+    if o1.map(|x| { side += 10000; x.len() as i32 }) == Some(3) { m += 64; }
+    if side == 10010 { m += 128; }
+    if s.strip_prefix("he").map(|x| x.len() as i32) == Some(3) { m += 256; }
+    if x == 100 { m += 512; }
+    let o2: Option<String> = Some(String::from("abc"));
+    if let Some(k) = o2.map(|x| { side += 100000; x.len() as i32 }) {
+        if k == 3 { m += 1024; }
+    }
+    if side == 110010 { m += 2048; }
+    let o3: Option<String> = Some(String::from("ab"));
+    if o3.map(|s| format!("[{}]", s)) == Some(String::from("[ab]")) { m += 4096; }
+    let o4: Option<String> = Some(String::from("ab"));
+    if o4.map(|s| s.repeat(2)) == Some(String::from("abab")) { m += 8192; }
+    let o5: Option<String> = Some(String::from("  hi  "));
+    if o5.map(|s| s.trim().to_string()) == Some(String::from("hi")) { m += 16384; }
+    let o6: Option<String> = Some(String::from("ab"));
+    if o6.map(|s| String::from("x")) == Some(String::from("x")) { m += 32768; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b: Option<String> = None;
+    let _ = b.map(|x| { panic!("mapboom"); x.len() as i32 }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = String::from("hello");
+    let _ = s.strip_prefix("he").map(|x| { panic!("smapboom"); x.len() as i32 }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strmapscalar.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strmapscalar.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 16777215 65535 2097151 16777215 65535 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_opt_and_then_scalar_rustc_parity() {
+    let src = r##"
+use std::collections::HashMap;
+use std::path::Path;
+
+struct S {
+    xs: Vec<String>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o1: Option<String> = Some(String::from("hi"));
+    if o1.and_then(|x| Some(x.len() as i32)) == Some(2) { m += 1; }
+    let o2: Option<String> = None;
+    if o2.and_then(|x| Some(x.len() as i32)) == None { m += 2; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if let Some(k) = o3.and_then(|x| Some(x.len() as i32)) {
+        if k == 2 { m += 4; }
+    }
+    let o4: Option<String> = Some(String::from("hi"));
+    if o4.and_then(|x| Some(x.len() as i32)).is_some() { m += 8; }
+    let o5: Option<String> = Some(String::from("hi"));
+    if o5.and_then(|x| Some(x.len() as i32)).unwrap() == 2 { m += 16; }
+    let o6: Option<String> = Some(String::from("hi"));
+    if o6.and_then(|x| Some(x.len() as i32)).is_some_and(|k| k == 2) { m += 32; }
+    let o7: Option<String> = None;
+    if o7.and_then(|x| Some(x.len() as i32)).is_none() { m += 64; }
+    let o8: Option<String> = Some(String::from("hi"));
+    let m8: Option<i32> = o8.and_then(|x| Some(x.len() as i32));
+    if m8 == Some(2) { m += 128; }
+    let o9: Option<String> = Some(String::from("hi"));
+    let u9 = o9.and_then(|x| Some(x.len() as i32));
+    if u9 == Some(2) { m += 256; }
+    let o10: Option<String> = Some(String::from("hi"));
+    if o10.and_then(|x| Some(x.len() > 2)) == Some(true) { m += 512; }
+    let o11: Option<String> = Some(String::from("hi"));
+    if o11.and_then(|x| Some(x.len() as i64)) == Some(2i64) { m += 1024; }
+    let o12: Option<String> = Some(String::from("hi"));
+    if o12.and_then(|x| Some(x.len() as f64)) == Some(2.0) { m += 2048; }
+    let o13: Option<String> = None;
+    if o13.and_then(|x| Some(x.len() as i32)).unwrap_or(99) == 99 { m += 4096; }
+    let o14: Option<String> = Some(String::from("hi"));
+    if o14.and_then(|x| Some(x.len() as i32)).unwrap_or(99) == 2 { m += 8192; }
+    let s = String::from("hello");
+    let os: Option<&str> = s.strip_prefix("he");
+    if os.and_then(|x| Some(x.len() as i32)) == Some(3) { m += 16384; }
+    if os.and_then(|x| Some(x.len() as i64)) == Some(3i64) { m += 32768; }
+    let nb: Option<&str> = None;
+    if nb.and_then(|x| Some(x.len() as i32)) == None { m += 65536; }
+    if let Some(k) = os.and_then(|x| Some(x.len() as i32)) {
+        if k == 3 { m += 131072; }
+    }
+    let m19: Option<i32> = os.and_then(|x| Some(x.len() as i32));
+    if m19 == Some(3) { m += 262144; }
+    if os.and_then(|x| Some(x.len() > 2)) == Some(true) { m += 524288; }
+    if os.and_then(|x| Some(x.len() as i32)).filter(|k| *k > 2) == Some(3) { m += 1048576; }
+    if os.and_then(|x| Some(x.len() as i32)).map(|k| k * 2) == Some(6) { m += 2097152; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let t = String::from("abcdef");
+    let v: Vec<String> = vec![String::from("abc"), String::from("de")];
+    let e: Vec<String> = Vec::new();
+    let st = S { xs: vec![String::from("xyz")], ys: Vec::new() };
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)) == Some(3) { m += 1; }
+    if s.strip_prefix("zz").and_then(|x| Some(x.len() as i32)) == None { m += 2; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)).unwrap() == 3 { m += 4; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)).unwrap_or(99) == 3 { m += 8; }
+    if s.strip_prefix("zz").and_then(|x| Some(x.len() as i32)).unwrap_or(99) == 99 { m += 16; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() > 2)) == Some(true) { m += 32; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i64)) == Some(3i64) { m += 64; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as f64)) == Some(3.0) { m += 128; }
+    let l = s.strip_prefix("he").and_then(|x| Some(x.len() as i32));
+    if l == Some(3) { m += 256; }
+    let l2: Option<i32> = s.strip_prefix("he").and_then(|x| Some(x.len() as i32));
+    if l2 == Some(3) { m += 512; }
+    if let Some(k) = s.strip_prefix("he").and_then(|x| Some(x.len() as i32)) {
+        if k == 3 { m += 1024; }
+    }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)).filter(|k| *k > 2).map(|k| k * 10) == Some(30) { m += 2048; }
+    if t.strip_suffix("ef").and_then(|x| Some(x.len() as i32)) == Some(4) { m += 4096; }
+    if t.get(1..4).and_then(|x| Some(x.len() as i32)) == Some(3) { m += 8192; }
+    if v.first().and_then(|x| x.strip_prefix("a")).and_then(|y| Some(y.len() as i32)) == Some(2) { m += 16384; }
+    if v.last().and_then(|x| Some(x.len() as i32)) == Some(2) { m += 32768; }
+    if e.first().and_then(|x| Some(x.len() as i32)) == None { m += 65536; }
+    if st.xs.first().and_then(|x| Some(x.len() as i32)) == Some(3) { m += 131072; }
+    if st.ys.first().and_then(|x| Some(x.len() as i32)) == None { m += 262144; }
+    if hm.get("k").and_then(|x| Some(x.len() as i32)) == Some(3) { m += 524288; }
+    if hm.get("zz").and_then(|x| Some(x.len() as i32)) == None { m += 1048576; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)).is_some_and(|k| k == 3) { m += 2097152; }
+    if s.strip_prefix("he").and_then(|x| Some(x.len() as i32)).map(|k| k + 1) == Some(4) { m += 4194304; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let b: Option<String> = None;
+    let x: i32 = 100;
+    let mut side: i32 = 0;
+    if s.strip_prefix("he").and_then(|x| { side += 10; Some(x.len() as i32) }) == Some(3) { m += 1; }
+    if side == 10 { m += 2; }
+    if b.and_then(|x| { side += 100; Some(x.len() as i32) }) == None { m += 4; }
+    if side == 10 { m += 8; }
+    if s.strip_prefix("zz").and_then(|x| { side += 1000; Some(x.len() as i32) }) == None { m += 16; }
+    if side == 10 { m += 32; }
+    let o1: Option<String> = Some(String::from("abc"));
+    if o1.and_then(|x| { side += 10000; Some(x.len() as i32) }) == Some(3) { m += 64; }
+    if side == 10010 { m += 128; }
+    if x == 100 { m += 256; }
+    if s.strip_prefix("he").and_then(|x| x.strip_prefix("l")) == Some("lo") { m += 512; }
+    let o2: Option<String> = Some(String::from("hi"));
+    if o2.and_then(|v| Some(v.to_uppercase())) == Some(String::from("HI")) { m += 1024; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if let Some(z) = o3.and_then(|v| Some(v.to_lowercase())) {
+        if z == "hi" { m += 2048; }
+    }
+    let p = Path::new("/a/b.txt");
+    if p.file_name().and_then(|s| s.to_str()) == Some("b.txt") { m += 4096; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b: Option<String> = None;
+    let _ = b.and_then(|x| { panic!("atboom"); Some(x.len() as i32) }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s = String::from("hello");
+    let _ = s.strip_prefix("he").and_then(|x| { panic!("atboom2"); Some(x.len() as i32) }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strandthen_scalar.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strandthen_scalar.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(7),e.run2(7),e.run3(7),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4193791 8388607 8191 4193791 8388607 8191 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_if_closure_bodies_rustc_parity() {
+    let src = r##"
+use std::collections::HashMap;
+
+struct S {
+    xs: Vec<String>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o1: Option<String> = Some(String::from("hi"));
+    if o1.and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }) == Some(2) { m += 1; }
+    let o2: Option<String> = None;
+    if o2.and_then(|x| if x.len() > 1 { Some(1i32) } else { None }) == None { m += 2; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if o3.and_then(|x| if x.len() > 9 { Some(1i32) } else { None }) == None { m += 4; }
+    let o4: Option<String> = Some(String::from("hi"));
+    if let Some(k) = o4.and_then(|x| if x.len() == 2 { let t = x.len() as i32; Some(t * 2) } else { None }) {
+        if k == 4 { m += 8; }
+    }
+    let o5: Option<String> = Some(String::from("hi"));
+    let l5: Option<i32> = o5.and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None });
+    if l5 == Some(2) { m += 16; }
+    let o6: Option<String> = Some(String::from("hi"));
+    if o6.and_then(|x| if x.len() > 1 { Some(x.len() as i64) } else { None }) == Some(2i64) { m += 32; }
+    let o7: Option<String> = Some(String::from("hi"));
+    if o7.and_then(|x| if x.len() > 1 { Some(x.len() > 1) } else { None }) == Some(true) { m += 64; }
+    let o8: Option<String> = Some(String::from("hi"));
+    if o8.and_then(|x| if x.len() > 1 { Some(x.len() as f64) } else { None }) == Some(2.0) { m += 128; }
+    let o9: Option<String> = Some(String::from("hi"));
+    if o9.and_then(|x| if x.len() > 1 { Some(1i32) } else { None }).is_some() { m += 256; }
+    let o10: Option<String> = Some(String::from("hi"));
+    if o10.and_then(|x| if x.len() > 1 { Some(7i32) } else { None }).unwrap() == 7 { m += 512; }
+    let o11: Option<String> = None;
+    if o11.and_then(|x| if x.len() > 1 { Some(1i32) } else { None }).is_none() { m += 1024; }
+    let o12: Option<String> = Some(String::from("hi"));
+    if o12.and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }).filter(|k| *k > 1) == Some(2) { m += 2048; }
+    let o13: Option<String> = Some(String::from("hi"));
+    if o13.and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }).map(|k| k * 3) == Some(6) { m += 4096; }
+    let o14: Option<String> = Some(String::from("hi"));
+    if o14.and_then(|x| if x.len() > 1 { if x.starts_with("h") { Some(2i32) } else { None } } else { None }) == Some(2) { m += 8192; }
+    let o15: Option<i32> = None;
+    if o15.or_else(|| if n > 0 { Some(1) } else { let v: i32 = 2; Some(v) }) == Some(2) { m += 16384; }
+    let o16: Option<String> = Some(String::from("x"));
+    if o16.or_else(|| if n > 0 { Some(String::from("a")) } else { Some(String::from("b")) }) == Some(String::from("x")) { m += 32768; }
+    let o17: Option<String> = None;
+    if o17.or_else(|| if n == 0 { Some(String::from("q")) } else { None }) == Some(String::from("q")) { m += 65536; }
+    let s17: Option<i32> = None;
+    if s17.or_else(|| if n > 0 { Some(1) } else { Some(2) }) == Some(2) { m += 131072; }
+    let s18: Option<i32> = None;
+    if s18.or_else(|| if n > 0 { Some(1) } else { None }) == None { m += 262144; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let t = String::from("abcdef");
+    let v: Vec<String> = vec![String::from("abc"), String::from("de")];
+    let e: Vec<String> = Vec::new();
+    let st = S { xs: vec![String::from("xyz")], ys: Vec::new() };
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    if s.strip_prefix("he").and_then(|x| if x.len() > 2 { Some(x.len() as i32) } else { None }) == Some(3) { m += 1; }
+    if s.strip_prefix("zz").and_then(|x| if x.len() > 2 { Some(x.len() as i32) } else { None }) == None { m += 2; }
+    if s.strip_prefix("he").and_then(|x| if x.len() > 9 { Some(1i32) } else { None }) == None { m += 4; }
+    if s.strip_suffix("lo").and_then(|x| if x.len() > 2 { Some(x.len() as i32) } else { None }) == Some(3) { m += 8; }
+    if t.get(1..4).and_then(|x| if x.len() == 3 { Some(x.len() as i32) } else { None }) == Some(3) { m += 16; }
+    if v.first().and_then(|x| if x.len() == 3 { Some(x.len() as i32) } else { None }) == Some(3) { m += 32; }
+    if v.last().and_then(|x| if x.len() == 2 { Some(x.len() as i32) } else { None }) == Some(2) { m += 64; }
+    if e.first().and_then(|x| if x.len() == 2 { Some(1i32) } else { None }) == None { m += 128; }
+    if st.xs.first().and_then(|x| if x.len() == 3 { Some(x.len() as i32) } else { None }) == Some(3) { m += 256; }
+    if st.ys.first().and_then(|x| if x.len() == 3 { Some(1i32) } else { None }) == None { m += 512; }
+    if hm.get("k").and_then(|x| if x.len() == 3 { Some(x.len() as i32) } else { None }) == Some(3) { m += 1024; }
+    if hm.get("zz").and_then(|x| if x.len() == 3 { Some(1i32) } else { None }) == None { m += 2048; }
+    let os: Option<&str> = s.strip_prefix("he");
+    if os.and_then(|x| if x.len() > 2 { Some(x.len() as i32) } else { None }) == Some(3) { m += 4096; }
+    if os.and_then(|x| if x.len() > 2 { Some(x.len() as i64) } else { None }) == Some(3i64) { m += 8192; }
+    if os.and_then(|x| if x.len() > 2 { Some(x.len() > 2) } else { None }) == Some(true) { m += 16384; }
+    if let Some(k) = s.strip_prefix("he").and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }) {
+        if k == 3 { m += 32768; }
+    }
+    if s.strip_prefix("he").and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }).filter(|k| *k > 2).map(|k| k * 10) == Some(30) { m += 65536; }
+    if v.first().and_then(|x| if x.len() == 3 { Some(x.starts_with("a")) } else { None }) == Some(true) { m += 131072; }
+    if s.strip_prefix("he").and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None }).is_some_and(|k| k == 3) { m += 262144; }
+    let l: Option<i32> = s.strip_prefix("he").and_then(|x| if x.len() > 1 { Some(x.len() as i32) } else { None });
+    if l == Some(3) { m += 524288; }
+    if s.strip_prefix("he").and_then(|x| if x.len() > 9 { Some(1i32) } else { None }).unwrap_or(99) == 99 { m += 1048576; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s = String::from("hello");
+    let b: Option<String> = None;
+    let x: i32 = 100;
+    let mut side: i32 = 0;
+    if s.strip_prefix("he").and_then(|x| if x.len() > 2 { side += 10; let t = x.len() as i32; Some(t) } else { side += 100; None }) == Some(3) { m += 1; }
+    if side == 10 { m += 2; }
+    if s.strip_prefix("he").and_then(|x| if x.len() > 9 { side += 1000; Some(1i32) } else { side += 10000; None }) == None { m += 4; }
+    if side == 10010 { m += 8; }
+    if b.and_then(|x| if x.len() > 2 { side += 100000; Some(1i32) } else { side += 1000000; None }) == None { m += 16; }
+    if side == 10010 { m += 32; }
+    let o1: Option<String> = Some(String::from("hi"));
+    if o1.and_then(|x| if x.len() > 1 { side += 10000000; Some(x.len() as i32) } else { None }) == Some(2) { m += 64; }
+    if side == 10010010 { m += 128; }
+    if x == 100 { m += 256; }
+    let o2: Option<String> = Some(String::from("hi"));
+    if o2.and_then(|x| if x.len() > 1 { Some(x.to_uppercase()) } else { None }) == Some(String::from("HI")) { m += 512; }
+    let o3: Option<String> = Some(String::from("hi"));
+    if o3.and_then(|x| if x.len() > 9 { Some(x.to_uppercase()) } else { None }) == None { m += 1024; }
+    let o4: Option<String> = None;
+    if o4.or_else(|| if n == 0 { Some(String::from("q")) } else { None }) == Some(String::from("q")) { m += 2048; }
+    let o5: Option<String> = Some(String::from("k"));
+    if o5.or_else(|| if n == 0 { Some(String::from("a")) } else { Some(String::from("b")) }) == Some(String::from("k")) { m += 4096; }
+    let o6: Option<i32> = None;
+    if o6.or_else(|| if n > 0 { Some(1) } else { Some(2) }) == Some(2) { m += 8192; }
+    let o7: Option<i32> = Some(3);
+    if o7.and_then(|v| if v > 1 { Some(v * 10) } else { None }) == Some(30) { m += 16384; }
+    let o8: Option<i32> = Some(1);
+    if o8.and_then(|v| if v > 1 { Some(v * 10) } else { None }) == None { m += 32768; }
+    let o9: Option<String> = Some(String::from("hi"));
+    if o9.and_then(|v| if v.len() == 2 { Some(v.len() as i32) } else { None }) == Some(2) { m += 65536; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b: Option<String> = None;
+    let _ = b.and_then(|x| if x.len() > 0 { panic!("ifmapboom"); Some(1i32) } else { None }).unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<String> = Some(String::from("hi"));
+    let _ = o.and_then(|x| if x.len() == 2 { panic!("ifmapboom2"); Some(1i32) } else { None }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optif.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optif.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "524287 2097151 131071 49151 2097151 120831 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_option_copied_cloned_rustc_parity() {
+    let src = r##"
+use std::collections::{HashMap, LinkedList, VecDeque};
+
+struct S {
+    xs: Vec<i32>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 6];
+    if v.first().copied() == Some(5) { m += 1; }
+    if v.last().copied() == Some(6) { m += 2; }
+    if v.get(1).copied() == Some(6) { m += 4; }
+    if v.get(9).copied() == None { m += 8; }
+    if v.first().copied().unwrap() == 5 { m += 16; }
+    if v.first().copied().map(|x| x * 2) == Some(10) { m += 32; }
+    if v.first().copied().filter(|x| *x > 4) == Some(5) { m += 64; }
+    if v.first().copied().is_some_and(|x| x == 5) { m += 128; }
+    if v.first().copied().or(Some(9)) == Some(5) { m += 256; }
+    if v.get(9).copied().or(Some(9)) == Some(9) { m += 512; }
+    if v.first().copied().and_then(|x| if x > 4 { Some(x * 2) } else { None }) == Some(10) { m += 1024; }
+    if let Some(x) = v.first().copied() {
+        if x == 5 { m += 2048; }
+    }
+    if let Some(y) = v.get(9).copied() {
+        m += 1000000;
+    } else {
+        m += 4096;
+    }
+    let a = v.first().copied();
+    if a == Some(5) { m += 8192; }
+    let b: Option<i32> = v.last().copied();
+    if b == Some(6) { m += 16384; }
+    let ai: Vec<i64> = vec![7i64];
+    let af: Vec<f64> = vec![2.5];
+    let ab: Vec<bool> = vec![true];
+    if ai.first().copied() == Some(7i64) { m += 32768; }
+    if af.first().copied() == Some(2.5) { m += 65536; }
+    if ab.first().copied() == Some(true) { m += 131072; }
+    if ai.get(9).copied().unwrap_or(9i64) == 9i64 { m += 262144; }
+    if ai.first().copied().unwrap_or_default() == 7i64 { m += 524288; }
+    let mut mv: Vec<i32> = vec![1, 2];
+    if mv.pop() == Some(2) { m += 1048576; }
+    if mv.pop() == Some(1) { m += 2097152; }
+    if mv.pop() == None { m += 4194304; }
+    let st = S { xs: vec![3, 4], ys: vec![String::from("zz")] };
+    if st.xs.first().copied() == Some(3) { m += 8388608; }
+    if st.xs.last().copied() == Some(4) { m += 16777216; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let sv: Vec<String> = vec![String::from("ab"), String::from("cd")];
+    let se: Vec<String> = Vec::new();
+    if sv.first().cloned() == Some(String::from("ab")) { m += 1; }
+    if sv.last().cloned() == Some(String::from("cd")) { m += 2; }
+    if sv.get(0).cloned() == Some(String::from("ab")) { m += 4; }
+    if se.first().cloned() == None { m += 8; }
+    if sv.first().cloned().unwrap() == "ab" { m += 16; }
+    if sv.first().cloned().map(|x| x.to_uppercase()) == Some(String::from("AB")) { m += 32; }
+    if sv.first().cloned().filter(|x| x.len() == 2) == Some(String::from("ab")) { m += 64; }
+    if sv.last().cloned().is_some_and(|x| x == "cd") { m += 128; }
+    if sv.first().cloned().or(Some(String::from("z"))) == Some(String::from("ab")) { m += 256; }
+    if se.first().cloned().or(Some(String::from("z"))) == Some(String::from("z")) { m += 512; }
+    if let Some(s) = sv.first().cloned() {
+        if s == "ab" { m += 1024; }
+    }
+    let c = sv.first().cloned();
+    if c == Some(String::from("ab")) { m += 2048; }
+    let d: Option<String> = sv.last().cloned();
+    if d == Some(String::from("cd")) { m += 4096; }
+    let st = S { xs: vec![3], ys: vec![String::from("xy")] };
+    if st.ys.first().cloned() == Some(String::from("xy")) { m += 8192; }
+    if st.ys.last().cloned().map(|x| x.to_uppercase()) == Some(String::from("XY")) { m += 16384; }
+    let mut hm: HashMap<String, String> = HashMap::new();
+    hm.insert(String::from("k"), String::from("val"));
+    if hm.get("k").cloned() == Some(String::from("val")) { m += 32768; }
+    if hm.get("zz").cloned() == None { m += 65536; }
+    let mut hi: HashMap<String, i32> = HashMap::new();
+    hi.insert(String::from("k"), 9);
+    if hi.get("k").copied() == Some(9) { m += 131072; }
+    if hi.get("zz").copied() == None { m += 262144; }
+    if sv.first().cloned().map(|x| x.len()) == Some(2usize) { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![5, 6];
+    let mut q: VecDeque<i32> = VecDeque::new();
+    q.push_back(7);
+    q.push_front(8);
+    let mut l: LinkedList<i32> = LinkedList::new();
+    l.push_back(9);
+    if q.front().copied() == Some(8) { m += 1; }
+    if q.back().copied() == Some(7) { m += 2; }
+    if l.front().copied() == Some(9) { m += 4; }
+    if l.back().copied() == Some(9) { m += 8; }
+    if q.pop_front() == Some(8) { m += 16; }
+    if l.pop_back() == Some(9) { m += 32; }
+    let o = v.first();
+    if o.copied() == Some(5) { m += 64; }
+    if o.cloned() == Some(5) { m += 128; }
+    if o.copied().is_some() { m += 256; }
+    if o.copied().unwrap() == 5 { m += 512; }
+    if o.cloned().map(|x| x * 3) == Some(15) { m += 1024; }
+    if o.copied().filter(|x| *x > 4) == Some(5) { m += 2048; }
+    let p = o.copied();
+    if p == Some(5) { m += 4096; }
+    let q1: Option<i32> = o.cloned();
+    if q1 == Some(5) { m += 8192; }
+    let x: i32 = 100;
+    if v.first().copied().map(|x| x * 2) == Some(10) { m += 16384; }
+    if x == 100 { m += 32768; }
+    let mut side: i32 = 0;
+    if v.get(9).copied().and_then(|z| { side += 10; Some(z + 1) }) == None { m += 65536; }
+    if side == 0 { m += 131072; }
+    if v.first().copied().filter(|z| { side += 100; *z > 4 }) == Some(5) { m += 262144; }
+    if side == 100 { m += 524288; }
+    let sv: Vec<String> = vec![String::from("q")];
+    let pstr = sv.first();
+    if pstr.cloned() == Some(String::from("q")) { m += 1048576; }
+    if let Some(s) = pstr.cloned() {
+        if s == "q" { m += 2097152; }
+    }
+    let t: Vec<String> = vec![String::from("hi")];
+    if let Some(w) = t.first().cloned() {
+        if w == "hi" { m += 4194304; }
+    }
+    let st = S { xs: vec![1], ys: Vec::new() };
+    if let Some(k) = st.xs.first().copied() {
+        if k == 1 { m += 8388608; }
+    }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![5];
+    let _ = v.get(9).copied().unwrap();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![5];
+    let _ = v.first().copied().map(|x| { panic!("copiedmap"); x }).unwrap();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("copied.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("copied.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "33554431 1048575 16777215 33554431 1048575 16777215 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_enumerate_collect_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let w: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x + i as i32).collect();
+    if w == vec![10, 21, 32] { m += 1; }
+    if w.len() == 3 { m += 2; }
+    if w[2] == 32 { m += 4; }
+    let w2: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if w2 == vec![100, 201, 302] { m += 8; }
+    let w3: Vec<i32> = v.iter().enumerate().filter(|(i, x)| *i % 2 == 0 && **x > 10).map(|(i, x)| *x + i as i32).collect();
+    if w3 == vec![32] { m += 16; }
+    let w4: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x + i as i32).filter(|y| *y > 21).collect();
+    if w4 == vec![32] { m += 32; }
+    let w5: Vec<i64> = v.iter().enumerate().map(|(_, x)| *x as i64 * 2).collect();
+    if w5 == vec![20i64, 40i64, 60i64] { m += 64; }
+    let w6: Vec<bool> = v.iter().enumerate().map(|(i, x)| (*x + i as i32) % 2 == 0).collect();
+    if w6 == vec![true, false, true] { m += 128; }
+    let i: i32 = 100;
+    let w7: Vec<i32> = v.iter().enumerate().map(|(i, x)| i as i32 + *x).collect();
+    if w7 == vec![10, 21, 32] { m += 256; }
+    if i == 100 { m += 512; }
+    let empty: Vec<i32> = Vec::new();
+    let we: Vec<i32> = empty.iter().enumerate().map(|(i, x)| *x + i as i32).collect();
+    if we.len() == 0 { m += 1024; }
+    let single: Vec<i32> = vec![7];
+    let ws: Vec<i32> = single.iter().enumerate().map(|(i, x)| *x * 2 + i as i32).collect();
+    if ws == vec![14] { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let a: Vec<i32> = v.iter().skip(1).enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if a == vec![200, 301] { m += 1; }
+    let b: Vec<i32> = v.iter().take(2).enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if b == vec![100, 201] { m += 2; }
+    let c: Vec<i32> = v.iter().rev().enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if c == vec![300, 201, 102] { m += 4; }
+    let d: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).rev().collect();
+    if d == vec![302, 201, 100] { m += 8; }
+    let e: Vec<i32> = v.iter().rev().skip(1).enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if e == vec![200, 101] { m += 16; }
+    let f: Vec<i32> = v.iter().rev().take(2).enumerate().map(|(i, x)| *x * 10 + i as i32).collect();
+    if f == vec![300, 201] { m += 32; }
+    let g: Vec<i32> = v.iter().enumerate().filter(|(i, _)| *i > 0).map(|(_, x)| *x).collect();
+    if g == vec![20, 30] { m += 64; }
+    let h: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x + i as i32).filter(|y| *y % 2 == 0).collect();
+    if h == vec![10, 32] { m += 128; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4];
+    let w: Vec<i32> = v.iter().enumerate().filter(|(i, x)| (*i as i32) * 2 == **x || **x == 4).map(|(i, x)| *x + i as i32).collect();
+    if w == vec![3, 7] { m += 1; }
+    let s: i32 = w.iter().map(|x| *x).sum();
+    if s == 10 { m += 2; }
+    let e: Vec<i32> = Vec::new();
+    let ew: Vec<i32> = e.iter().enumerate().map(|(i, x)| *x + i as i32).collect();
+    if ew == vec![] { m += 4; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: Vec<i32> = v.iter().enumerate().map(|(i, x)| if i == 1 { panic!("enummap"); *x } else { *x }).collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: Vec<i32> = v.iter().enumerate().filter(|(i, _)| if *i == 1 { panic!("enumfilter"); true } else { true }).map(|(_, x)| *x).collect();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("enumcollect.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("enumcollect.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 255 7 4095 255 7 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_enumerate_rev_collect_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let w: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).collect();
+    if w == vec![32, 21, 10] { m += 1; }
+    let w2: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| *x * 10 + i as i32).collect();
+    if w2 == vec![302, 201, 100] { m += 2; }
+    let w3: Vec<i32> = v.iter().enumerate().rev().filter(|(i, x)| **x > 15).map(|(i, x)| *x + i as i32).collect();
+    if w3 == vec![32, 21] { m += 4; }
+    let w4: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).filter(|y| *y > 21).collect();
+    if w4 == vec![32] { m += 8; }
+    let w5: Vec<i32> = v.iter().enumerate().rev().map(|(_, x)| *x * 2).collect();
+    if w5 == vec![60, 40, 20] { m += 16; }
+    let w6: Vec<i64> = v.iter().enumerate().rev().map(|(i, x)| *x as i64 * 10 + i as i64).collect();
+    if w6 == vec![302i64, 201i64, 100i64] { m += 32; }
+    let i: i32 = 100;
+    let w7: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).collect();
+    if w7 == vec![32, 21, 10] { m += 64; }
+    if i == 100 { m += 128; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let a: Vec<i32> = v.iter().skip(1).enumerate().rev().map(|(i, x)| *x * 10 + i as i32).collect();
+    if a == vec![301, 200] { m += 1; }
+    let b: Vec<i32> = v.iter().take(2).enumerate().rev().map(|(i, x)| *x * 10 + i as i32).collect();
+    if b == vec![201, 100] { m += 2; }
+    let c: Vec<i32> = v.iter().rev().enumerate().rev().map(|(i, x)| *x * 10 + i as i32).collect();
+    if c == vec![202, 101, 0] { m += 4; }
+    let e: Vec<i32> = Vec::new();
+    let ew: Vec<i32> = e.iter().enumerate().rev().map(|(i, x)| *x + i as i32).collect();
+    if ew == vec![] { m += 8; }
+    let s: Vec<i32> = vec![7];
+    let sw: Vec<i32> = s.iter().enumerate().rev().map(|(i, x)| *x * 2 + i as i32).collect();
+    if sw == vec![14] { m += 16; }
+    let g: Vec<i32> = v.iter().enumerate().rev().filter(|(i, x)| (*i as i32) * 10 + **x > 25).map(|(_, x)| *x).collect();
+    if g == vec![30, 20] { m += 64; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4];
+    let w: Vec<i32> = v.iter().enumerate().rev().filter(|(i, x)| **x % 2 == 0 || *i == 0).map(|(i, x)| *x * 10 + i as i32).collect();
+    if w == vec![43, 21, 10] { m += 1; }
+    let w2: Vec<i32> = v.iter().rev().enumerate().rev().map(|(i, x)| *x + i as i32).collect();
+    if w2 == vec![4, 4, 4, 4] { m += 2; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| if i == 0 { panic!("revmap"); *x } else { *x }).collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: Vec<i32> = v.iter().enumerate().rev().filter(|(i, _)| if *i == 0 { panic!("revfilter"); true } else { true }).map(|(_, x)| *x).collect();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("enumrev.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("enumrev.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 91 3 255 91 3 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_enumerate_sum_count_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let s: i32 = v.iter().enumerate().map(|(i, x)| *x + i as i32).sum();
+    if s == 63 { m += 1; }
+    let s2: i64 = v.iter().enumerate().map(|(i, x)| *x as i64 * 10 + i as i64).sum();
+    if s2 == 603i64 { m += 2; }
+    let s3: f64 = v.iter().enumerate().map(|(i, x)| *x as f64 + i as f64).sum();
+    if s3 == 63.0 { m += 4; }
+    let s4: i32 = v.iter().enumerate().filter(|(i, x)| *i % 2 == 0 && **x > 10).map(|(i, x)| *x + i as i32).sum();
+    if s4 == 32 { m += 8; }
+    let s5: i32 = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).filter(|y| *y > 150).sum();
+    if s5 == 503 { m += 16; }
+    let s6: i32 = v.iter().enumerate().map(|(_, x)| *x).sum();
+    if s6 == 60 { m += 32; }
+    let i: i32 = 100;
+    let s7: i32 = v.iter().enumerate().map(|(i, x)| *x + i as i32).sum();
+    if s7 == 63 { m += 64; }
+    if i == 100 { m += 128; }
+    let c: usize = v.iter().enumerate().map(|(i, x)| *x + i as i32).count();
+    if c as i32 == 3 { m += 256; }
+    let c2: i32 = v.iter().enumerate().filter(|(i, x)| *i % 2 == 0 && **x > 10).map(|(_, x)| *x).count() as i32;
+    if c2 == 1 { m += 512; }
+    let e: Vec<i32> = Vec::new();
+    let se: i32 = e.iter().enumerate().map(|(i, x)| *x + i as i32).sum();
+    if se == 0 { m += 1024; }
+    let ce: usize = e.iter().enumerate().map(|(i, x)| *x + i as i32).count();
+    if ce == 0 { m += 2048; }
+    let one: Vec<i32> = vec![7];
+    let so: i32 = one.iter().enumerate().map(|(i, x)| *x + i as i32).sum();
+    if so == 7 { m += 4096; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30];
+    let a: i32 = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).sum();
+    if a == 63 { m += 1; }
+    let b: i32 = v.iter().rev().enumerate().map(|(i, x)| *x * 10 + i as i32).sum();
+    if b == 603 { m += 2; }
+    let c: i32 = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).rev().sum();
+    if c == 603 { m += 4; }
+    let d: i32 = v.iter().skip(1).enumerate().map(|(i, x)| *x + i as i32).sum();
+    if d == 51 { m += 8; }
+    let e: i32 = v.iter().take(2).enumerate().map(|(i, x)| *x + i as i32).sum();
+    if e == 31 { m += 16; }
+    let f: i32 = v.iter().enumerate().rev().filter(|(i, x)| **x > 15).map(|(i, x)| *x + i as i32).sum();
+    if f == 53 { m += 32; }
+    let g: i32 = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).filter(|y| *y > 150).rev().sum();
+    if g == 503 { m += 64; }
+    let h: usize = v.iter().enumerate().rev().map(|(_, x)| *x).count();
+    if h == 3 { m += 128; }
+    let k: i32 = v.iter().skip(1).enumerate().rev().map(|(i, x)| *x + i as i32).sum();
+    if k == 51 { m += 256; }
+    let l: i32 = v.iter().take(2).enumerate().rev().map(|(i, x)| *x + i as i32).sum();
+    if l == 31 { m += 512; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4];
+    let mut side: i32 = 0;
+    let c: usize = v.iter().enumerate().map(|(i, x)| { side += 1; *x + i as i32 }).count();
+    if c == 4 { m += 1; }
+    if side == 4 { m += 2; }
+    let mut side2: i32 = 0;
+    let s: i32 = v.iter().enumerate().filter(|(i, x)| { side2 += 1; *i % 2 == 0 }).map(|(_, x)| *x).sum();
+    if s == 4 { m += 4; }
+    if side2 == 4 { m += 8; }
+    let s2: i32 = v.iter().enumerate().filter(|(i, _)| *i % 2 == 0).map(|(i, x)| *x + i as i32).sum();
+    if s2 == 6 { m += 16; }
+    let f: i64 = v.iter().enumerate().map(|(i, x)| *x as i64 + i as i64).sum();
+    if f == 16i64 { m += 32; }
+    let c3: i32 = v.iter().enumerate().map(|(i, x)| *x + i as i32).filter(|y| *y % 2 == 0).count() as i32;
+    if c3 == 0 { m += 64; }
+    let w: i32 = v.iter().enumerate().filter(|(i, x)| (*i as i32) * 2 == **x || **x == 4).map(|(i, x)| *x + i as i32).sum();
+    if w == 10 { m += 128; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: i32 = v.iter().enumerate().map(|(i, x)| if i == 1 { panic!("summap"); *x } else { *x }).sum();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let _: usize = v.iter().enumerate().filter(|(i, _)| if *i == 1 { panic!("countfilter"); true } else { true }).count();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("enumagg.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("enumagg.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 1023 255 8191 1023 255 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_enumerate_sum_count_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let s: i32 = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s == 9 { m += 1; }
+    let s2: i64 = v.iter().enumerate().map(|(i, x)| x.len() as i64 * 10 + i as i64).sum();
+    if s2 == 63i64 { m += 2; }
+    let s3: f64 = v.iter().enumerate().map(|(i, x)| x.len() as f64 + i as f64).sum();
+    if s3 == 9.0 { m += 4; }
+    let s4: i32 = v.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s4 == 6 { m += 8; }
+    let s5: i32 = v.iter().enumerate().filter(|(i, _)| *i % 2 == 0).map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s5 == 5 { m += 16; }
+    let s6: i32 = v.iter().enumerate().map(|(_, x)| x.len() as i32).sum();
+    if s6 == 6 { m += 32; }
+    let s7: i32 = v.iter().enumerate().filter(|(_, x)| x.starts_with("c")).map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s7 == 4 { m += 64; }
+    let i: i32 = 100;
+    let s8: i32 = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s8 == 9 { m += 128; }
+    if i == 100 { m += 256; }
+    let c: usize = v.iter().enumerate().map(|(i, x)| x.len() + i).count();
+    if c == 3 { m += 512; }
+    let c2: usize = v.iter().enumerate().filter(|(i, x)| x.len() > 1).count();
+    if c2 == 2 { m += 1024; }
+    let c3: usize = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).filter(|y| *y > 2).count();
+    if c3 == 2 { m += 2048; }
+    let e: Vec<String> = Vec::new();
+    let se: i32 = e.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if se == 0 { m += 4096; }
+    let one: Vec<String> = vec![String::from("xyz")];
+    let so: i32 = one.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if so == 3 { m += 8192; }
+    let st = S { xs: vec![String::from("ab"), String::from("cde")] };
+    let sf: i32 = st.xs.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if sf == 6 { m += 16384; }
+    let sf2: i32 = st.xs.iter().enumerate().rev().map(|(i, x)| x.len() as i32 * 10 + i as i32).sum();
+    if sf2 == 51 { m += 32768; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("aa"), String::from("bbb"), String::from("c")];
+    let a: i32 = v.iter().enumerate().rev().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if a == 9 { m += 1; }
+    let b: i32 = v.iter().rev().enumerate().map(|(i, x)| x.len() as i32 * 10 + i as i32).sum();
+    if b == 63 { m += 2; }
+    let d: i32 = v.iter().skip(1).enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if d == 5 { m += 4; }
+    let e: i32 = v.iter().take(2).enumerate().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if e == 6 { m += 8; }
+    let f: i32 = v.iter().enumerate().rev().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if f == 6 { m += 16; }
+    let g: usize = v.iter().enumerate().rev().filter(|(i, x)| x.len() > 1).count();
+    if g == 2 { m += 32; }
+    let h: i32 = v.iter().skip(1).enumerate().rev().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if h == 5 { m += 64; }
+    let k: i32 = v.iter().take(2).enumerate().rev().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if k == 6 { m += 128; }
+    let l: usize = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).count();
+    if l == 3 { m += 256; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let mut side: i32 = 0;
+    let c: usize = v.iter().enumerate().map(|(i, x)| { side += 1; x.len() + i }).count();
+    if c == 3 { m += 1; }
+    if side == 3 { m += 2; }
+    let mut side2: i32 = 0;
+    let s: i32 = v.iter().enumerate().filter(|(i, x)| { side2 += 1; x.len() > 1 }).map(|(_, x)| x.len() as i32).sum();
+    if s == 5 { m += 4; }
+    if side2 == 3 { m += 8; }
+    let s2: i32 = v.iter().enumerate().filter(|(_, x)| x.starts_with("a") || x.starts_with("f")).map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if s2 == 5 { m += 16; }
+    let c2: usize = v.iter().enumerate().map(|(i, x)| x.len() + i).filter(|y| *y > 2).count();
+    if c2 == 2 { m += 32; }
+    let s3: i64 = v.iter().enumerate().map(|(i, x)| x.len() as i64 + i as i64).sum();
+    if s3 == 9i64 { m += 64; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde")];
+    let _: i32 = v.iter().enumerate().map(|(i, x)| if i == 1 { panic!("strsum"); x.len() as i32 } else { x.len() as i32 }).sum();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde")];
+    let _: usize = v.iter().enumerate().filter(|(i, _)| if *i == 1 { panic!("strcount"); true } else { true }).count();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strnums.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strnums.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 511 127 65535 511 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_string_enumerate_collect_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<String>,
+    ys: Vec<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let w: Vec<String> = v.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if w.len() == 3 { if w[0] == "0:ab" { if w[1] == "1:cde" { if w[2] == "2:f" { m += 1; } } } }
+    let w2: Vec<String> = v.iter().enumerate().map(|(i, x)| x.to_uppercase()).collect();
+    if w2.len() == 3 { if w2[0] == "AB" { if w2[1] == "CDE" { if w2[2] == "F" { m += 2; } } } }
+    let w3: Vec<String> = v.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if w3.len() == 2 { if w3[0] == "0:ab" { if w3[1] == "1:cde" { m += 4; } } }
+    let w4: Vec<String> = v.iter().enumerate().map(|(i, x)| x.to_uppercase()).filter(|s| s.starts_with("C")).collect();
+    if w4.len() == 1 { if w4[0] == "CDE" { m += 8; } }
+    let w5: Vec<String> = v.iter().enumerate().map(|(i, x)| x.as_str().to_string()).collect();
+    if w5.len() == 3 { if w5[0] == "ab" { if w5[2] == "f" { m += 16; } } }
+    let w6: Vec<i32> = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).collect();
+    if w6 == vec![2, 4, 3] { m += 32; }
+    let w7: Vec<String> = v.iter().enumerate().filter(|(i, x)| x.len() > 2).map(|(i, x)| x.clone()).collect();
+    if w7.len() == 1 { if w7[0] == "cde" { m += 64; } }
+    let i: i32 = 100;
+    let w8: Vec<String> = v.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if w8.len() == 3 { if w8[1] == "1:cde" { m += 128; } }
+    if i == 100 { m += 256; }
+    let w9: Vec<String> = v.iter().enumerate().map(|(_, x)| format!("[{}]", x)).collect();
+    if w9.len() == 3 { if w9[0] == "[ab]" { if w9[2] == "[f]" { m += 512; } } }
+    let e: Vec<String> = Vec::new();
+    let we: Vec<String> = e.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if we.len() == 0 { m += 1024; }
+    let one: Vec<String> = vec![String::from("z")];
+    let wo: Vec<String> = one.iter().enumerate().map(|(i, x)| x.to_uppercase()).collect();
+    if wo.len() == 1 { if wo[0] == "Z" { m += 2048; } }
+    let st = S { xs: vec![String::from("ab"), String::from("cde")], ys: vec![1, 2] };
+    let ws: Vec<String> = st.xs.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if ws.len() == 2 { if ws[0] == "0:ab" { if ws[1] == "1:cde" { m += 4096; } } }
+    let wy: Vec<i32> = st.ys.iter().enumerate().map(|(i, y)| *y * 10 + i as i32).collect();
+    if wy == vec![10, 21] { m += 8192; }
+    let wi: Vec<String> = st.ys.iter().enumerate().map(|(i, y)| format!("{}-{}", i, y)).collect();
+    if wi.len() == 2 { if wi[0] == "0-1" { if wi[1] == "1-2" { m += 16384; } } }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let a: Vec<String> = v.iter().enumerate().rev().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if a.len() == 3 { if a[0] == "2:f" { if a[1] == "1:cde" { if a[2] == "0:ab" { m += 1; } } } }
+    let b: Vec<String> = v.iter().rev().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if b.len() == 3 { if b[0] == "0:f" { if b[2] == "2:ab" { m += 2; } } }
+    let c: Vec<String> = v.iter().skip(1).enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if c.len() == 2 { if c[0] == "0:cde" { if c[1] == "1:f" { m += 4; } } }
+    let d: Vec<String> = v.iter().take(2).enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if d.len() == 2 { if d[0] == "0:ab" { if d[1] == "1:cde" { m += 8; } } }
+    let e: Vec<String> = v.iter().enumerate().map(|(i, x)| x.to_uppercase()).filter(|s| s.len() == 3).collect();
+    if e.len() == 1 { if e[0] == "CDE" { m += 16; } }
+    let f: Vec<String> = v.iter().enumerate().rev().filter(|(i, x)| x.len() > 1).map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if f.len() == 2 { if f[0] == "1:cde" { if f[1] == "0:ab" { m += 32; } } }
+    let g: Vec<String> = v.iter().skip(1).enumerate().rev().map(|(i, x)| x.as_str().to_string()).collect();
+    if g.len() == 2 { if g[0] == "f" { if g[1] == "cde" { m += 64; } } }
+    let h: Vec<String> = v.iter().take(2).enumerate().rev().map(|(i, x)| x.as_str().to_string()).collect();
+    if h.len() == 2 { if h[0] == "cde" { if h[1] == "ab" { m += 128; } } }
+    let k: Vec<i32> = v.iter().enumerate().map(|(i, x)| x.len() as i32 + i as i32).filter(|y| *y % 2 == 0).collect();
+    if k == vec![2, 4] { m += 256; }
+    let l: Vec<String> = v.iter().enumerate().map(|(i, x)| x.clone()).filter(|s| s.starts_with("f")).collect();
+    if l.len() == 1 { if l[0] == "f" { m += 512; } }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4];
+    let a: Vec<String> = v.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).filter(|s| s.starts_with("1")).collect();
+    if a.len() == 1 { if a[0] == "1:2" { m += 1; } }
+    let b: Vec<String> = v.iter().enumerate().rev().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if b.len() == 4 { if b[0] == "3:4" { if b[3] == "0:1" { m += 2; } } }
+    let c: Vec<String> = v.iter().enumerate().filter(|(i, x)| *i % 2 == 0).map(|(i, x)| format!("{}={}", i, x)).collect();
+    if c.len() == 2 { if c[0] == "0=1" { if c[1] == "2=3" { m += 4; } } }
+    let d: Vec<String> = v.iter().enumerate().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if d.len() == 4 { if d[3] == "3:4" { m += 8; } }
+    let chars: Vec<char> = vec!['a', 'b'];
+    let cs: Vec<String> = chars.iter().enumerate().map(|(i, c)| format!("{}:{}", i, *c as i32)).collect();
+    if cs.len() == 2 { if cs[0] == "0:97" { if cs[1] == "1:98" { m += 16; } } }
+    let mut side: i32 = 0;
+    let sm: Vec<String> = v.iter().enumerate().map(|(i, x)| { side += 1; format!("{}:{}", i, x) }).collect();
+    if sm.len() == 4 { m += 32; }
+    if side == 4 { m += 64; }
+    let sf: Vec<String> = v.iter().enumerate().filter(|(i, x)| { side += 10; **x > 1 }).map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if sf.len() == 3 { m += 128; }
+    if side == 44 { m += 256; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde")];
+    let _: Vec<String> = v.iter().enumerate().map(|(i, x)| if i == 1 { panic!("fmtmap"); x.clone() } else { x.clone() }).collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<String> = vec![String::from("ab"), String::from("cde")];
+    let _: Vec<String> = v.iter().enumerate().filter(|(i, _)| if *i == 1 { panic!("fmtfilter2"); true } else { true }).map(|(i, x)| x.clone()).collect();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fmtcol.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fmtcol.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 1023 511 32767 1023 511 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn iter_rev_between_adapters_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<String>,
+    ys: Vec<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let w1: Vec<i32> = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| *x + i as i32).collect();
+    if w1 == vec![43, 32, 21] { m += 1; }
+    let w2: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x + i as i32).rev().filter(|y| *y > 21).collect();
+    if w2 == vec![43, 32] { m += 2; }
+    let w3: Vec<i32> = v.iter().filter(|x| **x > 15).rev().map(|x| *x * 2).collect();
+    if w3 == vec![80, 60, 40] { m += 4; }
+    let w4: Vec<i32> = v.iter().enumerate().filter(|(_, x)| **x > 15).rev().map(|(_, x)| *x + 100).collect();
+    if w4 == vec![140, 130, 120] { m += 8; }
+    let w5: Vec<i32> = v.iter().skip(1).enumerate().filter(|(i, x)| **x > 20).rev().map(|(i, x)| *x + i as i32).collect();
+    if w5 == vec![42, 31] { m += 16; }
+    let w6: Vec<i32> = v.iter().take(3).enumerate().filter(|(i, x)| **x > 10).rev().map(|(i, x)| *x + i as i32).collect();
+    if w6 == vec![32, 21] { m += 32; }
+    let w7: Vec<i32> = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).rev().collect();
+    if w7 == vec![10, 21, 32, 43] { m += 64; }
+    let w8: Vec<i32> = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(_, x)| *x).collect();
+    if w8 == vec![40, 30, 20] { m += 128; }
+    let i: i32 = 100;
+    let w9: Vec<i32> = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| *x + i as i32).collect();
+    if w9.len() == 3 { if w9[0] == 43 { m += 256; } }
+    if i == 100 { m += 512; }
+    let sv: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let ws: Vec<String> = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if ws.len() == 2 { if ws[0] == "1:cde" { if ws[1] == "0:ab" { m += 1024; } } }
+    let wu: Vec<String> = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().map(|(i, x)| x.to_uppercase()).collect();
+    if wu.len() == 2 { if wu[0] == "CDE" { if wu[1] == "AB" { m += 2048; } } }
+    let wlen: Vec<i32> = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().map(|(i, x)| x.len() as i32 + i as i32).collect();
+    if wlen == vec![4, 2] { m += 4096; }
+    let st = S { xs: vec![String::from("ab"), String::from("cde")], ys: vec![5, 6, 7] };
+    let wf: Vec<String> = st.xs.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if wf.len() == 2 { if wf[0] == "1:cde" { if wf[1] == "0:ab" { m += 8192; } } }
+    let wfy: Vec<i32> = st.ys.iter().enumerate().filter(|(i, x)| **x > 5).rev().map(|(i, x)| *x * 10 + i as i32).collect();
+    if wfy == vec![72, 61] { m += 16384; }
+    let e: Vec<i32> = Vec::new();
+    let we: Vec<i32> = e.iter().enumerate().filter(|(i, x)| **x > 0).rev().map(|(i, x)| *x).collect();
+    if we.len() == 0 { m += 32768; }
+    let one: Vec<i32> = vec![9];
+    let wo: Vec<i32> = one.iter().enumerate().filter(|(i, x)| **x > 0).rev().map(|(i, x)| *x + i as i32).collect();
+    if wo == vec![9] { m += 65536; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let s1: i32 = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| *x + i as i32).sum();
+    if s1 == 96 { m += 1; }
+    let c1: usize = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| *x + i as i32).count();
+    if c1 == 3 { m += 2; }
+    let c2: usize = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().count();
+    if c2 == 3 { m += 4; }
+    let s2: i32 = v.iter().enumerate().map(|(i, x)| *x + i as i32).rev().filter(|y| *y > 21).sum();
+    if s2 == 75 { m += 8; }
+    let c3: usize = v.iter().enumerate().map(|(i, x)| *x + i as i32).rev().filter(|y| *y > 21).count();
+    if c3 == 2 { m += 16; }
+    let s3: i32 = v.iter().skip(1).enumerate().filter(|(i, x)| **x > 20).rev().map(|(i, x)| *x + i as i32).sum();
+    if s3 == 73 { m += 32; }
+    let s4: i32 = v.iter().take(2).enumerate().filter(|(i, x)| **x > 10).rev().map(|(i, x)| *x + i as i32).sum();
+    if s4 == 21 { m += 64; }
+    let s5: i32 = v.iter().enumerate().rev().map(|(i, x)| *x + i as i32).rev().sum();
+    if s5 == 106 { m += 128; }
+    let s6: i64 = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| *x as i64 + i as i64).sum();
+    if s6 == 96i64 { m += 256; }
+    let s7: f64 = v.iter().enumerate().filter(|(i, x)| **x > 25).rev().map(|(i, x)| *x as f64 + i as f64).sum();
+    if s7 == 75.0 { m += 512; }
+    let sv: Vec<String> = vec![String::from("ab"), String::from("cde"), String::from("f")];
+    let ss: i32 = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().map(|(i, x)| x.len() as i32 + i as i32).sum();
+    if ss == 6 { m += 1024; }
+    let sc: usize = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).rev().count();
+    if sc == 2 { m += 2048; }
+    let sc2: usize = sv.iter().enumerate().map(|(i, x)| x.len() + i).rev().filter(|y| *y > 2).count();
+    if sc2 == 2 { m += 4096; }
+    let e: Vec<i32> = Vec::new();
+    let se: i32 = e.iter().enumerate().filter(|(i, x)| **x > 0).rev().map(|(i, x)| *x).sum();
+    if se == 0 { m += 8192; }
+    let ce: usize = e.iter().enumerate().filter(|(i, x)| **x > 0).rev().count();
+    if ce == 0 { m += 16384; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let mut side: i32 = 0;
+    let w1: Vec<i32> = v.iter().enumerate().filter(|(i, x)| { side = side * 10 + **x / 10; **x > 15 }).rev().map(|(i, x)| *x + i as i32).collect();
+    if w1 == vec![43, 32, 21] { m += 1; }
+    if side == 4321 { m += 2; }
+    let mut side2: i32 = 0;
+    let w2: Vec<i32> = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| { side2 = side2 * 10 + i as i32; *x + i as i32 }).collect();
+    if w2 == vec![43, 32, 21] { m += 4; }
+    if side2 == 321 { m += 8; }
+    let mut side3: i32 = 0;
+    let w3: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x + i as i32).rev().filter(|y| { side3 = side3 * 10 + (*y - 10) % 10; *y > 21 }).collect();
+    if w3 == vec![43, 32] { m += 16; }
+    if side3 == 3210 { m += 32; }
+    let mut sf: i32 = 0;
+    let mut sm: i32 = 0;
+    let c: usize = v.iter().enumerate().filter(|(i, x)| { sf += 1; **x > 15 }).rev().map(|(i, x)| { sm += 1; *x + i as i32 }).count();
+    if c == 3 { m += 64; }
+    if sf == 4 { m += 128; }
+    if sm == 3 { m += 256; }
+    let mut side4: i32 = 0;
+    let w4: Vec<i32> = v.iter().filter(|x| { side4 = side4 * 10 + **x / 10; **x > 15 }).rev().map(|x| *x * 2).collect();
+    if w4 == vec![80, 60, 40] { m += 512; }
+    if side4 == 4321 { m += 1024; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let _: Vec<i32> = v.iter().enumerate().filter(|(i, x)| if *i == 2 { panic!("revfilter"); **x > 0 } else { true }).rev().map(|(i, x)| *x).collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let _: Vec<i32> = v.iter().enumerate().filter(|(i, x)| **x > 15).rev().map(|(i, x)| if i == 1 { panic!("revmap"); *x } else { *x }).collect();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("revpos.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("revpos.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 32767 2047 131071 32767 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_many_adapters_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<i32>,
+    ys: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let v6: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let w1: Vec<i32> = v.iter().map(|x| *x * 2).filter(|x| *x > 4).collect();
+    if w1.len() == 3 { if w1[0] == 6 { if w1[2] == 10 { m += 1; } } }
+    let w2: Vec<i32> = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).collect();
+    if w2.len() == 3 { if w2[0] == 7 { if w2[2] == 11 { m += 2; } } }
+    let w3: Vec<i32> = v6.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).filter(|x| *x > 8).collect();
+    if w3.len() == 3 { if w3[0] == 9 { if w3[2] == 13 { m += 4; } } }
+    let w4: Vec<i32> = v6.iter().enumerate().filter(|(i, x)| **x > 1).map(|(i, x)| *x * 10 + i as i32).filter(|y| *y % 2 == 0).map(|y| y + 1).collect();
+    if w4.len() == 2 { if w4[0] == 33 { if w4[1] == 55 { m += 8; } } }
+    let w5: Vec<String> = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| format!("{}:{}", i, x)).filter(|s| s.len() > 4).map(|s| s.to_uppercase()).collect();
+    if w5.len() == 2 { if w5[0] == "2:CCC" { if w5[1] == "3:DDDD" { m += 16; } } }
+    let w6: Vec<String> = sv.iter().filter(|x| x.len() > 1).map(|x| format!("<{}>", x)).filter(|s| s.len() > 4).map(|s| s.to_uppercase()).collect();
+    if w6.len() == 2 { if w6[0] == "<CCC>" { if w6[1] == "<DDDD>" { m += 32; } } }
+    let w7: Vec<i32> = v.iter().skip(1).enumerate().map(|(i, x)| *x * 2 + i as i32).filter(|y| *y > 4).map(|y| y + 1).collect();
+    if w7.len() == 3 { if w7[0] == 8 { if w7[2] == 14 { m += 64; } } }
+    let w8: Vec<i32> = v.iter().take(4).enumerate().map(|(i, x)| *x * 2 + i as i32).filter(|y| *y > 4).map(|y| y + 1).collect();
+    if w8.len() == 3 { if w8[0] == 6 { if w8[2] == 12 { m += 128; } } }
+    let w9: Vec<i32> = v.iter().map(|x| *x * 2).rev().filter(|x| *x > 4).map(|x| x + 1).collect();
+    if w9.len() == 3 { if w9[0] == 11 { if w9[2] == 7 { m += 256; } } }
+    let w10: Vec<i32> = v6.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).rev().filter(|y| *y % 2 == 0).map(|y| y + 1).collect();
+    if w10.len() == 3 { if w10[0] == 55 { if w10[2] == 11 { m += 512; } } }
+    let st = S { xs: vec![1, 2, 3, 4, 5], ys: vec![String::from("xx"), String::from("yyy"), String::from("zzzz")] };
+    let wf: Vec<i32> = st.xs.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).collect();
+    if wf.len() == 3 { if wf[0] == 7 { if wf[2] == 11 { m += 1024; } } }
+    let wy: Vec<String> = st.ys.iter().enumerate().filter(|(i, x)| x.len() > 2).map(|(i, x)| format!("{}:{}", i, x)).filter(|s| s.len() > 4).map(|s| s.to_uppercase()).collect();
+    if wy.len() == 2 { if wy[0] == "1:YYY" { if wy[1] == "2:ZZZZ" { m += 2048; } } }
+    let e: Vec<i32> = Vec::new();
+    let we: Vec<i32> = e.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).collect();
+    if we.len() == 0 { m += 4096; }
+    let one: Vec<i32> = vec![5];
+    let wo: Vec<i32> = one.iter().map(|x| *x * 2).filter(|x| *x > 5).map(|x| x + 1).collect();
+    if wo.len() == 1 { if wo[0] == 11 { m += 8192; } }
+    let i: i32 = 100;
+    let wsh: Vec<i32> = v6.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).filter(|y| *y % 2 == 0).map(|y| y + 1).collect();
+    if wsh.len() == 3 { if wsh[0] == 11 { if wsh[2] == 55 { if i == 100 { m += 16384; } } } }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let v6: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let s1: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 4).sum();
+    if s1 == 24 { m += 1; }
+    let c1: usize = v.iter().map(|x| *x * 2).filter(|x| *x > 4).count();
+    if c1 == 3 { m += 2; }
+    let s2: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).sum();
+    if s2 == 27 { m += 4; }
+    let c2: usize = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).count();
+    if c2 == 3 { m += 8; }
+    let s3: i32 = v6.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).filter(|x| *x > 8).sum();
+    if s3 == 33 { m += 16; }
+    let c3: usize = v6.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).filter(|x| *x > 8).count();
+    if c3 == 3 { m += 32; }
+    let s4: i32 = v6.iter().enumerate().filter(|(i, x)| **x > 1).map(|(i, x)| *x * 10 + i as i32).filter(|y| *y % 2 == 0).map(|y| y + 1).sum();
+    if s4 == 88 { m += 64; }
+    let c4: usize = v6.iter().enumerate().filter(|(i, x)| **x > 1).map(|(i, x)| *x * 10 + i as i32).filter(|y| *y % 2 == 0).map(|y| y + 1).count();
+    if c4 == 2 { m += 128; }
+    let s5: i32 = v.iter().skip(1).enumerate().map(|(i, x)| *x * 2 + i as i32).filter(|y| *y > 4).map(|y| y + 1).sum();
+    if s5 == 33 { m += 256; }
+    let s6: i32 = v.iter().take(4).enumerate().map(|(i, x)| *x * 2 + i as i32).filter(|y| *y > 4).map(|y| y + 1).sum();
+    if s6 == 27 { m += 512; }
+    let s7: i32 = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).filter(|y| *y > 2).map(|y| y * 10).sum();
+    if s7 == 150 { m += 1024; }
+    let c5: usize = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).filter(|y| *y > 2).map(|y| y * 10).count();
+    if c5 == 3 { m += 2048; }
+    let s8: i32 = v6.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).rev().filter(|y| *y % 2 == 0).map(|y| y + 1).sum();
+    if s8 == 99 { m += 4096; }
+    let c6: usize = v6.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).rev().filter(|y| *y % 2 == 0).map(|y| y + 1).count();
+    if c6 == 3 { m += 8192; }
+    let st = S { xs: vec![1, 2, 3, 4, 5], ys: Vec::new() };
+    let sf: i32 = st.xs.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).sum();
+    if sf == 27 { m += 16384; }
+    let si: i64 = v6.iter().map(|x| *x as i64 * 2).filter(|x| *x > 4i64).map(|x| x + 1i64).sum();
+    let sff: f64 = v6.iter().map(|x| *x as f64 * 2.0).filter(|x| *x > 4.0).map(|x| x + 1.0).sum();
+    if si == 40i64 { if sff == 40.0 { m += 32768; } }
+    let e: Vec<i32> = Vec::new();
+    let se: i32 = e.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).sum();
+    let ce: usize = e.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).count();
+    if se == 0 { if ce == 0 { m += 65536; } }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut a1: i32 = 0;
+    let mut a2: i32 = 0;
+    let mut a3: i32 = 0;
+    let w1: Vec<i32> = v.iter().map(|x| { a1 += 1; *x * 2 }).filter(|x| { a2 += 1; *x > 4 }).map(|x| { a3 += 1; x + 1 }).collect();
+    if w1.len() == 3 { m += 1; }
+    if a1 == 5 { if a2 == 5 { if a3 == 3 { m += 2; } } }
+    let mut b1: i32 = 0;
+    let mut b2: i32 = 0;
+    let mut b3: i32 = 0;
+    let s1: i32 = v.iter().map(|x| { b1 += 1; *x * 2 }).filter(|x| { b2 += 1; *x > 4 }).map(|x| { b3 += 1; x + 1 }).sum();
+    if s1 == 27 { m += 4; }
+    if b1 == 5 { if b2 == 5 { if b3 == 3 { m += 8; } } }
+    let mut c1: i32 = 0;
+    let mut c2: i32 = 0;
+    let mut c3: i32 = 0;
+    let cnt: usize = v.iter().map(|x| { c1 += 1; *x * 2 }).filter(|x| { c2 += 1; *x > 4 }).map(|x| { c3 += 1; x + 1 }).count();
+    if cnt == 3 { m += 16; }
+    if c1 == 5 { if c2 == 5 { if c3 == 3 { m += 32; } } }
+    let mut ord: i32 = 0;
+    let w2: Vec<i32> = v.iter().map(|x| { ord = ord * 10 + *x; *x * 2 }).rev().filter(|x| *x > 4).map(|x| x + 1).collect();
+    if w2.len() == 3 { if w2[0] == 11 { if w2[2] == 7 { m += 64; } } }
+    if ord == 54321 { m += 128; }
+    let mut ord2: i32 = 0;
+    let v6: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let s2: i32 = v6.iter().enumerate().map(|(i, x)| { ord2 = ord2 * 10 + i as i32; *x * 10 + i as i32 }).rev().filter(|y| *y % 2 == 0).map(|y| y + 1).sum();
+    if s2 == 99 { m += 256; }
+    if ord2 == 543210 { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: Vec<i32> = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| if x == 8 { panic!("thirdmap"); x } else { x }).collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: i32 = v.iter().map(|x| *x * 2).filter(|x| if *x == 8 { panic!("midfilter"); *x > 0 } else { true }).map(|x| x + 1).sum();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("manyad.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("manyad.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 131071 1023 32767 131071 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_skip_take_stages_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let w1: Vec<i32> = v.iter().map(|x| *x * 2).skip(1).collect();
+    if w1.len() == 4 { if w1[0] == 4 { if w1[3] == 10 { m += 1; } } }
+    let w2: Vec<i32> = v.iter().map(|x| *x * 2).take(2).collect();
+    if w2.len() == 2 { if w2[0] == 2 { if w2[1] == 4 { m += 2; } } }
+    let w3: Vec<i32> = v.iter().filter(|x| **x > 1).skip(2).map(|x| *x).collect();
+    if w3.len() == 2 { if w3[0] == 4 { if w3[1] == 5 { m += 4; } } }
+    let w4: Vec<i32> = v.iter().filter(|x| **x > 1).take(2).map(|x| *x).collect();
+    if w4.len() == 2 { if w4[0] == 2 { if w4[1] == 3 { m += 8; } } }
+    let v10: Vec<i32> = vec![10, 20, 30, 40];
+    let w5: Vec<i32> = v10.iter().enumerate().skip(1).map(|(i, x)| *x + i as i32).collect();
+    if w5.len() == 3 { if w5[0] == 21 { if w5[2] == 43 { m += 16; } } }
+    let w56: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).skip(2).collect();
+    if w56.len() == 3 { if w56[0] == 32 { if w56[2] == 54 { m += 32; } } }
+    let w6: Vec<i32> = v.iter().map(|x| *x * 2).filter(|x| *x > 2).skip(1).take(2).map(|x| x + 1).collect();
+    if w6.len() == 2 { if w6[0] == 7 { if w6[1] == 9 { m += 64; } } }
+    let w7: Vec<i32> = v.iter().take(3).map(|x| *x * 2).filter(|x| *x > 2).collect();
+    if w7.len() == 2 { if w7[0] == 4 { if w7[1] == 6 { m += 128; } } }
+    let w8: Vec<String> = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).skip(1).map(|(i, x)| format!("{}:{}", i, x)).collect();
+    if w8.len() == 2 { if w8[0] == "2:ccc" { if w8[1] == "3:dddd" { m += 256; } } }
+    let st = S { xs: vec![1, 2, 3, 4, 5] };
+    let w9: Vec<i32> = st.xs.iter().map(|x| *x * 2).skip(1).take(2).collect();
+    if w9.len() == 2 { if w9[0] == 4 { if w9[1] == 6 { m += 512; } } }
+    let e: Vec<i32> = Vec::new();
+    let we: Vec<i32> = e.iter().map(|x| *x * 2).skip(1).take(2).collect();
+    if we.len() == 0 { m += 1024; }
+    let one: Vec<i32> = vec![7];
+    let wo: Vec<i32> = one.iter().skip(0).take(5).map(|x| *x).collect();
+    if wo.len() == 1 { if wo[0] == 7 { m += 2048; } }
+    let mut side: i32 = 0;
+    let wt: Vec<i32> = v.iter().map(|x| { side += 1; *x * 2 }).take(2).collect();
+    if wt.len() == 2 { if wt[1] == 4 { if side == 2 { m += 4096; } } }
+    let mut fs: i32 = 0;
+    let wf: Vec<i32> = v.iter().filter(|x| { fs += 1; **x % 2 == 1 }).take(2).map(|x| *x).collect();
+    if wf.len() == 2 { if wf[0] == 1 { if wf[1] == 3 { if fs == 3 { m += 8192; } } } }
+    let mut ms: i32 = 0;
+    let wm: Vec<i32> = v.iter().map(|x| { ms += 1; *x * 2 }).skip(1).collect();
+    if wm.len() == 4 { if wm[0] == 4 { if ms == 5 { m += 16384; } } }
+    let wi: Vec<i32> = v.clone().into_iter().map(|x| x * 2).skip(1).collect();
+    if wi.len() == 4 { if wi[0] == 4 { if wi[3] == 10 { m += 32768; } } }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let s1: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).skip(1).sum();
+    if s1 == 20 { m += 1; }
+    let s2: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 4).map(|x| x + 1).take(2).sum();
+    if s2 == 16 { m += 2; }
+    let a: Vec<i32> = vec![1, 2, 3];
+    let b: Vec<i32> = vec![4, 5];
+    let c3: usize = a.iter().chain(b.iter()).filter(|x| **x > 1).map(|x| *x * 2).skip(2).count();
+    if c3 == 2 { m += 4; }
+    let s4: i32 = a.iter().chain(b.iter()).map(|x| *x * 2).filter(|x| *x > 4).take(2).sum();
+    if s4 == 14 { m += 8; }
+    let v10: Vec<i32> = vec![10, 20, 30, 40];
+    let s5: i32 = v10.iter().enumerate().skip(1).map(|(i, x)| *x + i as i32).sum();
+    if s5 == 96 { m += 16; }
+    let c6: usize = v.iter().enumerate().filter(|(i, x)| **x > 1).take(2).map(|(i, x)| *x * 10 + i as i32).count();
+    if c6 == 2 { m += 32; }
+    let s6: i32 = v.iter().enumerate().filter(|(i, x)| **x > 1).take(2).map(|(i, x)| *x * 10 + i as i32).sum();
+    if s6 == 53 { m += 64; }
+    let s7: i32 = v.iter().rev().skip(1).sum();
+    if s7 == 10 { m += 128; }
+    let s8: i32 = v.iter().skip(1).sum();
+    if s8 == 14 { m += 256; }
+    let s9: i32 = v.iter().take(2).sum();
+    if s9 == 3 { m += 512; }
+    let c10: usize = v.iter().filter(|x| **x > 1).skip(2).count();
+    if c10 == 2 { m += 1024; }
+    let a2: Vec<i32> = vec![1, 2];
+    let b2: Vec<i32> = vec![3, 4];
+    let s11: i32 = a2.iter().chain(b2.iter()).rev().take(2).sum();
+    if s11 == 7 { m += 2048; }
+    let s12: i32 = a2.iter().chain(b2.iter()).rev().skip(1).sum();
+    if s12 == 6 { m += 4096; }
+    let s13: i32 = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).skip(1).sum();
+    if s13 == 12 { m += 8192; }
+    let c13: usize = sv.iter().enumerate().filter(|(i, x)| x.len() > 1).map(|(i, x)| x.len() as i32 + i as i32).take(1).count();
+    if c13 == 1 { m += 16384; }
+    let s14: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 2).skip(1).take(2).sum();
+    if s14 == 14 { m += 32768; }
+    let st = S { xs: vec![1, 2, 3, 4, 5] };
+    let s15: i32 = st.xs.iter().map(|x| *x * 2).filter(|x| *x > 2).skip(1).sum();
+    if s15 == 24 { m += 65536; }
+    let e: Vec<i32> = Vec::new();
+    let se: i32 = e.iter().map(|x| *x * 2).skip(1).take(2).sum();
+    let ce: usize = e.iter().map(|x| *x * 2).skip(1).take(2).count();
+    if se == 0 { if ce == 0 { m += 131072; } }
+    let s16: i32 = v.iter().map(|x| *x * 2).filter(|x| *x > 2).take(0).sum();
+    if s16 == 0 { m += 262144; }
+    let mut side: i32 = 0;
+    let s17: i32 = v.iter().map(|x| { side += 1; *x }).take(2).sum();
+    if s17 == 3 { if side == 2 { m += 524288; } }
+    let mut fs: i32 = 0;
+    let c17: usize = v.iter().filter(|x| { fs += 1; **x % 2 == 1 }).take(2).count();
+    if c17 == 2 { if fs == 3 { m += 1048576; } }
+    let mut ms: i32 = 0;
+    let s18: i32 = v.iter().map(|x| { ms += 1; *x }).skip(2).sum();
+    if s18 == 12 { if ms == 5 { m += 2097152; } }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut a1: i32 = 0;
+    let mut a2: i32 = 0;
+    let mut a3: i32 = 0;
+    let w1: Vec<i32> = v.iter().map(|x| { a1 += 1; *x * 2 }).filter(|x| { a2 += 1; *x > 2 }).skip(1).take(2).map(|x| { a3 += 1; x + 1 }).collect();
+    if w1.len() == 2 { if w1[0] == 7 { if w1[1] == 9 { m += 1; } } }
+    if a1 == 4 { if a2 == 4 { if a3 == 2 { m += 2; } } }
+    let mut b1: i32 = 0;
+    let mut b2: i32 = 0;
+    let mut b3: i32 = 0;
+    let s1: i32 = v.iter().map(|x| { b1 += 1; *x * 2 }).filter(|x| { b2 += 1; *x > 2 }).skip(1).take(2).map(|x| { b3 += 1; x + 1 }).sum();
+    if s1 == 16 { m += 4; }
+    if b1 == 4 { if b2 == 4 { if b3 == 2 { m += 8; } } }
+    let a: Vec<i32> = vec![1, 2, 3];
+    let b: Vec<i32> = vec![4, 5];
+    let mut c1: i32 = 0;
+    let c: usize = a.iter().chain(b.iter()).map(|x| { c1 += 1; *x * 2 }).filter(|x| *x > 4).skip(1).take(2).count();
+    if c == 2 { m += 16; }
+    if c1 == 5 { m += 32; }
+    let mut d1: i32 = 0;
+    let s2: i32 = a.iter().chain(b.iter()).map(|x| { d1 += 1; *x * 2 }).filter(|x| *x > 4).take(2).sum();
+    if s2 == 14 { m += 64; }
+    if d1 == 4 { m += 128; }
+    let mut e1: i32 = 0;
+    let c2: usize = v.iter().map(|x| { e1 += 1; *x * 2 }).filter(|x| *x > 2).skip(1).take(2).count();
+    if c2 == 2 { m += 256; }
+    if e1 == 4 { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: i32 = v.iter().map(|x| if *x == 2 { panic!("takemap"); *x } else { *x }).take(2).sum();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: i32 = v.iter().filter(|x| if **x == 2 { panic!("skipfilter"); **x > 0 } else { **x > 0 }).skip(2).sum();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("skstages.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("skstages.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 4194303 1023 65535 4194303 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_iter_rev_inner_skip_take_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let w1: Vec<i32> = v.iter().skip(1).rev().map(|x| *x).collect();
+    if w1.len() == 4 { if w1[0] == 5 { if w1[3] == 2 { m += 1; } } }
+    let w2: Vec<i32> = v.iter().take(2).rev().map(|x| *x).collect();
+    if w2.len() == 2 { if w2[0] == 2 { if w2[1] == 1 { m += 2; } } }
+    let w3: Vec<i32> = v.iter().skip(1).take(2).rev().map(|x| *x).collect();
+    if w3.len() == 2 { if w3[0] == 3 { if w3[1] == 2 { m += 4; } } }
+    let w4: Vec<i32> = v.iter().take(4).skip(1).rev().map(|x| *x).collect();
+    if w4.len() == 3 { if w4[0] == 4 { if w4[2] == 2 { m += 8; } } }
+    let w5: Vec<i32> = v.iter().map(|x| *x * 2).skip(1).rev().collect();
+    if w5.len() == 4 { if w5[0] == 10 { if w5[3] == 4 { m += 16; } } }
+    let w6: Vec<i32> = v.iter().map(|x| *x * 2).take(2).rev().collect();
+    if w6.len() == 2 { if w6[0] == 4 { if w6[1] == 2 { m += 32; } } }
+    let w7: Vec<i32> = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).skip(1).rev().collect();
+    if w7.len() == 4 { if w7[0] == 54 { if w7[3] == 21 { m += 64; } } }
+    let w8: Vec<i32> = v.iter().skip(1).map(|x| *x * 2).rev().collect();
+    if w8.len() == 4 { if w8[0] == 10 { if w8[3] == 4 { m += 128; } } }
+    let w9: Vec<i32> = v.iter().take(2).map(|x| *x * 2).rev().collect();
+    if w9.len() == 2 { if w9[0] == 4 { if w9[1] == 2 { m += 256; } } }
+    let w10: Vec<i32> = v.iter().skip(1).filter(|x| **x % 2 == 0).rev().map(|x| *x).collect();
+    if w10.len() == 2 { if w10[0] == 4 { if w10[1] == 2 { m += 512; } } }
+    let ws: Vec<String> = sv.iter().skip(1).rev().map(|x| x.clone()).collect();
+    if ws.len() == 3 { if ws[0] == "dddd" { if ws[2] == "bb" { m += 1024; } } }
+    let wt: Vec<String> = sv.iter().take(2).rev().map(|x| x.clone()).collect();
+    if wt.len() == 2 { if wt[0] == "bb" { if wt[1] == "a" { m += 2048; } } }
+    let st = S { xs: vec![1, 2, 3, 4, 5] };
+    let wf: Vec<i32> = st.xs.iter().skip(1).take(2).rev().map(|x| *x).collect();
+    if wf.len() == 2 { if wf[0] == 3 { if wf[1] == 2 { m += 4096; } } }
+    let vi: Vec<i32> = vec![1, 2, 3, 4];
+    let wi: Vec<i32> = vi.into_iter().take(2).rev().collect();
+    if wi.len() == 2 { if wi[0] == 2 { if wi[1] == 1 { m += 8192; } } }
+    let e: Vec<i32> = Vec::new();
+    let we: Vec<i32> = e.iter().skip(1).rev().map(|x| *x).collect();
+    if we.len() == 0 { m += 16384; }
+    let one: Vec<i32> = vec![7];
+    let wo: Vec<i32> = one.iter().skip(0).take(5).rev().map(|x| *x).collect();
+    if wo.len() == 1 { if wo[0] == 7 { m += 32768; } }
+    let wr1: Vec<i32> = v.iter().rev().skip(1).map(|x| *x).collect();
+    let wr2: Vec<i32> = v.iter().rev().take(2).map(|x| *x).collect();
+    if wr1.len() == 4 { if wr1[0] == 4 { if wr2[0] == 5 { m += 65536; } } }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let s1: i32 = v.iter().skip(1).rev().sum();
+    if s1 == 14 { m += 1; }
+    let c1: usize = v.iter().skip(1).rev().count();
+    if c1 == 4 { m += 2; }
+    let s2: i32 = v.iter().take(2).rev().sum();
+    if s2 == 3 { m += 4; }
+    let c2: usize = v.iter().take(2).rev().count();
+    if c2 == 2 { m += 8; }
+    let s3: i32 = v.iter().skip(1).take(2).rev().sum();
+    if s3 == 5 { m += 16; }
+    let c3: usize = v.iter().skip(1).take(2).rev().count();
+    if c3 == 2 { m += 32; }
+    let s4: i32 = v.iter().take(4).skip(1).rev().sum();
+    if s4 == 9 { m += 64; }
+    let s5: i32 = v.iter().map(|x| *x * 2).skip(1).rev().sum();
+    if s5 == 28 { m += 128; }
+    let c5: usize = v.iter().map(|x| *x * 2).skip(1).rev().count();
+    if c5 == 4 { m += 256; }
+    let s6: i32 = v.iter().map(|x| *x * 2).take(2).rev().sum();
+    if s6 == 6 { m += 512; }
+    let s7: i32 = v.iter().enumerate().map(|(i, x)| *x * 10 + i as i32).skip(1).rev().sum();
+    if s7 == 150 { m += 1024; }
+    let s8: i32 = v.iter().skip(1).map(|x| *x * 2).rev().sum();
+    if s8 == 28 { m += 2048; }
+    let a: Vec<i32> = vec![1, 2];
+    let b: Vec<i32> = vec![3, 4, 5];
+    let s9: i32 = a.iter().chain(b.iter()).rev().skip(1).sum();
+    if s9 == 10 { m += 4096; }
+    let c9: usize = a.iter().chain(b.iter()).rev().skip(1).count();
+    if c9 == 4 { m += 8192; }
+    let s10: i32 = a.iter().chain(b.iter()).rev().take(3).sum();
+    if s10 == 12 { m += 16384; }
+    let c10: usize = a.iter().chain(b.iter()).rev().take(3).count();
+    if c10 == 3 { m += 32768; }
+    let ss: i32 = sv.iter().map(|x| x.len() as i32).skip(1).rev().sum();
+    if ss == 9 { m += 65536; }
+    let cs: usize = sv.iter().take(2).rev().map(|x| x.len()).count();
+    if cs == 2 { m += 131072; }
+    let sf: i32 = v.iter().skip(1).take(2).rev().sum();
+    if sf == 5 { m += 262144; }
+    let si: i64 = v.iter().map(|x| *x as i64 * 2).skip(1).rev().sum();
+    if si == 28i64 { m += 524288; }
+    let sff: f64 = v.iter().map(|x| *x as f64).take(2).rev().sum();
+    if sff == 3.0 { m += 1048576; }
+    let e: Vec<i32> = Vec::new();
+    let se: i32 = e.iter().skip(1).rev().sum();
+    let ce: usize = e.iter().take(2).rev().count();
+    if se == 0 { if ce == 0 { m += 2097152; } }
+    let mut ss2: i32 = 0;
+    let s11: i32 = v.iter().skip(1).rev().map(|x| { ss2 += *x; *x }).sum();
+    if s11 == 14 { if ss2 == 14 { m += 4194304; } }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut l1: i32 = 0;
+    let w1: Vec<i32> = v.iter().map(|x| { l1 = l1 * 10 + *x; *x * 2 }).skip(1).rev().collect();
+    if w1.len() == 4 { if w1[0] == 10 { if l1 == 5432 { m += 1; } } }
+    let mut l2: i32 = 0;
+    let w2: Vec<i32> = v.iter().map(|x| { l2 = l2 * 10 + *x; *x * 2 }).take(2).rev().collect();
+    if w2.len() == 2 { if w2[1] == 2 { if l2 == 54321 { m += 2; } } }
+    let mut l3: i32 = 0;
+    let w3: Vec<i32> = v.iter().map(|x| { l3 = l3 * 10 + *x; *x * 10 }).skip(1).take(2).rev().collect();
+    if w3.len() == 2 { if w3[0] == 30 { if l3 == 5432 { m += 4; } } }
+    let mut l4: i32 = 0;
+    let w4: Vec<i32> = v.iter().take(4).skip(1).map(|x| { l4 = l4 * 10 + *x; *x * 10 }).rev().collect();
+    if w4.len() == 3 { if w4[0] == 40 { if l4 == 432 { m += 8; } } }
+    let mut l5: i32 = 0;
+    let s1: i32 = v.iter().map(|x| { l5 = l5 * 10 + *x; *x * 2 }).take(2).rev().sum();
+    if s1 == 6 { if l5 == 54321 { m += 16; } }
+    let mut l6: i32 = 0;
+    let c1: usize = v.iter().map(|x| { l6 = l6 * 10 + *x; *x }).skip(1).rev().count();
+    if c1 == 4 { if l6 == 5432 { m += 32; } }
+    let mut l7: i32 = 0;
+    let s2: i32 = v.iter().skip(1).rev().map(|x| { l7 = l7 * 10 + *x; *x }).sum();
+    if s2 == 14 { if l7 == 5432 { m += 64; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: Vec<i32> = v.iter().map(|x| if *x == 4 { panic!("revtakemap"); *x } else { *x }).take(2).rev().collect();
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let _: Vec<i32> = v.iter().skip(1).rev().map(|x| if *x == 2 { panic!("revskipmap"); *x } else { *x }).collect();
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("revsk.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("revsk.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 8388607 127 131071 8388607 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_iter_rev_skip_take_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<i32>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r: i32 = 0;
+    for x in v.iter().rev().take(2) { r = r * 10 + *x; }
+    if r == 54 { m += 1; }
+    r = 0;
+    for x in v.iter().rev().skip(2) { r = r * 10 + *x; }
+    if r == 321 { m += 2; }
+    r = 0;
+    for x in v.iter().rev().skip(1).take(2) { r = r * 10 + *x; }
+    if r == 43 { m += 4; }
+    r = 0;
+    for x in v.iter().rev().take(4).skip(1) { r = r * 10 + *x; }
+    if r == 432 { m += 8; }
+    let mut z: i32 = 0;
+    for x in v.iter().rev().take(0) { z += 1000; }
+    if z == 0 { m += 16; }
+    r = 0;
+    for x in v.iter().rev().take(10) { r = r * 10 + *x; }
+    if r == 54321 { m += 32; }
+    let mut o: i32 = 0;
+    for x in v.iter().rev().skip(9) { o += *x; }
+    if o == 0 { m += 64; }
+    let mut s1: i32 = 0;
+    for x in v.iter().rev().take(2) { s1 += *x; }
+    if s1 == 9 { m += 128; }
+    let mut s2: i32 = 0;
+    for x in v.iter().rev().skip(2) { s2 += *x; }
+    if s2 == 6 { m += 256; }
+    let mut s3: i32 = 0;
+    for x in v.iter().rev().skip(1).take(2) { s3 += *x; }
+    if s3 == 7 { m += 512; }
+    let v6: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    r = 0;
+    for x in v6.iter().rev().take(5) {
+        if *x == 3 { continue; }
+        if *x == 2 { break; }
+        r = r * 10 + *x;
+    }
+    if r == 654 { m += 1024; }
+    let mut cnt: i32 = 0;
+    for x in v.iter().rev().take(3) { cnt += 1; }
+    if cnt == 3 { m += 2048; }
+    let mut rr: i32 = 0;
+    for x in v.iter().rev().skip(1).take(3) { rr = rr * 100 + *x; }
+    if rr == 40302 { m += 4096; }
+    let mut idx: i32 = 0;
+    for x in v.iter().rev().take(2) { idx = idx + (*x % 10) * (cnt + 1); }
+    if idx == 36 { m += 8192; }
+    let mut outer: i32 = 0;
+    for a in v.iter().rev().take(2) {
+        for b in v.iter().rev().take(2) {
+            outer += *a * *b;
+        }
+    }
+    if outer == 81 { m += 16384; }
+    let empty: Vec<i32> = Vec::new();
+    let mut ez: i32 = 0;
+    for x in empty.iter().rev().take(3) { ez += *x; }
+    if ez == 0 { m += 32768; }
+    let one: Vec<i32> = vec![9];
+    let mut on: i32 = 0;
+    for x in one.iter().rev().take(2) { on += *x; }
+    if on == 9 { m += 65536; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Vec<i32> = vec![1, 2];
+    let b: Vec<i32> = vec![3, 4, 5];
+    let mut r: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().take(2) { r = r * 10 + *x; }
+    if r == 54 { m += 1; }
+    r = 0;
+    for x in a.iter().chain(b.iter()).rev().skip(1) { r = r * 10 + *x; }
+    if r == 4321 { m += 2; }
+    r = 0;
+    for x in a.iter().chain(b.iter()).rev().skip(1).take(2) { r = r * 10 + *x; }
+    if r == 43 { m += 4; }
+    r = 0;
+    for x in a.iter().chain(b.iter()).rev().take(4).skip(1) { r = r * 10 + *x; }
+    if r == 432 { m += 8; }
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let mut sl: i32 = 0;
+    for s in sv.iter().rev().take(2) { sl += s.len() as i32; }
+    if sl == 7 { m += 16; }
+    let mut sl2: i32 = 0;
+    for s in sv.iter().rev().skip(2) { sl2 += s.len() as i32; }
+    if sl2 == 3 { m += 32; }
+    let mut sc: i32 = 0;
+    for s in sv.iter().rev().take(2) {
+        if s.len() == 4 { sc += 10; } else if s.len() == 3 { sc += 1; }
+    }
+    if sc == 11 { m += 64; }
+    let mut sc2: i32 = 0;
+    for s in sv.iter().rev().skip(1).take(2) { sc2 += s.len() as i32; }
+    if sc2 == 5 { m += 128; }
+    let st = S { xs: vec![10, 20, 30, 40] };
+    let mut fr: i32 = 0;
+    for x in st.xs.iter().rev().take(2) { fr = fr * 100 + *x; }
+    if fr == 4030 { m += 256; }
+    let mut fs: i32 = 0;
+    for x in st.xs.iter().rev().skip(1).take(2) { fs += *x; }
+    if fs == 50 { m += 512; }
+    let vi: Vec<i64> = vec![10i64, 20i64, 30i64];
+    let mut isum: i64 = 0;
+    for x in vi.iter().rev().take(2) { isum += *x; }
+    if isum == 50i64 { m += 1024; }
+    let vf: Vec<f64> = vec![1.5, 2.5, 3.5];
+    let mut fsum: f64 = 0.0;
+    for x in vf.iter().rev().take(2) { fsum += *x; }
+    if fsum == 6.0 { m += 2048; }
+    let mut br: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().take(4) {
+        if *x == 3 { continue; }
+        if *x == 2 { break; }
+        br = br * 10 + *x;
+    }
+    if br == 54 { m += 4096; }
+    let ea: Vec<i32> = Vec::new();
+    let eb: Vec<i32> = Vec::new();
+    let mut ez: i32 = 0;
+    for x in ea.iter().chain(eb.iter()).rev().take(2) { ez += *x; }
+    if ez == 0 { m += 8192; }
+    let mut takeall: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().take(9) { takeall += *x; }
+    if takeall == 15 { m += 16384; }
+    let mut skipall: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().skip(9) { skipall += *x; }
+    if skipall == 0 { m += 32768; }
+    let mut zero: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().take(0) { zero += 1; }
+    if zero == 0 { m += 65536; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut side: i32 = 0;
+    let mut r: i32 = 0;
+    for x in v.iter().rev().take(2) {
+        side += 1;
+        r = r * 10 + *x;
+    }
+    if r == 54 { if side == 2 { m += 1; } }
+    let mut side2: i32 = 0;
+    for x in v.iter().rev().skip(1).take(2) {
+        side2 += *x;
+    }
+    if side2 == 7 { m += 2; }
+    let mut sum: i32 = 0;
+    let mut i: i32 = 0;
+    for x in v.iter().rev().skip(1) {
+        if i == 2 { break; }
+        sum += *x;
+        i += 1;
+    }
+    if sum == 7 { if i == 2 { m += 4; } }
+    let mut cont: i32 = 0;
+    let mut seen: i32 = 0;
+    for x in v.iter().rev().take(4) {
+        seen += 1;
+        if *x % 2 == 0 { continue; }
+        cont = cont * 10 + *x;
+    }
+    if cont == 53 { if seen == 4 { m += 8; } }
+    let mut nested: i32 = 0;
+    for a in v.iter().rev().take(2) {
+        for b in v.iter().rev().skip(3) {
+            nested += *a + *b;
+        }
+    }
+    if nested == 24 { m += 16; }
+    let a2: Vec<i32> = vec![1, 2];
+    let b2: Vec<i32> = vec![3, 4, 5];
+    let mut cs: i32 = 0;
+    for x in a2.iter().chain(b2.iter()).rev().skip(1).take(2) { cs = cs * 10 + *x; }
+    if cs == 43 { m += 32; }
+    let mut csum: i32 = 0;
+    let mut cn: i32 = 0;
+    for x in a2.iter().chain(b2.iter()).rev().skip(1) {
+        csum += *x;
+        cn += 1;
+    }
+    if csum == 10 { if cn == 4 { m += 64; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r: i32 = 0;
+    for x in v.iter().rev().take(2) {
+        if *x == 5 { panic!("forrevtake"); }
+        r += *x;
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Vec<i32> = vec![1, 2];
+    let b: Vec<i32> = vec![3, 4, 5];
+    let mut r: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().skip(1) {
+        if *x == 3 { panic!("forrevskip"); }
+        r += *x;
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forrevsk.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forrevsk.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 131071 127 131071 131071 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn str_trim_end_matches_pattern_rustc_parity() {
+    let src = r##"
+struct P {
+    name: String,
+}
+
+fn strip_tail(s: &str) -> bool {
+    s.trim_end_matches("xy") == "Z"
+}
+
+fn tail_ret(s: String) -> String {
+    let t: String = s.trim_end_matches("xy").to_string();
+    t
+}
+
+fn pat_or_panic(b: bool) -> String {
+    if b {
+        panic!("trimpat");
+    }
+    String::from("xy")
+}
+
+fn recv_or_panic(b: bool) -> String {
+    if b {
+        panic!("trimrecv");
+    }
+    String::from("Zxy")
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abhellocdab");
+    let t: String = s.trim_end_matches("ab").to_string();
+    if t == "abhellocd" { m += 1; }
+    if s == "abhellocdab" { m += 2; }
+    if "hello::".trim_end_matches("::") == "hello" { m += 4; }
+    if "aabb".trim_end_matches("ab") == "aabb" { m += 8; }
+    if "abab".trim_end_matches("ab") == "" { m += 16; }
+    if "x".trim_end_matches("") == "x" { m += 32; }
+    if "Xab".trim_end_matches("ab") == "X" { m += 64; }
+    if "ab".trim_end_matches("abab") == "ab" { m += 128; }
+    if "".trim_end_matches("ab") == "" { m += 256; }
+    if "".trim_end_matches("") == "" { m += 512; }
+    if "aaa".trim_end_matches("aa") == "a" { m += 1024; }
+    if "ababab".trim_end_matches("ab") == "" { m += 2048; }
+    let p: String = String::from("xy");
+    let sp: String = String::from("Zxyxy");
+    if sp.trim_end_matches(p.as_str()) == "Z" { m += 4096; }
+    if sp.trim_end_matches("xy").len() == 1 { m += 8192; }
+    if sp.trim_end_matches("xy").starts_with("Z") { m += 16384; }
+    if sp.trim_end_matches("xy").ends_with("xy") { m += 32768; }
+    if sp.trim_end_matches('y') == "Zxyx" { m += 65536; }
+    if sp.trim_end_matches("xy").trim_start_matches("Z") == "" { m += 131072; }
+    let f = P { name: String::from("Zxyxy") };
+    if f.name.trim_end_matches("xy") == "Z" { m += 262144; }
+    if sp.trim_end_matches("xy").contains("x") { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("abhellocdab");
+    let mut t: String = s.trim_end_matches("cdab").to_string();
+    if t == "abhello" { m += 1; }
+    let t2: String = s.trim_end_matches("ab").to_string();
+    if t2 == "abhellocd" { m += 2; }
+    let fc: String = format!("{}", s.trim_end_matches("ab"));
+    if fc == "abhellocd" { m += 4; }
+    let mut v: Vec<String> = Vec::new();
+    v.push(s.trim_end_matches("ab").to_string());
+    v.push(String::from("keep"));
+    if v[0] == "abhellocd" { m += 8; }
+    if v[1] == "keep" { m += 16; }
+    let e: String = String::from("abhellocd");
+    if s.trim_end_matches("ab") == e { m += 32; }
+    let mut pat: String = String::from("x");
+    pat.push_str("y");
+    let sp: String = String::from("Zxyxy");
+    if sp.trim_end_matches(pat.as_str()) == "Z" { m += 64; }
+    if strip_tail("Zxy") { m += 128; }
+    if strip_tail("Zxyxy") { m += 256; }
+    if !strip_tail("Qxy") { m += 512; }
+    let tr: String = tail_ret(String::from("Zxyxy"));
+    if tr == "Z" { m += 1024; }
+    if sp.trim_end_matches(format!("{}", "xy").as_str()) == "Z" { m += 2048; }
+    let parts: Vec<String> = s.split("b").map(|x| x.trim_end_matches("a").to_string()).collect();
+    if parts.len() == 3 { if parts[0] == "a" { if parts[1] == "hellocd" { if parts[2] == "" { m += 4096; } } } }
+    let f = P { name: String::from("Zxyxy") };
+    let g: String = f.name.trim_end_matches("xy").to_string();
+    if g == "Z" { m += 8192; }
+    let mut strv: Vec<String> = Vec::new();
+    strv.push(s.clone());
+    if strv[0].trim_end_matches("ab") == "abhellocd" { m += 16384; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut cnt: i32 = 0;
+    let s: String = String::from("aaaa");
+    let t: String = s.trim_end_matches("a").to_string();
+    cnt += 1;
+    if t == "" { m += 1; }
+    if cnt == 1 { m += 2; }
+    let s2: String = String::from("ababab");
+    let u: String = s2.trim_end_matches("ab").to_string();
+    if u == "" { m += 4; }
+    if s2 == "ababab" { m += 8; }
+    let mut w: String = String::from("Qxy");
+    if w.trim_end_matches("xy") == "Q" { m += 16; }
+    if w == "Qxy" { m += 32; }
+    let mut x: i32 = 0;
+    let mut y: String = String::from("a/b/");
+    while x < 3 {
+        let z: String = String::from("t/");
+        if z.trim_end_matches("/") == "t" { m += 64; }
+        x += 1;
+    }
+    y.clear();
+    y.push_str("ab");
+    if y.trim_end_matches("b") == "a" { m += 128; }
+    let q: String = format!("{}!", "Axy");
+    if q.trim_end_matches("!").trim_end_matches("xy") == "A" { m += 256; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("Zxy");
+    let t: String = s.trim_end_matches(pat_or_panic(true).as_str()).to_string();
+    if t == "Z" { n + 1 } else { n }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t: String = recv_or_panic(true).trim_end_matches("xy").to_string();
+    if t == "Z" { n + 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("trimend.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("trimend.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "491519 28671 639 491519 28671 639 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_iter_enumerate_bounds_rev_rustc_parity() {
+    let src = r##"
+struct S {
+    xs: Vec<i32>,
+    names: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c0: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r0: i32 = 0;
+    for (i, x) in c0.iter().enumerate() { r0 = r0 * 100 + i as i32 * 10 + *x; }
+    if r0 == 10305070 { m += 1; }
+    let c1: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r1: i32 = 0;
+    for (i, x) in c1.iter().enumerate().skip(1) { r1 = r1 * 100 + i as i32 * 10 + *x; }
+    if r1 == 305070 { m += 2; }
+    let c2: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r2: i32 = 0;
+    for (i, x) in c2.iter().skip(1).enumerate() { r2 = r2 * 100 + i as i32 * 10 + *x; }
+    if r2 == 204060 { m += 4; }
+    let c3: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r3: i32 = 0;
+    for (i, x) in c3.iter().enumerate().take(2) { r3 = r3 * 100 + i as i32 * 10 + *x; }
+    if r3 == 1030 { m += 8; }
+    let c4: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r4: i32 = 0;
+    for (i, x) in c4.iter().take(2).enumerate() { r4 = r4 * 100 + i as i32 * 10 + *x; }
+    if r4 == 1030 { m += 16; }
+    let c5: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r5: i32 = 0;
+    for (i, x) in c5.iter().enumerate().skip(1).take(2) { r5 = r5 * 100 + i as i32 * 10 + *x; }
+    if r5 == 3050 { m += 32; }
+    let c6: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r6: i32 = 0;
+    for (i, x) in c6.iter().skip(1).enumerate().take(2) { r6 = r6 * 100 + i as i32 * 10 + *x; }
+    if r6 == 2040 { m += 64; }
+    let c7: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r7: i32 = 0;
+    for (i, x) in c7.iter().take(4).enumerate().skip(1) { r7 = r7 * 100 + i as i32 * 10 + *x; }
+    if r7 == 305070 { m += 128; }
+    let c8: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r8: i32 = 0;
+    for (i, x) in c8.iter().skip(1).take(2).enumerate() { r8 = r8 * 100 + i as i32 * 10 + *x; }
+    if r8 == 2040 { m += 256; }
+    let c9: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r9: i32 = 0;
+    for (i, x) in c9.iter().enumerate().take(2).skip(1) { r9 = r9 * 100 + i as i32 * 10 + *x; }
+    if r9 == 30 { m += 512; }
+    let c10: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r10: i32 = 0;
+    for (i, x) in c10.iter().enumerate().take(0) { r10 = r10 * 100 + i as i32 * 10 + *x; }
+    if r10 == 0 { m += 1024; }
+    let c11: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r11: i32 = 0;
+    for (i, x) in c11.iter().skip(9).enumerate() { r11 = r11 * 100 + i as i32 * 10 + *x; }
+    if r11 == 0 { m += 2048; }
+    let c12: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r12: i32 = 0;
+    for (i, x) in c12.iter().enumerate().skip(9) { r12 = r12 * 100 + i as i32 * 10 + *x; }
+    if r12 == 0 { m += 4096; }
+    let c13: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r13: i32 = 0;
+    for x in c13.iter().take(2).rev() { r13 = r13 * 10 + *x; }
+    if r13 == 21 { m += 8192; }
+    let c14: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r14: i32 = 0;
+    for x in c14.iter().skip(1).rev() { r14 = r14 * 10 + *x; }
+    if r14 == 5432 { m += 16384; }
+    let c15: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r15: i32 = 0;
+    for x in c15.iter().take(4).skip(1).rev() { r15 = r15 * 10 + *x; }
+    if r15 == 432 { m += 32768; }
+
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let mut m1: i32 = 0;
+    for (i, x) in sv.iter().enumerate().skip(1) { m1 += i as i32 * 10 + x.len() as i32; }
+    if m1 == 69 { m += 65536; }
+    let mut m2: i32 = 0;
+    for (i, x) in sv.iter().skip(1).enumerate() { m2 += i as i32 * 10 + x.len() as i32; }
+    if m2 == 39 { m += 131072; }
+    let mut m3: i32 = 0;
+    for (i, x) in sv.iter().enumerate().rev().take(2) { m3 += i as i32 * 10 + x.len() as i32; }
+    if m3 == 57 { m += 262144; }
+    let st = S { xs: vec![10, 20, 30, 40], names: vec![String::from("x"), String::from("yy"), String::from("zzz")] };
+    let mut m4: i32 = 0;
+    for (i, x) in st.xs.iter().enumerate().rev().skip(1) { m4 += i as i32 * 10 + *x; }
+    if m4 == 90 { m += 524288; }
+    let mut m5: i32 = 0;
+    for x in st.names.iter().skip(1).rev() { m5 += x.len() as i32; }
+    if m5 == 5 { m += 1048576; }
+
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c16: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r16: i32 = 0;
+    for x in c16.iter().skip(1).take(2).rev() { r16 = r16 * 10 + *x; }
+    if r16 == 32 { m += 1; }
+    let c17: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r17: i32 = 0;
+    for x in c17.iter().rev().skip(1).take(2) { r17 = r17 * 10 + *x; }
+    if r17 == 43 { m += 2; }
+    let c18: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r18: i32 = 0;
+    for x in c18.iter().rev().take(4).skip(1) { r18 = r18 * 10 + *x; }
+    if r18 == 432 { m += 4; }
+    let c19: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r19: i32 = 0;
+    for x in c19.iter().take(2).rev().skip(1) { r19 = r19 * 10 + *x; }
+    if r19 == 1 { m += 8; }
+    let c20: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r20: i32 = 0;
+    for x in c20.iter().take(3).rev().skip(1) { r20 = r20 * 10 + *x; }
+    if r20 == 21 { m += 16; }
+    let c21: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r21: i32 = 0;
+    for x in c21.iter().take(0).rev() { r21 = r21 * 10 + *x; }
+    if r21 == 0 { m += 32; }
+    let c22: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r22: i32 = 0;
+    for x in c22.iter().take(9).rev() { r22 = r22 * 10 + *x; }
+    if r22 == 54321 { m += 64; }
+    let c23: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r23: i32 = 0;
+    for x in c23.iter().rev().take(0) { r23 = r23 * 10 + *x; }
+    if r23 == 0 { m += 128; }
+    let c24: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r24: i32 = 0;
+    for x in c24.iter().skip(9).rev() { r24 = r24 * 10 + *x; }
+    if r24 == 0 { m += 256; }
+    let c25: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r25: i32 = 0;
+    for (i, x) in c25.iter().enumerate().rev() { r25 = r25 * 100 + i as i32 * 10 + *x; }
+    if r25 == 70503010 { m += 512; }
+    let c26: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r26: i32 = 0;
+    for (i, x) in c26.iter().rev().enumerate() { r26 = r26 * 100 + i as i32 * 10 + *x; }
+    if r26 == 40404040 { m += 1024; }
+    let c27: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r27: i32 = 0;
+    for (i, x) in c27.iter().enumerate().rev().take(2) { r27 = r27 * 100 + i as i32 * 10 + *x; }
+    if r27 == 7050 { m += 2048; }
+    let c28: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r28: i32 = 0;
+    for (i, x) in c28.iter().rev().enumerate().take(2) { r28 = r28 * 100 + i as i32 * 10 + *x; }
+    if r28 == 4040 { m += 4096; }
+    let c29: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r29: i32 = 0;
+    for (i, x) in c29.iter().enumerate().skip(1).rev() { r29 = r29 * 100 + i as i32 * 10 + *x; }
+    if r29 == 705030 { m += 8192; }
+    let c30: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r30: i32 = 0;
+    for (i, x) in c30.iter().rev().skip(1).enumerate() { r30 = r30 * 100 + i as i32 * 10 + *x; }
+    if r30 == 303030 { m += 16384; }
+    let c31: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r31: i32 = 0;
+    for (i, x) in c31.iter().rev().enumerate().skip(1) { r31 = r31 * 100 + i as i32 * 10 + *x; }
+    if r31 == 404040 { m += 32768; }
+
+    let a: Vec<i32> = vec![1, 2];
+    let b: Vec<i32> = vec![3, 4, 5];
+    let mut m1: i32 = 0;
+    for (i, x) in a.iter().chain(b.iter()).rev().enumerate().take(2) { m1 = m1 * 100 + i as i32 * 10 + *x; }
+    if m1 == 514 { m += 65536; }
+    let mut m2: i32 = 0;
+    for (i, x) in a.iter().chain(b.iter()).skip(1).enumerate() { m2 += i as i32 * 10 + *x; }
+    if m2 == 74 { m += 131072; }
+    let mut m3: i32 = 0;
+    for x in a.iter().chain(b.iter()).rev().take(4).skip(1) { m3 = m3 * 10 + *x; }
+    if m3 == 432 { m += 262144; }
+    let mut m4: i32 = 0;
+    for (i, x) in a.iter().chain(b.iter()).rev().skip(1).enumerate() { m4 += i as i32 * 100 + *x; }
+    if m4 == 610 { m += 524288; }
+    let mut m5: i32 = 0;
+    for (i, x) in a.iter().chain(b.iter()).enumerate().take(2) { m5 += i as i32 * 10 + *x; }
+    if m5 == 13 { m += 1048576; }
+
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c32: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r32: i32 = 0;
+    for (i, x) in c32.iter().skip(1).enumerate().rev() { r32 = r32 * 100 + i as i32 * 10 + *x; }
+    if r32 == 604020 { m += 1; }
+    let c33: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r33: i32 = 0;
+    for (i, x) in c33.iter().take(4).enumerate().rev() { r33 = r33 * 100 + i as i32 * 10 + *x; }
+    if r33 == 70503010 { m += 2; }
+    let c34: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r34: i32 = 0;
+    for (i, x) in c34.iter().rev().take(3).enumerate() { r34 = r34 * 100 + i as i32 * 10 + *x; }
+    if r34 == 404040 { m += 4; }
+    let c35: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r35: i32 = 0;
+    for (i, x) in c35.iter().enumerate().take(3).rev() { r35 = r35 * 100 + i as i32 * 10 + *x; }
+    if r35 == 503010 { m += 8; }
+    let c36: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r36: i32 = 0;
+    for (i, x) in c36.iter().step_by(2).enumerate() { r36 = r36 * 100 + i as i32 * 10 + *x; }
+    if r36 == 104070 { m += 16; }
+    let c37: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r37: i32 = 0;
+    for (i, x) in c37.iter().rev().step_by(2).enumerate() { r37 = r37 * 100 + i as i32 * 10 + *x; }
+    if r37 == 504030 { m += 32; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r: i32 = 0;
+    for (i, x) in v.iter().enumerate().skip(1) {
+        if i == 2 { panic!("enumskip"); }
+        r += *x;
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5];
+    let mut r: i32 = 0;
+    for x in v.iter().take(2).rev() {
+        if *x == 2 { panic!("takerev"); }
+        r += *x;
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forenum.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forenum.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151 63 2097151 2097151 63 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn char_option_adapters_rustc_parity() {
+    let src = r##"
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("hello");
+    let e: String = String::from("");
+    let c1: Option<char> = s.chars().next();
+    if c1 == Some('h') { m += 1; }
+    let c2: Option<char> = e.chars().next();
+    if c2 == None { m += 2; }
+    if c2 != Some('x') { m += 4; }
+    if c1 != Some('x') { m += 8; }
+    let mut r1: i32 = 0;
+    if let Some(ch) = c1 { if ch == 'h' { r1 += 1; } }
+    if r1 == 1 { m += 16; }
+    let b1: Option<u8> = s.bytes().next();
+    if b1 == Some(104) { m += 32; }
+    let b2: Option<u8> = e.bytes().next();
+    if b2 == None { m += 64; }
+    let l1: Option<char> = s.chars().last();
+    if l1 == Some('o') { m += 128; }
+    let rv1: Option<char> = s.chars().rev().next();
+    if rv1 == Some('o') { m += 256; }
+    let nb1: Option<char> = s.chars().next_back();
+    if nb1 == Some('o') { m += 512; }
+    if e.chars().next().unwrap_or('z') == 'z' { m += 1024; }
+    if s.chars().next().unwrap_or('z') == 'h' { m += 2048; }
+    let bl: Option<u8> = s.bytes().last();
+    if bl == Some(111) { m += 4096; }
+    if s.chars().next().is_some() { m += 8192; }
+    if e.chars().next().is_none() { m += 16384; }
+    let mv: i32 = match c1 { Some(ch) => (ch as i32) - 100, None => -1 };
+    if mv == 4 { m += 32768; }
+    if s.chars().next().unwrap() == 'h' { m += 65536; }
+    if e.chars().next().unwrap_or('q') == 'q' { m += 131072; }
+    if s.bytes().next().unwrap() == 104 { m += 262144; }
+    let mut r2: i32 = 0;
+    if let Some(c) = c2 { r2 += 1; } else { r2 += 2; }
+    if r2 == 2 { m += 524288; }
+    if s.chars().next_back().unwrap() == 'o' { m += 1048576; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("hello");
+    let e: String = String::from("");
+    let mut cnt1: i32 = 0;
+    let x1: bool = s.chars().next().is_some_and(|c| { cnt1 += 1; c == 'h' });
+    if x1 { m += 1; }
+    if cnt1 == 1 { m += 2; }
+    let mut cnt2: i32 = 0;
+    let x2: bool = e.chars().next().is_some_and(|c| { cnt2 += 1; c == 'h' });
+    if !x2 { m += 4; }
+    if cnt2 == 0 { m += 8; }
+    let mut cnt3: i32 = 0;
+    let x3: bool = s.chars().next().is_none_or(|c| { cnt3 += 1; c == 'z' });
+    if !x3 { m += 16; }
+    if cnt3 == 1 { m += 32; }
+    let mut cnt4: i32 = 0;
+    let x4: bool = e.chars().next().is_none_or(|c| { cnt4 += 1; true });
+    if x4 { m += 64; }
+    if cnt4 == 0 { m += 128; }
+    if s.chars().next().map(|c| (c as i32) - 100) == Some(4) { m += 256; }
+    if e.chars().next().map(|c| (c as i32) - 100) == None { m += 512; }
+    let mo: Option<i32> = s.chars().next().map(|c| (c as i32) - 100);
+    if mo == Some(4) { m += 1024; }
+    let mof: Option<i32> = e.chars().next().map(|c| (c as i32) - 100);
+    if mof == None { m += 2048; }
+    let fi: Option<char> = s.chars().next().filter(|c| *c == 'h');
+    if fi == Some('h') { m += 4096; }
+    let fj: Option<char> = s.chars().next().filter(|c| *c == 'z');
+    if fj == None { m += 8192; }
+    if s.chars().next().filter(|c| *c == 'h').map(|c| (c as i32) - 100) == Some(4) { m += 16384; }
+    if s.chars().next().map(|c| (c as i32) - 100).filter(|v| *v == 4) == Some(4) { m += 32768; }
+    if s.chars().next().or(Some('z')) == Some('h') { m += 65536; }
+    if e.chars().next().or(Some('z')) == Some('z') { m += 131072; }
+    if s.chars().next().and(Some('q')) == Some('q') { m += 262144; }
+    if e.chars().next().and(Some('q')) == None { m += 524288; }
+    if s.chars().next().xor(Some('h')) == None { m += 1048576; }
+    if e.chars().next().xor(Some('h')) == Some('h') { m += 2097152; }
+    if s.chars().next().or_else(|| Some('y')) == Some('h') { m += 4194304; }
+    if e.chars().next().or_else(|| Some('y')) == Some('y') { m += 8388608; }
+    if s.chars().next().and_then(|c| Some((c as i32) - 100)) == Some(4) { m += 16777216; }
+    if e.chars().next().and_then(|c| Some((c as i32) - 100)) == None { m += 33554432; }
+    if s.chars().next().map_or(7, |c| (c as i32) - 100) == 4 { m += 67108864; }
+    if e.chars().next().map_or(7, |c| (c as i32) - 100) == 7 { m += 134217728; }
+    if s.chars().next().map_or_else(|| 7, |c| (c as i32) - 100) == 4 { m += 268435456; }
+    if e.chars().next().map_or_else(|| 7, |c| (c as i32) - 100) == 7 { m += 536870912; }
+    if s.chars().next().unwrap_or_else(|| 'z') == 'h' { m += 1073741824; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("hello");
+    let e: String = String::from("");
+    let c: Option<char> = s.chars().next();
+    if c == Some('h') { m += 1; }
+    if c.map(|ch| (ch as i32) - 100) == Some(4) { m += 2; }
+    if c.filter(|ch| *ch == 'h') == Some('h') { m += 4; }
+    if c.is_some_and(|ch| ch == 'h') { m += 8; }
+    if c.is_none_or(|ch| ch == 'h') { m += 16; }
+    if c.unwrap() == 'h' { m += 32; }
+    if c.expect("x") == 'h' { m += 64; }
+    if c.map_or(0, |ch| (ch as i32) - 100) == 4 { m += 128; }
+    if c.and_then(|ch| Some((ch as i32) - 100)) == Some(4) { m += 256; }
+    if c.or(Some('z')) == Some('h') { m += 512; }
+    if c.xor(Some('h')) == None { m += 1024; }
+    let s2: String = String::from("AB");
+    if s2.bytes().next().filter(|b| *b == 65).map(|b| b + 1) == Some(66) { m += 2048; }
+    if s2.bytes().next().or(Some(90)) == Some(65) { m += 4096; }
+    if s2.chars().next().map_or(9, |c| (c as i32) - 65) == 0 { m += 8192; }
+    let ec: Option<char> = e.chars().next();
+    if ec.is_none_or(|ch| ch == 'q') { m += 16384; }
+    if ec.map(|ch| (ch as i32) - 100) == None { m += 32768; }
+    if ec.or(Some('z')) == Some('z') { m += 65536; }
+    if ec.filter(|ch| *ch == 'h') == None { m += 131072; }
+    if ec.unwrap_or_else(|| 'z') == 'z' { m += 262144; }
+    if e.bytes().next().is_none_or(|b| b == 0) { m += 524288; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e: String = String::from("");
+    let c: Option<char> = e.chars().next();
+    let ch: char = c.unwrap();
+    (ch as i32) + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = String::from("hello");
+    let x: bool = s.chars().next().is_some_and(|c| { panic!("charpred"); c == 'h' });
+    if x { n + 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("charopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("charopt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2147483647 1048575 2097151 2147483647 1048575 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn char_match_iflet_split_once_rustc_parity() {
+    let src = r##"
+struct SP {
+    name: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("hello");
+    let e: String = String::from("");
+    let mut r: i32 = 0;
+    if let Some(c) = s.chars().next() { if c == 'h' { r += 1; } } else { r += 2; }
+    if r == 1 { m += 1; }
+    r = 0;
+    if let Some(c) = e.chars().next() { r += 1; } else { r += 2; }
+    if r == 2 { m += 2; }
+    r = 0;
+    if let Some(c) = s.chars().last() { if c == 'o' { r += 1; } } else { r += 2; }
+    if r == 1 { m += 4; }
+    r = 0;
+    if let Some(c) = s.chars().next_back() { if c == 'o' { r += 1; } } else { r += 2; }
+    if r == 1 { m += 8; }
+    r = 0;
+    if let Some(c) = s.chars().rev().next() { if c == 'o' { r += 1; } } else { r += 2; }
+    if r == 1 { m += 16; }
+    r = 0;
+    if let Some(b) = s.bytes().next() { if b == 104 { r += 1; } } else { r += 2; }
+    if r == 1 { m += 32; }
+    r = 0;
+    if let Some(b) = e.bytes().last() { r += 1; } else { r += 2; }
+    if r == 2 { m += 64; }
+    let v1: i32 = if let Some(c) = s.chars().next() { (c as i32) - 100 } else { -1 };
+    if v1 == 4 { m += 128; }
+    let v2: i32 = if let Some(c) = e.chars().next() { 1 } else { 2 };
+    if v2 == 2 { m += 256; }
+    r = 0;
+    if let Some(c) = s.chars().next() { if c == 'z' { r += 1; } else { r += 3; } } else { r += 2; }
+    if r == 3 { m += 512; }
+    let copt: Option<char> = s.chars().next();
+    r = 0;
+    if let Some(c) = copt { if c == 'h' { r += 1; } } else { r += 2; }
+    if r == 1 { m += 1024; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("hello");
+    let e: String = String::from("");
+    let m1: i32 = match s.chars().next() { Some(c) => (c as i32) - 100, None => -1 };
+    if m1 == 4 { m += 1; }
+    let m2: i32 = match e.chars().next() { Some(c) => (c as i32) - 100, None => -1 };
+    if m2 == -1 { m += 2; }
+    let m3: i32 = match s.chars().last() { Some(c) => (c as i32) - 100, None => -1 };
+    if m3 == 11 { m += 4; }
+    let m4: i32 = match e.bytes().next() { Some(b) => b as i32, None => -2 };
+    if m4 == -2 { m += 8; }
+    let m5: i32 = match s.chars().next() { Some(c) if c == 'h' => 7, Some(_) => 8, None => 9 };
+    if m5 == 7 { m += 16; }
+    let m6: i32 = match e.chars().next() { Some(_) => 7, None => 9 };
+    if m6 == 9 { m += 32; }
+    let m7: i32 = match s.chars().next() { Some('z') => 7, Some('h') => 11, _ => 3 };
+    if m7 == 11 { m += 64; }
+    let m8: i32 = match s.chars().next() { Some('z') => 7, _ => 3 };
+    if m8 == 3 { m += 128; }
+    let m9: i32 = match s.chars().next() { Some(c) => { let t: i32 = (c as i32) - 100; t * 2 }, None => 0 };
+    if m9 == 8 { m += 256; }
+    let m10: i32 = match s.chars().next().map(|c| (c as i32) - 100) { Some(x) => x + 5, None => -1 };
+    if m10 == 9 { m += 512; }
+    let m11: i32 = match e.chars().next().map(|c| (c as i32) - 100) { Some(x) => x + 5, None => -1 };
+    if m11 == -1 { m += 1024; }
+    let m12: i32 = match s.chars().next().filter(|c| *c == 'h').map(|c| (c as i32) - 100) { Some(x) => x, None => -7 };
+    if m12 == 4 { m += 2048; }
+    let m13: i32 = match s.chars().next().filter(|c| *c == 'z') { Some(_) => 1, None => 2 };
+    if m13 == 2 { m += 4096; }
+    let copt: Option<char> = s.chars().next();
+    let m14: i32 = match copt.map(|c| (c as i32) - 100) { Some(x) => x * 3, None => 0 };
+    if m14 == 12 { m += 8192; }
+    let ec: Option<char> = e.chars().next();
+    let m15: i32 = match ec.filter(|c| *c == 'h') { Some(_) => 1, None => 2 };
+    if m15 == 2 { m += 16384; }
+    let m16: i32 = match s.chars().next().is_some_and(|c| c == 'h') { true => 10, false => 20 };
+    if m16 == 10 { m += 32768; }
+    let m17: i32 = match s.chars().next().or(Some('z')) { Some('h') => 5, _ => 6 };
+    if m17 == 5 { m += 65536; }
+    let m18: i32 = match s.bytes().next().map(|b| b + 1) { Some(v) => v as i32, None => 0 };
+    if m18 == 105 { m += 131072; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a=b");
+    let mut q: i32 = 0;
+    let r1: Option<(&str, &str)> = s.split_once('=');
+    if let Some((k1, v1)) = r1 { if k1 == "a" { if v1 == "b" { q += 1; } } }
+    if q == 1 { m += 1; }
+    q = 0;
+    if let Some((k, v)) = s.split_once('=') { if k == "a" { if v == "b" { q += 1; } } }
+    if q == 1 { m += 2; }
+    let no: String = String::from("ab");
+    q = 0;
+    if let Some((k, v)) = no.split_once('=') { q += 1; } else { q += 4; }
+    if q == 4 { m += 4; }
+    let p: Option<(&str, &str)> = s.split_once('=');
+    q = 0;
+    if let Some((k, v)) = p { if k == "a" { if v == "b" { q += 1; } } }
+    if q == 1 { m += 8; }
+    let f = SP { name: String::from("x=y") };
+    q = 0;
+    if let Some((k, v)) = f.name.rsplit_once('=') { if k == "x" { if v == "y" { q += 8; } } }
+    if q == 8 { m += 16; }
+    q = 0;
+    if s.split_once('=').is_some_and(|(k, v)| k == "a" && v == "b") { q += 1; }
+    if q == 1 { m += 32; }
+    q = 0;
+    if no.split_once('=').is_none() { q += 2; }
+    if q == 2 { m += 64; }
+    q = 0;
+    if s.split_once('=').is_none_or(|(k, v)| k == "a") { q += 4; }
+    if q == 4 { m += 128; }
+    let (ka, va) = s.split_once('=').unwrap_or(("x", "y"));
+    q = 0;
+    if ka == "a" { if va == "b" { q += 1; } }
+    if q == 1 { m += 256; }
+    let two: String = String::from("a=b=c");
+    let (kb, vb) = two.rsplit_once('=').unwrap_or(("x", "y"));
+    q = 0;
+    if kb == "a=b" { if vb == "c" { q += 1; } }
+    if q == 1 { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("hello");
+    let v: i32 = match s.chars().next().map(|c| { if c == 'h' { panic!("charmap"); } (c as i32) - 100 }) {
+        Some(x) => x,
+        None => -1,
+    };
+    v + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = String::from("hello");
+    if let Some(c) = s.chars().next() {
+        if c == 'h' { panic!("ifletchar"); }
+    }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchif.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchif.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 262143 1023 2047 262143 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_iter_multi_bounds_map_rustc_parity() {
+    let src = r##"
+struct SC {
+    xs: Vec<i32>,
+    names: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c0: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r0: i32 = 0;
+    for x in c0.iter().skip(1).skip(2) { r0 = r0 * 10 + x; }
+    if r0 == 456 { m += 1; }
+    let c1: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r1: i32 = 0;
+    for x in c1.iter().take(5).skip(1).take(3) { r1 = r1 * 10 + x; }
+    if r1 == 234 { m += 2; }
+    let c2: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r2: i32 = 0;
+    for x in c2.iter().skip(1).take(2).skip(1) { r2 = r2 * 10 + x; }
+    if r2 == 3 { m += 4; }
+    let c3: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r3: i32 = 0;
+    for x in c3.iter().take(4).take(2) { r3 = r3 * 10 + x; }
+    if r3 == 12 { m += 8; }
+    let c4: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r4: i32 = 0;
+    for x in c4.iter().skip(1).rev().skip(2) { r4 = r4 * 10 + x; }
+    if r4 == 432 { m += 16; }
+    let c5: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r5: i32 = 0;
+    for x in c5.iter().skip(2).rev().skip(1) { r5 = r5 * 10 + x; }
+    if r5 == 543 { m += 32; }
+    let c6: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r6: i32 = 0;
+    for x in c6.iter().take(4).skip(1).rev() { r6 = r6 * 10 + x; }
+    if r6 == 432 { m += 64; }
+    let c7: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r7: i32 = 0;
+    for (i, x) in c7.iter().skip(1).enumerate().skip(2) { r7 = r7 * 100 + i as i32 * 10 + x; }
+    if r7 == 243546 { m += 128; }
+    let c8: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r8: i32 = 0;
+    for (i, x) in c8.iter().enumerate().skip(1).skip(2) { r8 = r8 * 100 + i as i32 * 10 + x; }
+    if r8 == 344556 { m += 256; }
+    let c9: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r9: i32 = 0;
+    for (i, x) in c9.iter().take(5).enumerate().take(2) { r9 = r9 * 100 + i as i32 * 10 + x; }
+    if r9 == 112 { m += 512; }
+    let c10: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r10: i32 = 0;
+    for (i, x) in c10.iter().skip(1).rev().enumerate().skip(1) { r10 = r10 * 100 + i as i32 * 10 + x; }
+    if r10 == 15243342 { m += 1024; }
+    let c11: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r11: i32 = 0;
+    for (i, x) in c11.iter().take(4).enumerate().rev().skip(1) { r11 = r11 * 100 + i as i32 * 10 + x; }
+    if r11 == 231201 { m += 2048; }
+    let c12: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r12: i32 = 0;
+    for x in c12.iter().skip(9).take(2) { r12 += x; }
+    if r12 == 0 { m += 4096; }
+    let c13: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r13: i32 = 0;
+    for x in c13.iter().take(0).skip(1) { r13 += x; }
+    if r13 == 0 { m += 8192; }
+    let c14: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r14: i32 = 0;
+    for x in c14.iter().skip(1).skip(1).skip(1).take(2) { r14 += x; }
+    if r14 == 9 { m += 16384; }
+    let c15: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r15: i32 = 0;
+    for x in c15.iter().take(3).skip(1).rev().take(2) { r15 += x; }
+    if r15 == 5 { m += 32768; }
+    let c16: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r16: i32 = 0;
+    for x in c16.iter().rev().take(5).rev().skip(1) { r16 = r16 * 10 + x; }
+    if r16 == 3456 { m += 65536; }
+    let c17: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r17: i32 = 0;
+    for x in c17.iter().skip(1).take(4).rev().skip(1).take(2) { r17 += x; }
+    if r17 == 7 { m += 131072; }
+    let c18: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r18: i32 = 0;
+    for (i, x) in c18.iter().enumerate().rev().skip(1).take(2) { r18 += i as i32 * 10 + x; }
+    if r18 == 79 { m += 262144; }
+    let c19: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r19: i32 = 0;
+    for (i, x) in c19.iter().take(5).skip(1).enumerate().rev().skip(1) { r19 += i as i32 * 10 + x; }
+    if r19 == 39 { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c100: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r100: i32 = 0;
+    for x in c100.iter().map(|x| *x * 2).take(2) { r100 = r100 * 10 + x; }
+    if r100 == 240 { m += 1; }
+    let c101: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r101: i32 = 0;
+    for x in c101.iter().map(|x| *x * 2).skip(1).take(2) { r101 = r101 * 10 + x; }
+    if r101 == 460 { m += 2; }
+    let c102: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r102: i32 = 0;
+    for x in c102.iter().take(3).map(|x| *x * 2) { r102 = r102 * 10 + x; }
+    if r102 == 2460 { m += 4; }
+    let c103: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r103: i32 = 0;
+    for x in c103.iter().skip(1).map(|x| *x * 2) { r103 = r103 * 10 + x; }
+    if r103 == 46900 { m += 8; }
+    let c104: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r104: i32 = 0;
+    for x in c104.iter().map(|x| *x * 2).skip(1).rev() { r104 = r104 * 10 + x; }
+    if r104 == 108640 { m += 16; }
+    let c105: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r105: i32 = 0;
+    for x in c105.iter().map(|x| *x * 2).rev().take(2) { r105 = r105 * 10 + x; }
+    if r105 == 1080 { m += 32; }
+    let c106: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r106: i32 = 0;
+    for x in c106.iter().take(3).map(|x| *x * 3).rev() { r106 = r106 * 10 + x; }
+    if r106 == 9630 { m += 64; }
+    let c107: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r107: i32 = 0;
+    for x in c107.iter().skip(2).rev().map(|x| *x * 2).take(2) { r107 = r107 * 10 + x; }
+    if r107 == 1080 { m += 128; }
+    let c108: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r108: i32 = 0;
+    for x in c108.iter().map(|x| *x * 2).take(0) { r108 += x; }
+    if r108 == 0 { m += 256; }
+    let c109: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r109: i32 = 0;
+    for x in c109.iter().map(|x| *x * 2).skip(9) { r109 += x; }
+    if r109 == 0 { m += 512; }
+    let c110: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r110: i32 = 0;
+    for x in c110.iter().map(|x| *x * 2).map(|x| x * 3).skip(1).take(2) { r110 += x; }
+    if r110 == 300 { m += 1024; }
+    let c111: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r111: i32 = 0;
+    for x in c111.iter().take(4).skip(1).map(|x| *x * 2).take(2) { r111 += x; }
+    if r111 == 100 { m += 2048; }
+    let c112: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r112: i32 = 0;
+    for (i, x) in c112.iter().map(|x| *x * 2).enumerate() { r112 = r112 * 100 + i as i32 * 10 + x; }
+    if r112 == 2050811140 { m += 4096; }
+    let c113: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r113: i32 = 0;
+    for (i, x) in c113.iter().map(|x| *x * 2).enumerate().skip(1) { r113 = r113 * 100 + i as i32 * 10 + x; }
+    if r113 == 50811140 { m += 8192; }
+    let c114: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r114: i32 = 0;
+    for (i, x) in c114.iter().map(|x| *x * 2).enumerate().take(2) { r114 = r114 * 100 + i as i32 * 10 + x; }
+    if r114 == 2050 { m += 16384; }
+    let c115: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r115: i32 = 0;
+    for (i, x) in c115.iter().take(3).map(|x| *x * 2).enumerate().rev() { r115 = r115 * 100 + i as i32 * 10 + x; }
+    if r115 == 805020 { m += 32768; }
+    let c116: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r116: i32 = 0;
+    for (i, x) in c116.iter().map(|x| *x * 2).skip(1).enumerate() { r116 += i as i32 * 10 + x; }
+    if r116 == 340 { m += 65536; }
+    let c117: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r117: i32 = 0;
+    for (i, x) in c117.iter().map(|x| *x * 2).enumerate().skip(1).take(2) { r117 += i as i32 * 10 + x; }
+    if r117 == 130 { m += 131072; }
+    let c118: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r118: i32 = 0;
+    for (i, x) in c118.iter().skip(1).map(|x| *x * 2).enumerate().rev() { r118 += i as i32 * 10 + x; }
+    if r118 == 340 { m += 262144; }
+    let c119: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r119: i32 = 0;
+    for (i, x) in c119.iter().rev().map(|x| *x * 2).enumerate().take(2) { r119 += i as i32 * 10 + x; }
+    if r119 == 190 { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let a: Vec<i32> = vec![1, 2];
+    let b: Vec<i32> = vec![3, 4, 5];
+    let mut m: i32 = 0;
+    if true { m += 1; }
+    let mut r: i32 = 0;
+    for x in a.iter().chain(b.iter()).skip(1).skip(2) { r = r * 10 + *x; }
+    if r == 45 { m += 2; }
+    r = 0;
+    for x in a.iter().chain(b.iter()).take(4).skip(1).take(2) { r = r * 10 + *x; }
+    if r == 23 { m += 4; }
+    r = 0;
+    for x in a.iter().chain(b.iter()).rev().skip(1).skip(2) { r = r * 10 + *x; }
+    if r == 21 { m += 8; }
+    let mut s: i32 = 0;
+    for x in a.iter().chain(b.iter()).map(|x| *x * 2).skip(1).take(2) { s += x; }
+    if s == 10 { m += 16; }
+    let mut ri: i32 = 0;
+    for (i, x) in a.iter().chain(b.iter()).map(|x| *x * 2).enumerate().skip(2) { ri += i as i32 * 10 + x; }
+    if ri == 114 { m += 32; }
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd"), String::from("eeeee")];
+    let mut rl: i32 = 0;
+    for x in sv.iter().skip(1).skip(1).take(2) { rl += x.len() as i32; }
+    if rl == 7 { m += 64; }
+    let mut ri2: i32 = 0;
+    for (i, x) in sv.iter().enumerate().skip(1).take(2) { ri2 += i as i32 * 10 + x.len() as i32; }
+    if ri2 == 35 { m += 128; }
+    let st = SC { xs: vec![10, 20, 30, 40, 50], names: vec![String::from("p"), String::from("qq"), String::from("rrr")] };
+    let mut rf: i32 = 0;
+    for x in st.xs.iter().skip(1).take(2) { rf = rf * 10 + *x; }
+    if rf == 230 { m += 256; }
+    let mut rf2: i32 = 0;
+    for (i, x) in st.xs.iter().map(|x| *x * 2).skip(1).enumerate().rev() { rf2 += i as i32 * 100 + x; }
+    if rf2 == 880 { m += 512; }
+    let mut rn: i32 = 0;
+    for x in st.names.iter().skip(1).rev() { rn += x.len() as i32; }
+    if rn == 5 { m += 1024; }
+    let mut rq: i32 = 0;
+    for x in st.xs.iter().rev().skip(1).map(|x| *x * 2).take(2) { rq += x; }
+    if rq == 140 { m += 2048; }
+    let mut rm: i32 = 0;
+    for x in st.xs.iter().map(|x| *x * 2).skip(1).skip(1).take(2).rev() { rm = rm * 10 + x; }
+    if rm == 860 { m += 4096; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r: i32 = 0;
+    for x in v.iter().skip(1).skip(2).map(|x| { if *x == 5 { panic!("mapskip"); } x }) {
+        r += x;
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20, 30, 40];
+    let mut r: i32 = 0;
+    for (i, x) in v.iter().take(3).map(|x| *x * 2).enumerate().rev() {
+        if i == 1 { panic!("enumrev"); }
+        r += x;
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("formulti.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("formulti.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1048575 1048575 8191 1048575 1048575 8191 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_iter_filter_bounds_rustc_parity() {
+    let src = r##"
+struct SF {
+    xs: Vec<i32>,
+    names: Vec<String>,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c0: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r0: i32 = 0;
+    for x in c0.iter().filter(|x| **x % 2 == 1).take(2) { r0 = r0 * 13 + x; }
+    if r0 == 16 { m += 1; }
+    let c1: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r1: i32 = 0;
+    for x in c1.iter().take(3).filter(|x| **x % 2 == 1) { r1 = r1 * 13 + x; }
+    if r1 == 16 { m += 2; }
+    let c2: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r2: i32 = 0;
+    for x in c2.iter().skip(1).filter(|x| **x % 2 == 1) { r2 = r2 * 13 + x; }
+    if r2 == 44 { m += 4; }
+    let c3: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r3: i32 = 0;
+    for x in c3.iter().filter(|x| **x % 2 == 1).skip(1) { r3 = r3 * 13 + x; }
+    if r3 == 44 { m += 8; }
+    let c4: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let mut r4: i32 = 0;
+    for x in c4.iter().filter(|x| **x % 2 == 1).skip(1).take(2) { r4 = r4 * 13 + x; }
+    if r4 == 44 { m += 16; }
+    let c5: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let mut r5: i32 = 0;
+    for x in c5.iter().take(5).filter(|x| **x % 2 == 1).take(2) { r5 = r5 * 13 + x; }
+    if r5 == 16 { m += 32; }
+    let c6: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let mut r6: i32 = 0;
+    for x in c6.iter().filter(|x| **x > 1).skip(1).filter(|x| **x % 2 == 1) { r6 = r6 * 13 + x; }
+    if r6 == 579 { m += 64; }
+    let c7: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r7: i32 = 0;
+    for x in c7.iter().filter(|x| **x % 2 == 1).take(0) { r7 = r7 * 13 + x; }
+    if r7 == 0 { m += 128; }
+    let c8: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r8: i32 = 0;
+    for x in c8.iter().filter(|x| **x % 2 == 1).take(10) { r8 = r8 * 13 + x; }
+    if r8 == 213 { m += 256; }
+    let c9: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r9: i32 = 0;
+    for x in c9.iter().filter(|x| **x % 2 == 1).skip(9) { r9 = r9 * 13 + x; }
+    if r9 == 0 { m += 512; }
+    let c10: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r10: i32 = 0;
+    for x in c10.iter().filter(|x| **x % 2 == 1).skip(1).skip(2) { r10 = r10 * 13 + x; }
+    if r10 == 0 { m += 1024; }
+    let c11: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r11: i32 = 0;
+    for x in c11.iter().filter(|x| **x % 2 == 1).take(4).take(2) { r11 = r11 * 13 + x; }
+    if r11 == 16 { m += 2048; }
+    let c12: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r12: i32 = 0;
+    for x in c12.iter().filter(|x| **x > 1).map(|x| *x * 2).skip(1).map(|x| x + 1) { r12 = r12 * 13 + x; }
+    if r12 == 17056 { m += 4096; }
+    let c13: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r13: i32 = 0;
+    for x in c13.iter().map(|x| *x * 10).filter(|x| *x % 20 == 10).skip(1) { r13 = r13 * 13 + x; }
+    if r13 == 440 { m += 8192; }
+    let c14: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r14: i32 = 0;
+    for x in c14.iter().filter(|x| **x % 2 == 0).map(|x| *x * 10).take(2) { r14 = r14 * 13 + x; }
+    if r14 == 300 { m += 16384; }
+    let c15: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r15: i32 = 0;
+    for (i, x) in c15.iter().filter(|x| **x % 20 == 0).enumerate() { r15 = r15 * 13 + i as i32 * 10 + x; }
+    if r15 == 4110 { m += 32768; }
+    let c16: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r16: i32 = 0;
+    for (i, x) in c16.iter().filter(|x| **x % 20 == 0).enumerate().skip(1) { r16 = r16 * 13 + i as i32 * 10 + x; }
+    if r16 == 730 { m += 65536; }
+    let c17: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r17: i32 = 0;
+    for (i, x) in c17.iter().filter(|x| **x % 20 == 0).enumerate().take(2) { r17 = r17 * 13 + i as i32 * 10 + x; }
+    if r17 == 310 { m += 131072; }
+    let c18: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r18: i32 = 0;
+    for (i, x) in c18.iter().filter(|x| **x % 20 == 0).enumerate().take(2).skip(1) { r18 = r18 * 13 + i as i32 * 10 + x; }
+    if r18 == 50 { m += 262144; }
+    let c19: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r19: i32 = 0;
+    for (i, x) in c19.iter().take(4).filter(|x| **x % 20 == 0).enumerate() { r19 = r19 * 13 + i as i32 * 10 + x; }
+    if r19 == 310 { m += 524288; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let c100: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r100: i32 = 0;
+    for x in c100.iter().map(|x| *x * 10).filter(|x| *x % 20 == 10).take(1) { r100 = r100 * 13 + x; }
+    if r100 == 10 { m += 1; }
+    let c101: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r101: i32 = 0;
+    for (i, x) in c101.iter().filter(|x| **x % 2 == 0).map(|x| *x + 1).enumerate() { r101 = r101 * 13 + i as i32 * 10 + x; }
+    if r101 == 729 { m += 2; }
+    let c102: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r102: i32 = 0;
+    for (i, x) in c102.iter().filter(|x| **x % 2 == 0).map(|x| *x * 10).enumerate().take(2) { r102 = r102 * 13 + i as i32 * 10 + x; }
+    if r102 == 310 { m += 4; }
+    let c103: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r103: i32 = 0;
+    for (i, x) in c103.iter().filter(|x| **x % 20 == 0).step_by(2).enumerate() { r103 = r103 * 13 + i as i32 * 10 + x; }
+    if r103 == 330 { m += 8; }
+    let c104: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r104: i32 = 0;
+    for x in c104.iter().filter(|x| **x % 2 == 1).step_by(2) { r104 = r104 * 13 + x; }
+    if r104 == 18 { m += 16; }
+    let c105: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r105: i32 = 0;
+    for x in c105.iter().step_by(2).filter(|x| **x > 1) { r105 = r105 * 13 + x; }
+    if r105 == 44 { m += 32; }
+    let c106: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r106: i32 = 0;
+    for x in c106.iter().step_by(2).map(|x| *x * 10).filter(|x| *x > 10) { r106 = r106 * 13 + x; }
+    if r106 == 440 { m += 64; }
+    let c107: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r107: i32 = 0;
+    for (i, x) in c107.iter().filter(|x| **x % 2 == 1).map(|x| *x * 10).step_by(2).enumerate() { r107 = r107 * 13 + i as i32 * 10 + x; }
+    if r107 == 190 { m += 128; }
+    let c108: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r108: i32 = 0;
+    for x in c108.iter().filter(|x| **x % 2 == 1).rev() { r108 = r108 * 13 + x; }
+    if r108 == 885 { m += 256; }
+    let c109: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r109: i32 = 0;
+    for x in c109.iter().rev().filter(|x| **x % 2 == 1) { r109 = r109 * 13 + x; }
+    if r109 == 885 { m += 512; }
+    let c110: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r110: i32 = 0;
+    for x in c110.iter().map(|x| *x * 2).filter(|x| *x > 3).rev() { r110 = r110 * 13 + x; }
+    if r110 == 366136 { m += 1024; }
+    let c111: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r111: i32 = 0;
+    for x in c111.iter().filter(|x| **x % 2 == 1).map(|x| *x * 3).filter(|x| *x > 3) { r111 = r111 * 13 + x; }
+    if r111 == 132 { m += 2048; }
+    let c112: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r112: i32 = 0;
+    for x in c112.iter().filter(|x| **x % 2 == 0).filter(|x| **x > 1).skip(1).take(2) { r112 = r112 * 13 + x; }
+    if r112 == 58 { m += 4096; }
+    let c113: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r113: i32 = 0;
+    for x in c113.iter().map(|x| *x * 10).filter(|x| *x % 20 == 10).map(|x| x + 1).take(2) { r113 = r113 * 13 + x; }
+    if r113 == 174 { m += 8192; }
+    let c114: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let mut r114: i32 = 0;
+    for x in c114.iter().filter(|x| **x % 2 == 1).skip(1).filter(|x| **x > 3).take(2) { r114 = r114 * 13 + x; }
+    if r114 == 72 { m += 16384; }
+    let c115: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r115: i32 = 0;
+    for (i, x) in c115.iter().filter(|x| **x % 20 == 0).map(|x| *x + 5).take(2).enumerate() { r115 = r115 * 13 + i as i32 * 10 + x; }
+    if r115 == 380 { m += 32768; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if true { m += 1; }
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut cnt: i32 = 0;
+    let mut r: i32 = 0;
+    for x in v.iter().filter(|x| { cnt += 1; **x % 2 == 1 }).take(2) { r = r * 10 + x; }
+    if r == 13 && cnt == 3 { m += 2; }
+    let mut cnt2: i32 = 0;
+    let mut r2: i32 = 0;
+    for x in v.iter().map(|x| { cnt2 += 1; *x * 2 }).filter(|x| *x > 6).take(1) { r2 += x; }
+    if r2 == 8 && cnt2 == 4 { m += 4; }
+    let mut r3: i32 = 0;
+    for x in v.iter().filter(|x| { if **x == 5 { panic!("late"); } **x % 2 == 1 }).take(2) { r3 = r3 * 10 + x; }
+    if r3 == 13 { m += 8; }
+    let a: Vec<i32> = vec![1, 2, 3];
+    let b: Vec<i32> = vec![4, 5, 6];
+    let mut r4: i32 = 0;
+    for x in a.iter().chain(b.iter()).filter(|x| **x % 2 == 1).skip(1) { r4 = r4 * 10 + *x; }
+    if r4 == 35 { m += 16; }
+    let sv: Vec<String> = vec![String::from("a"), String::from("bb"), String::from("ccc"), String::from("dddd")];
+    let mut r5: i32 = 0;
+    for s in sv.iter().filter(|s| s.len() > 1).take(2) { r5 = r5 * 10 + s.len() as i32; }
+    if r5 == 23 { m += 32; }
+    let st = SF { xs: vec![10, 15, 20, 25, 30], names: vec![String::from("a"), String::from("bb"), String::from("ccc")] };
+    let mut r6: i32 = 0;
+    for (i, x) in st.xs.iter().filter(|x| **x % 10 == 5).enumerate().skip(1) { r6 = r6 * 100 + i as i32 * 10 + *x; }
+    if r6 == 35 { m += 64; }
+    let mut r7: i32 = 0;
+    for s in st.names.iter().filter(|s| s.len() >= 2).take(1) { r7 = s.len() as i32; }
+    if r7 == 2 { m += 128; }
+    let mut r8: i32 = 0;
+    for x in v.iter().filter(|x| **x % 2 == 1).skip(1).take(3) {
+        if *x == 5 { continue; }
+        if *x == 9 { break; }
+        r8 = r8 * 10 + *x;
+    }
+    if r8 == 3 { m += 256; }
+    let ev: Vec<i32> = vec![10, 20, 30, 40, 50];
+    let mut r9: i32 = 0;
+    for (i, x) in ev.iter().filter(|x| **x % 20 == 0).enumerate() {
+        if i == 1 { break; }
+        r9 = r9 * 10 + i as i32 + *x;
+    }
+    if r9 == 20 { m += 512; }
+    let mut r10: i32 = 0;
+    for x in v.iter().filter(|x| **x % 2 == 1).step_by(2) { r10 = r10 * 10 + x; }
+    if r10 == 15 { m += 1024; }
+    let mut r11: i32 = 0;
+    for x in v.iter().step_by(2).filter(|x| **x > 1) { r11 = r11 * 10 + x; }
+    if r11 == 35 { m += 2048; }
+    let mut cnt3: i32 = 0;
+    let mut r12: i32 = 0;
+    for x in v.iter().map(|x| { cnt3 += 1; *x * 10 }).filter(|x| *x % 20 == 10).skip(1) { r12 = r12 * 10 + x; }
+    if r12 == 350 && cnt3 == 6 { m += 4096; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3, 4, 5, 6];
+    let mut r: i32 = 0;
+    for x in v.iter().filter(|x| { if **x == 3 { panic!("fpred"); } **x % 2 == 1 }).take(2) {
+        r = r * 10 + x;
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20, 30, 40, 50, 60];
+    let mut r: i32 = 0;
+    for (i, x) in v.iter().filter(|x| **x % 20 == 0).enumerate().take(3) {
+        if i == 1 { panic!("fbody"); }
+        r = r * 100 + i as i32 * 10 + x;
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forfilter.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forfilter.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1048575 65535 8191 1048575 65535 8191 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_struct_adapters_rustc_parity() {
+    let src = r##"
+#[derive(Default, PartialEq, Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Default)]
+struct Q {
+    name: String,
+    v: i32,
+}
+
+struct P64 {
+    a: i64,
+    b: i32,
+}
+
+struct PF {
+    v: f64,
+}
+
+enum K {
+    A(i32),
+    B,
+}
+
+fn mkp(n: i32) -> P {
+    let o: Option<P> = Some(P { x: n + 1, y: (n + 1) * 2 + 1 });
+    let p: P = o.unwrap();
+    p
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: P = P { x: 3, y: 4 };
+    if o.x == 3 { m += 1; }
+    let op: Option<P> = Some(P { x: 5, y: 7 });
+    let p: P = op.unwrap();
+    if p.x == 5 && p.y == 7 { m += 2; }
+    let oe: Option<P> = Some(P { x: 6, y: 1 });
+    let pe: P = oe.expect("x");
+    if pe.x == 6 && pe.y == 1 { m += 4; }
+    let on: Option<P> = None;
+    let d: P = P { x: 9, y: 3 };
+    let pd: P = on.unwrap_or(d);
+    if pd.x == 9 && pd.y == 3 { m += 8; }
+    let os: Option<P> = Some(P { x: 4, y: 6 });
+    let d2: P = P { x: 9, y: 3 };
+    let ps: P = os.unwrap_or(d2);
+    if ps.x == 4 && ps.y == 6 { m += 16; }
+    let oz: Option<P> = None;
+    let pz: P = oz.unwrap_or_default();
+    if pz.x == 0 && pz.y == 0 { m += 32; }
+    let oq: Option<Q> = Some(Q { name: String::from("hi"), v: 4 });
+    let q: Q = oq.unwrap();
+    if q.name == "hi" && q.v == 4 { m += 64; }
+    let oqn: Option<Q> = None;
+    let qn: Q = oqn.unwrap_or_default();
+    if qn.name.len() == 0 && qn.v == 0 { m += 128; }
+    let p2: P = mkp(7);
+    if p2.x == 8 && p2.y == 17 { m += 256; }
+    let oq2: Option<Q> = Some(Q { name: String::from("keep"), v: 2 });
+    let fq: Option<Q> = oq2.filter(|q| q.name.len() == 4);
+    let mut got: i32 = 0;
+    if let Some(q2) = fq { if q2.name == "keep" { got = q2.v; } }
+    if got == 2 { m += 512; }
+    let o64: Option<P64> = Some(P64 { a: 5000000000, b: 7 });
+    let p64: P64 = o64.unwrap();
+    if p64.a == 5000000000 && p64.b == 7 { m += 1024; }
+    let of: Option<PF> = Some(PF { v: 2.5 });
+    let pf: PF = of.unwrap();
+    if pf.v == 2.5 { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = Some(P { x: 5, y: 7 });
+    let m1: Option<i32> = op.map(|p| p.x + p.y);
+    if m1 == Some(12) { m += 1; }
+    let on: Option<P> = None;
+    let m2: Option<i32> = on.map(|p| p.x + p.y);
+    if m2 == None { m += 2; }
+    let oq: Option<Q> = Some(Q { name: String::from("hi"), v: 1 });
+    let m3: Option<String> = oq.map(|q| format!("{}!", q.name));
+    if m3 == Some(String::from("hi!")) { m += 4; }
+    let m4 = op.map(|p| p.x * 2);
+    if m4 == Some(10) { m += 8; }
+    let mb: Option<bool> = op.map(|p| p.x > 3);
+    let ml: Option<i64> = op.map(|p| p.x as i64 * 3);
+    if mb == Some(true) && ml == Some(15) { m += 16; }
+    let oq3: Option<Q> = Some(Q { name: String::from("hello"), v: 1 });
+    let ml2: Option<i32> = oq3.map(|q| q.name.len() as i32);
+    if ml2 == Some(5) { m += 32; }
+    let oq4: Option<Q> = Some(Q { name: String::from("abc"), v: 2 });
+    let mc: Option<String> = oq4.map(|q| q.name.clone());
+    if mc == Some(String::from("abc")) { m += 64; }
+    let o3: Option<P> = Some(P { x: 5, y: 1 });
+    let fl1: Option<P> = o3.filter(|p| p.x > 3);
+    if fl1.is_some() { m += 128; }
+    let fl2: Option<P> = o3.filter(|p| p.x > 9);
+    if fl2.is_none() { m += 256; }
+    
+    if o3.filter(|p| p.x == 5).is_some() { m += 512; }
+    
+    if o3.filter(|p| p.x == 9).is_none() { m += 1024; }
+    let fl3 = o3.filter(|p| p.y == 1);
+    let mut gotx: i32 = 0;
+    if let Some(p9) = fl3 { gotx = p9.x; }
+    if gotx == 5 { m += 2048; }
+    let mu: i32 = op.map(|p| p.x + 10).unwrap();
+    if mu == 15 { m += 4096; }
+    let mut rr: i32 = 0;
+    if op.map(|p| p.x) == Some(5) { rr += 1; }
+    if on.map(|p| p.x) == None { rr += 2; }
+    if rr == 3 { m += 8192; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let ok: Option<K> = Some(K::A(4));
+    let km: Option<i32> = ok.map(|k| match k { K::A(v) => v * 2, K::B => 0 });
+    if km == Some(8) { m += 1; }
+    let kb: Option<K> = Some(K::B);
+    let kf: Option<K> = kb.filter(|k| match k { K::B => true, _ => false });
+    if kf.is_some() { m += 2; }
+    let op: Option<P> = Some(P { x: 5, y: 1 });
+    let at: Option<i32> = op.and_then(|p| Some(p.x + 1));
+    if at == Some(6) { m += 4; }
+    let on: Option<P> = None;
+    let at2: Option<i32> = on.and_then(|p| Some(p.x + 1));
+    if at2 == None { m += 8; }
+    let mut cntf: i32 = 0;
+    let on2: Option<P> = None;
+    let mf: Option<P> = on2.filter(|p| { cntf += 1; p.x > 0 });
+    if mf == None && cntf == 0 { m += 16; }
+    let mut cntm: i32 = 0;
+    let on3: Option<P> = None;
+    let mm: Option<i32> = on3.map(|p| { cntm += 1; p.x + 1 });
+    if mm == None && cntm == 0 { m += 32; }
+    let on4: Option<P> = None;
+    let mp: Option<i32> = on4.map(|p| { if p.x == 5 { panic!("lazy-m"); } p.x + 1 });
+    if mp == None { m += 64; }
+    let on5: Option<P> = None;
+    let fp: Option<P> = on5.filter(|p| { if p.x == 5 { panic!("lazy-f"); } true });
+    if fp == None { m += 128; }
+    let mut cntf2: i32 = 0;
+    let osome: Option<P> = Some(P { x: 5, y: 1 });
+    let ffalse: Option<P> = osome.filter(|p| { cntf2 += 1; p.x > 9 });
+    let k: i32 = 1;
+    if ffalse == None && cntf2 == 1 && k == 1 { m += 256; }
+    let fl: Option<P> = osome.filter(|p| p.x == 5);
+    let fl2: Option<P> = fl.filter(|p| p.y == 1);
+    let fmap: Option<i32> = fl2.map(|p| p.x * 2);
+    let fu: i32 = fmap.unwrap();
+    if fu == 10 { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let p: P = o.unwrap();
+    p.x + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    let r: Option<i32> = o.map(|p| { if p.x == 5 { panic!("omap"); } p.x + 1 });
+    r.unwrap() + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstruct.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstruct.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 16383 1023 4095 16383 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_struct_adapters2_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct Q {
+    name: String,
+}
+
+enum K {
+    A(i32),
+    B,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    if o.is_some() { m += 1; }
+    let v1: i32 = o.filter(|p| p.x > 3).map(|p| p.x * 2).unwrap();
+    if v1 == 10 { m += 2; }
+    let v2: i32 = o.filter(|p| p.x > 9).map(|p| p.x * 2).unwrap_or(-1);
+    if v2 == -1 { m += 4; }
+    let mut m1: i32 = 0;
+    if o.filter(|p| p.x > 3).map(|p| p.x * 2) == Some(10) { m += 8; }
+    
+    if o.filter(|p| p.x > 9).map(|p| p.x * 2) == None { m += 16; }
+    
+    if o.filter(|p| p.x > 9).map(|p| p.x * 2).is_none() { m += 32; }
+    
+    if o.filter(|p| p.x > 3).map(|p| p.x * 2).is_some() { m += 64; }
+    let mut cntf: i32 = 0;
+    let v3: i32 = o.filter(|p| p.x > 9).map(|p| { cntf += 10; p.x }).unwrap_or(7);
+    if v3 == 7 && cntf == 0 { m += 128; }
+    let on: Option<P> = None;
+    let v4: i32 = on.filter(|p| { if p.x == 5 { panic!("lazy"); } p.x > 0 }).map(|p| p.x).unwrap_or(3);
+    if v4 == 3 { m += 256; }
+    let ok: Option<K> = Some(K::A(4));
+    if ok.filter(|k| match k { K::A(_) => true, _ => false }).map(|k| match k { K::A(v) => v * 3, K::B => 0 }).unwrap() == 12 { m += 512; }
+    let ok2: Option<K> = Some(K::A(4));
+    let ka: K = ok2.unwrap();
+    if match ka { K::A(v) => v == 4, K::B => false } { m += 1024; }
+    let kb0: Option<K> = Some(K::B);
+    let kb: K = kb0.expect("e");
+    if match kb { K::B => true, K::A(_) => false } { m += 2048; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    let rn: Option<i32> = o.and_then(|_| None);
+    if rn == None { m += 1; }
+    let rn2: Option<i32> = o.and_then(|p| None);
+    if rn2 == None { m += 2; }
+    let q: Option<Q> = Some(Q { name: String::from("hi") });
+    let rs: Option<String> = q.and_then(|p| Some(format!("{}!", p.name)));
+    if rs == Some(String::from("hi!")) { m += 4; }
+    let qn: Option<Q> = None;
+    let rsn: Option<String> = qn.and_then(|p| Some(format!("{}!", p.name)));
+    if rsn == None { m += 8; }
+    let q2: Option<Q> = Some(Q { name: String::from("ab") });
+    let rs2: Option<String> = q2.and_then(|p| Some(p.name.clone()));
+    if rs2 == Some(String::from("ab")) { m += 16; }
+    let q3: Option<Q> = Some(Q { name: String::from("ab") });
+    let rs3: Option<String> = q3.and_then(|_| None);
+    if rs3 == None { m += 32; }
+    let o2: Option<P> = Some(P { x: 2, y: 3 });
+    let m3 = o2.filter(|p| p.x > 1).map(|p| p.x + p.y);
+    if m3 == Some(5) { m += 64; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<K> = None;
+    let k: K = o.unwrap();
+    match k { K::A(v) => v + n, K::B => n }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    o.filter(|p| p.x > 3).map(|p| { if p.x == 5 { panic!("imap"); } p.x }).unwrap() + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstruct2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstruct2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 127 4095 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_struct_adapters3_rustc_parity() {
+    let src = r##"
+#[derive(Default, Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+#[derive(Default, Clone, Copy)]
+enum E2 {
+    A(i32),
+    #[default]
+    B,
+}
+
+#[derive(Clone)]
+enum ES {
+    S(String),
+    N,
+}
+
+#[derive(Default, Clone, Copy)]
+enum U {
+    X,
+    #[default]
+    Y,
+}
+
+fn mkp(x: i32, y: i32) -> P {
+    P { x, y }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 5, y: 7 });
+    let p1: P = o.unwrap_or_else(|| P { x: 1, y: 2 });
+    if p1.x == 5 && p1.y == 7 { m += 1; }
+    let on: Option<P> = None;
+    let p2: P = on.unwrap_or_else(|| P { x: 9, y: 3 });
+    if p2.x == 9 && p2.y == 3 { m += 2; }
+    let d: P = P { x: 4, y: 8 };
+    let p3: P = on.unwrap_or_else(|| d);
+    if p3.x == 4 && p3.y == 8 { m += 4; }
+    let p4: P = on.unwrap_or_else(|| mkp(5, 6));
+    if p4.x == 5 && p4.y == 6 { m += 8; }
+    let mut cnt: i32 = 0;
+    let oc: Option<P> = None;
+    let p5: P = oc.unwrap_or_else(|| { cnt += 1; P { x: n + 2, y: 1 } });
+    if p5.x == n + 2 && p5.y == 1 && cnt == 1 { m += 16; }
+    let mut cnt2: i32 = 0;
+    let os: Option<P> = Some(P { x: 3, y: 4 });
+    let p6: P = os.unwrap_or_else(|| { cnt2 += 1; P { x: 0, y: 0 } });
+    if p6.x == 3 && p6.y == 4 && cnt2 == 0 { m += 32; }
+    let p7: P = os.unwrap_or_else(|| { panic!("never"); P { x: 0, y: 0 } });
+    if p7.x == 3 && p7.y == 4 { m += 64; }
+    let onq: Option<Q> = None;
+    let q1: Q = onq.unwrap_or_else(|| Q { name: String::from("fb"), v: 3 });
+    if q1.name == "fb" && q1.v == 3 { m += 128; }
+    let oq: Option<Q> = Some(Q { name: String::from("ok"), v: 1 });
+    let q2: Q = oq.unwrap_or_else(|| Q { name: String::from("no"), v: 0 });
+    if q2.name == "ok" && q2.v == 1 { m += 256; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let on: Option<E> = None;
+    let e1: E = on.unwrap_or(E::A(7));
+    if match e1 { E::A(v) => v == 7, E::B => false } { m += 1; }
+    let oe: Option<E> = Some(E::A(4));
+    let e2: E = oe.unwrap_or(E::A(7));
+    if match e2 { E::A(v) => v == 4, E::B => false } { m += 2; }
+    let d: E = E::A(9);
+    let e3: E = on.unwrap_or(d);
+    if match e3 { E::A(v) => v == 9, E::B => false } { m += 4; }
+    let e4: E = oe.unwrap_or(d);
+    if match e4 { E::A(v) => v == 4, E::B => false } { m += 8; }
+    let mut cnt: i32 = 0;
+    let e5: E = on.unwrap_or_else(|| { cnt += 1; E::A(8) });
+    if match e5 { E::A(v) => v == 8 && cnt == 1, E::B => false } { m += 16; }
+    let e6: E = oe.unwrap_or_else(|| { panic!("lazy-e"); E::B });
+    if match e6 { E::A(v) => v == 4, E::B => false } { m += 32; }
+    let e7: E = on.unwrap_or_else(|| E::A(6));
+    if match e7 { E::A(v) => v == 6, E::B => false } { m += 64; }
+    let e8: E = on.unwrap_or_else(|| d);
+    if match e8 { E::A(v) => v == 9, E::B => false } { m += 128; }
+    let od: Option<E2> = None;
+    let e9: E2 = od.unwrap_or_default();
+    if match e9 { E2::A(_) => false, E2::B => true } { m += 256; }
+    let ods: Option<E2> = Some(E2::A(11));
+    let e10: E2 = ods.unwrap_or_default();
+    if match e10 { E2::A(v) => v == 11, E2::B => false } { m += 512; }
+    let osn: Option<ES> = None;
+    let es1: ES = osn.unwrap_or(ES::N);
+    let mut okk: bool = false;
+    match es1 { ES::S(s) => { if s == "x" { okk = true; } }, ES::N => { okk = true; } }
+    if okk { m += 1024; }
+    let oss: Option<ES> = Some(ES::S(String::from("hi")));
+    let es2: ES = oss.unwrap_or(ES::N);
+    let mut okk2: bool = false;
+    match es2 { ES::S(s) => { if s == "hi" { okk2 = true; } }, ES::N => {} }
+    if okk2 { m += 2048; }
+    let ou: Option<U> = None;
+    let u1: U = ou.unwrap_or_default();
+    if match u1 { U::X => false, U::Y => true } { m += 4096; }
+    m + n * 0
+}
+
+fn fcheck3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    let r1: Option<i32> = o.and_then(|p| if p.x > 3 { Some(p.x * 2) } else { None });
+    if r1 == Some(10) { m += 1; }
+    let r2: Option<i32> = o.and_then(|p| if p.x > 9 { Some(p.x * 2) } else { None });
+    if r2 == None { m += 2; }
+    let on: Option<P> = None;
+    let r3: Option<i32> = on.and_then(|p| if p.x > 3 { Some(p.x) } else { None });
+    if r3 == None { m += 4; }
+    let r4: Option<i32> = o.and_then(|p| match p.x { 5 => Some(10), _ => None });
+    if r4 == Some(10) { m += 8; }
+    let r5: Option<i32> = o.and_then(|p| match p.x { 4 => Some(10), _ => None });
+    if r5 == None { m += 16; }
+    let r6: Option<i32> = o.and_then(|p| { let y: i32 = p.x + 1; Some(y) });
+    if r6 == Some(6) { m += 32; }
+    let ok: Option<E> = Some(E::A(4));
+    let r7: Option<i32> = ok.and_then(|k| match k { E::A(v) => Some(v * 2), E::B => None });
+    if r7 == Some(8) { m += 64; }
+    let kb: Option<E> = Some(E::B);
+    let r8: Option<i32> = kb.and_then(|k| match k { E::A(v) => Some(v * 2), E::B => None });
+    if r8 == None { m += 128; }
+    let kn: Option<E> = None;
+    let r9: Option<i32> = kn.and_then(|k| match k { E::A(v) => Some(v * 2), E::B => None });
+    if r9 == None { m += 256; }
+    let ok2: Option<E> = Some(E::A(4));
+    let r10: Option<i32> = ok2.and_then(|k| if match k { E::A(_) => true, E::B => false } { Some(7) } else { None });
+    if r10 == Some(7) { m += 512; }
+    let oq: Option<Q> = Some(Q { name: String::from("hi"), v: 1 });
+    let r11: Option<String> = oq.and_then(|p| if p.name.len() == 2 { Some(format!("{}!", p.name)) } else { None });
+    if r11 == Some(String::from("hi!")) { m += 1024; }
+    let mut cnt: i32 = 0;
+    let r12: Option<i32> = on.and_then(|p| { cnt += 1; if p.x > 0 { Some(1) } else { None } });
+    if r12 == None && cnt == 0 { m += 2048; }
+    let mut cnt2: i32 = 0;
+    let r13: Option<i32> = o.and_then(|p| { cnt2 += 1; if p.x > 0 { Some(p.x) } else { None } });
+    if r13 == Some(5) && cnt2 == 1 { m += 4096; }
+    let r14: Option<i32> = on.and_then(|p| { panic!("lazy-block"); Some(p.x) });
+    if r14 == None { m += 8192; }
+    let r15: Option<i32> = on.and_then(|p| if { panic!("lazy-if"); p.x > 0 } { Some(1) } else { None });
+    if r15 == None { m += 16384; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { fcheck3(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let p: P = o.unwrap_or_else(|| { panic!("none-default"); P { x: 1, y: 2 } });
+    p.x + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    let r: Option<i32> = o.and_then(|p| { panic!("andthen"); Some(p.x) });
+    r.unwrap() + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstruct3.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstruct3.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run3(0),e.run(5),e.run2(5),e.run3(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 8191 32767 511 8191 32767 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_iter_named_pipeline_rustc_parity() {
+    let src = r##"
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct SP {
+    name: String,
+    v: i32,
+}
+
+struct B {
+    ps: Vec<P>,
+}
+
+enum E {
+    A(i32),
+    B,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<P> = vec![P { x: 1, y: 2 }, P { x: 3, y: 4 }];
+    let mut r: i32 = 0;
+    for x in v.iter().map(|p| p.x * 10 + p.y) { r = r * 10 + x; }
+    if r == 154 { m += 1; }
+    let mut r: i32 = 0;
+    for p in v.iter().filter(|p| p.x > 2) { r = r * 100 + p.x; }
+    if r == 3 { m += 2; }
+    let v3: Vec<P> = vec![P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }];
+    let mut r: i32 = 0;
+    for x in v3.iter().filter(|p| p.x > 2).map(|p| p.x * 2) { r = r * 10 + x; }
+    if r == 70 { m += 4; }
+    let mut r: i32 = 0;
+    for x in v3.iter().map(|p| p.x * 2).filter(|x| *x > 4) { r = r * 10 + x; }
+    if r == 70 { m += 8; }
+    let sp: Vec<SP> = vec![SP { name: String::from("ab"), v: 2 }, SP { name: String::from("cde"), v: 5 }];
+    let mut r: i32 = 0;
+    for x in sp.iter().map(|p| p.name.len() as i32 * 10 + p.v) { r = r * 100 + x; }
+    if r == 2235 { m += 16; }
+    let ve: Vec<E> = vec![E::A(2), E::B, E::A(5)];
+    let mut r: i32 = 0;
+    for x in ve.iter().map(|e| match e { E::A(v) => *v, E::B => 0 }) { r = r * 10 + x; }
+    if r == 205 { m += 32; }
+    let mut r: i32 = 0;
+    for e in ve.iter().filter(|e| match e { E::A(v) => *v > 3, E::B => false }) {
+        match e { E::A(v) => { r += v; }, E::B => {} }
+    }
+    if r == 5 { m += 64; }
+    let b = B { ps: vec![P { x: 2, y: 1 }, P { x: 4, y: 3 }] };
+    let mut r: i32 = 0;
+    for x in b.ps.iter().map(|p| p.x + 1) { r = r * 10 + x; }
+    if r == 35 { m += 128; }
+    let mut r: i32 = 0;
+    for p in b.ps.iter().filter(|p| p.x > 2) { r = r * 10 + p.x + p.y; }
+    if r == 7 { m += 256; }
+    let v4: Vec<P> = vec![P { x: 1, y: 0 }, P { x: 3, y: 0 }, P { x: 5, y: 0 }, P { x: 7, y: 0 }];
+    let mut r: i32 = 0;
+    for p in v4.iter().filter(|p| p.x > 2).take(2) { r = r * 10 + p.x; }
+    if r == 35 { m += 512; }
+    let mut r: i32 = 0;
+    for (i, p) in v3.iter().filter(|p| p.x > 2).enumerate() { r = r * 100 + i as i32 * 10 + p.x; }
+    if r == 315 { m += 1024; }
+    let v5: Vec<P> = vec![P { x: 1, y: 0 }, P { x: 3, y: 0 }, P { x: 5, y: 0 }, P { x: 7, y: 0 }];
+    let mut r: i32 = 0;
+    for x in v5.iter().filter(|p| p.x > 2).map(|p| p.x * 2).take(2) { r = r * 10 + x; }
+    if r == 70 { m += 2048; }
+    let mut r: i32 = 0;
+    for (i, p) in v5.iter().filter(|p| p.x > 2).enumerate().take(2) { r = r * 100 + i as i32 * 10 + p.x; }
+    if r == 315 { m += 4096; }
+    let v6: Vec<P> = vec![P { x: 2, y: 0 }, P { x: 4, y: 0 }, P { x: 6, y: 0 }];
+    let mut r: i32 = 0;
+    for (i, x) in v6.iter().map(|p| p.x * 2).enumerate().skip(1) { r = r * 100 + i as i32 * 10 + x; }
+    if r == 1832 { m += 8192; }
+    let vev: Vec<P> = vec![P { x: 1, y: 0 }, P { x: 2, y: 0 }, P { x: 3, y: 0 }, P { x: 4, y: 0 }];
+    let mut r: i32 = 0;
+    for p in vev.iter().filter(|p| p.x % 2 == 0).rev() { r = r * 10 + p.x; }
+    if r == 42 { m += 16384; }
+    let v7: Vec<P> = vec![P { x: 10, y: 0 }, P { x: 20, y: 0 }, P { x: 30, y: 0 }, P { x: 40, y: 0 }];
+    let mut r: i32 = 0;
+    for x in v7.iter().skip(1).map(|p| p.x + 1).take(2) { r = r * 100 + x; }
+    if r == 2131 { m += 32768; }
+    let v8: Vec<P> = vec![P { x: 1, y: 0 }, P { x: 2, y: 0 }, P { x: 3, y: 0 }, P { x: 4, y: 0 }];
+    let mut r: i32 = 0;
+    for p in v8.iter().take(3).filter(|p| p.x % 2 == 1) { r = r * 10 + p.x; }
+    if r == 13 { m += 65536; }
+    let v9: Vec<P> = vec![P { x: 2, y: 0 }, P { x: 3, y: 0 }];
+    let mut r: i32 = 0;
+    for x in v9.iter().map(|p| p.x * 2).map(|x| x + 1) { r = r * 10 + x; }
+    if r == 57 { m += 131072; }
+    let mut cnt: i32 = 0;
+    let mut r: i32 = 0;
+    for x in v8.iter().map(|p| { cnt += 1; p.x * 10 }).take(2) { r = r * 100 + x; }
+    if r == 1020 && cnt == 2 { m += 262144; }
+    let vn: Vec<P> = vec![P { x: 1, y: 0 }];
+    let mut rn: i32 = 0;
+    for x in vn.iter().map(|p| p.x + n) { rn += x; }
+    if rn == n + 1 { m += 524288; }
+    let mut r: i32 = 0;
+    for x in ve.iter().filter(|e| match e { E::A(v) => *v > 1, E::B => false }).map(|e| match e { E::A(v) => *v, E::B => 0 }) { r = r * 10 + x; }
+    if r == 25 { m += 1048576; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<P> = vec![P { x: 1, y: 2 }, P { x: 5, y: 6 }];
+    let mut r: i32 = 0;
+    for x in v.iter().map(|p| { if p.x == 5 { panic!("mapnamed"); } p.x }) {
+        r += x;
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<P> = vec![P { x: 1, y: 2 }, P { x: 3, y: 4 }, P { x: 5, y: 6 }];
+    let mut r: i32 = 0;
+    for p in v.iter().filter(|p| { if p.x == 3 { panic!("filtnamed"); } p.x > 2 }).take(2) {
+        r += p.x;
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fornamed.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fornamed.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn split_once_map_filter_rustc_parity() {
+    let src = r##"
+struct BS {
+    s: String,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let s: String = String::from("a=b");
+    if s.len() == 3 { m += 1; }
+    let r1: Option<i32> = s.split_once('=').map(|(k, v)| (k.len() + v.len()) as i32);
+    if r1 == Some(2) { m += 2; }
+    let r2 = s.split_once('=').map(|(k, v)| (k.len() as i32) * 10 + v.len() as i32);
+    if r2.unwrap() == 11 { m += 4; }
+    let u1: i32 = s.split_once('=').map(|(k, v)| (k.len() + v.len()) as i32).unwrap();
+    if u1 == 2 { m += 8; }
+    let s2: String = String::from("abc");
+    let u2: i32 = s2.split_once('=').map(|(k, v)| (k.len() + v.len()) as i32).unwrap_or(-7);
+    if u2 == -7 { m += 16; }
+    
+    if s.split_once('=').map(|(k, v)| k.len() as i32) == Some(1) { m += 32; }
+    
+    if s2.split_once('=').map(|(k, v)| k.len() as i32) == None { m += 64; }
+    
+    if s.split_once('=').map(|(k, v)| k.len() as i32).is_some() { m += 128; }
+    
+    if s2.split_once('=').map(|(k, v)| k.len() as i32).is_none() { m += 256; }
+    let ms: Option<String> = s.split_once('=').map(|(k, v)| format!("{}-{}", k, v));
+    if ms == Some(String::from("a-b")) { m += 512; }
+    let ms2 = s.split_once('=').map(|(k, v)| format!("{}{}", v, k));
+    if ms2 == Some(String::from("ba")) { m += 1024; }
+    let w1: Option<i32> = s.split_once('=').map(|(k, _)| k.len() as i32);
+    let w2: Option<i32> = s.split_once('=').map(|(_, v)| v.len() as i32);
+    let w3: Option<i32> = s.split_once('=').map(|_| 5);
+    if w1 == Some(1) && w2 == Some(1) && w3 == Some(5) { m += 2048; }
+    let mb: Option<bool> = s.split_once('=').map(|(k, v)| k.len() < v.len());
+    let ml: Option<i64> = s.split_once('=').map(|(k, v)| (k.len() + v.len()) as i64);
+    if mb == Some(false) && ml == Some(2) { m += 4096; }
+    let mut cnt1: i32 = 0;
+    let rz1: Option<i32> = s2.split_once('=').map(|(k, v)| { cnt1 += 1; (k.len() + v.len()) as i32 });
+    if rz1.is_none() && cnt1 == 0 { m += 8192; }
+    let mut cnt2: i32 = 0;
+    let rz2: Option<i32> = s.split_once('=').map(|(k, v)| { cnt2 += 1; (k.len() + v.len()) as i32 });
+    if rz2 == Some(2) && cnt2 == 1 { m += 16384; }
+    let rf: Option<(&str, &str)> = s.split_once('=').filter(|(k, v)| k.len() == 1);
+    let mut got: i32 = 0;
+    if let Some((k, v)) = rf { if k == "a" && v == "b" { got = 1; } }
+    if got == 1 { m += 32768; }
+    let rf2 = s.split_once('=').filter(|(k, v)| k.len() == 1 && v.len() == 1);
+    let mut got2: i32 = 0;
+    if let Some((k, v)) = rf2 { if k == "a" && v == "b" { got2 = 1; } }
+    if got2 == 1 { m += 65536; }
+    
+    if s.split_once('=').filter(|(k, v)| k.len() == 1 && v.len() == 1).is_some() { m += 131072; }
+    
+    if s.split_once('=').filter(|(k, v)| k.len() == 9).is_none() { m += 262144; }
+    let mut cnt3: i32 = 0;
+    let rf3: Option<(&str, &str)> = s2.split_once('=').filter(|(k, v)| { cnt3 += 1; k.len() == 1 });
+    if rf3.is_none() && cnt3 == 0 { m += 524288; }
+    let mut cnt4: i32 = 0;
+    let rf4: Option<(&str, &str)> = s.split_once('=').filter(|(k, v)| { cnt4 += 1; k.len() == 9 });
+    if rf4.is_none() && cnt4 == 1 { m += 1048576; }
+    let rfm: Option<i32> = s.split_once('=').filter(|(k, v)| k.len() == 1).map(|(k, v)| (k.len() + v.len()) as i32);
+    if rfm == Some(2) { m += 2097152; }
+    let rfm2: i32 = s.split_once('=').filter(|(k, v)| k.len() == 1).map(|(k, v)| (k.len() * 10 + v.len()) as i32).unwrap();
+    if rfm2 == 11 { m += 4194304; }
+    let mut cnt5: i32 = 0;
+    let rfm3: Option<i32> = s2.split_once('=').filter(|(k, v)| { cnt5 += 10; true }).map(|(k, v)| { cnt5 += 1; 5 });
+    if rfm3.is_none() && cnt5 == 0 { m += 8388608; }
+    let mut cnt6: i32 = 0;
+    let rfm4: Option<i32> = s.split_once('=').filter(|(k, v)| { cnt6 += 10; false }).map(|(k, v)| { cnt6 += 1; 5 });
+    if rfm4.is_none() && cnt6 == 10 { m += 16777216; }
+    let s3: String = String::from("a=b=c");
+    let rr: Option<i32> = s3.rsplit_once('=').filter(|(k, v)| k.len() == 3).map(|(k, v)| (k.len() * 10 + v.len()) as i32);
+    if rr == Some(31) { m += 33554432; }
+    let rp: Option<i32> = s2.split_once('=').map(|(k, v)| { panic!("lazy-split"); 5 });
+    if rp.is_none() { m += 67108864; }
+    let bs = BS { s: String::from("x=y") };
+    let fr: Option<i32> = bs.s.split_once('=').map(|(k, v)| (k.len() + v.len()) as i32);
+    if fr == Some(2) { m += 134217728; }
+    let rf5: Option<(&str, &str)> = s2.split_once('=').filter(|(k, v)| true);
+    if rf5.is_none() { m += 268435456; }
+    let ex: i32 = s.split_once('=').map(|(k, v)| (k.len() + v.len()) as i32).expect("ok");
+    if ex == 2 { m += 536870912; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = String::from("a=b");
+    let x: i32 = s.split_once('=').map(|(k, v)| { if k.len() == 1 { panic!("mapsplit"); } 1 }).unwrap();
+    x + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = String::from("a=b");
+    let r: Option<(&str, &str)> = s.split_once('=').filter(|(k, v)| { panic!("filtersplit"); true });
+    if r.is_some() { n + 1 } else { n }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitoncemf.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitoncemf.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1073741823 1073741823 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_struct_logic_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+}
+
+struct Q {
+    name: String,
+    x: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+enum ES {
+    S(String),
+    N,
+}
+
+#[derive(Clone, Copy)]
+enum U {
+    X,
+    Y,
+}
+
+fn mkopt() -> Option<P> {
+    Some(P { x: 6 })
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = None;
+    let r1: Option<P> = o.or_else(|| Some(P { x: 4 }));
+    let mut ok1: bool = false;
+    if let Some(p) = r1 { if p.x == 4 { ok1 = true; } }
+    if ok1 { m += 1; }
+    let os: Option<P> = Some(P { x: 7 });
+    let r2: Option<P> = os.or_else(|| Some(P { x: 4 }));
+    let mut ok2: bool = false;
+    if let Some(p) = r2 { if p.x == 7 { ok2 = true; } }
+    if ok2 { m += 2; }
+    let r3: Option<P> = os.or_else(|| { panic!("lazy-or-else"); Some(P { x: 4 }) });
+    let mut ok3: bool = false;
+    if let Some(p) = r3 { if p.x == 7 { ok3 = true; } }
+    if ok3 { m += 4; }
+    let r4: Option<P> = o.or_else(|| None);
+    if r4.is_none() { m += 8; }
+    let mut cnt: i32 = 0;
+    let r5: Option<P> = o.or_else(|| { cnt += 1; Some(P { x: n + 2 }) });
+    let mut ok5: bool = false;
+    if let Some(p) = r5 { if p.x == n + 2 && cnt == 1 { ok5 = true; } }
+    if ok5 { m += 16; }
+    let dopt: Option<P> = Some(P { x: 8 });
+    let r6: Option<P> = o.or_else(|| dopt);
+    let mut ok6: bool = false;
+    if let Some(p) = r6 { if p.x == 8 { ok6 = true; } }
+    if ok6 { m += 32; }
+    let mut cnt2: i32 = 0;
+    let r7: Option<P> = os.or_else(|| { cnt2 += 1; Some(P { x: 4 }) });
+    let mut ok7: bool = false;
+    if let Some(p) = r7 { if p.x == 7 && cnt2 == 0 { ok7 = true; } }
+    if ok7 { m += 64; }
+    let d: Option<P> = Some(P { x: 4 });
+    let r8: Option<P> = o.or(d);
+    let mut ok8: bool = false;
+    if let Some(p) = r8 { if p.x == 4 { ok8 = true; } }
+    if ok8 { m += 128; }
+    let r9: Option<P> = os.or(d);
+    let mut ok9: bool = false;
+    if let Some(p) = r9 { if p.x == 7 { ok9 = true; } }
+    if ok9 { m += 256; }
+    let r10: Option<P> = o.or(Some(P { x: 5 }));
+    let mut ok10: bool = false;
+    if let Some(p) = r10 { if p.x == 5 { ok10 = true; } }
+    if ok10 { m += 512; }
+    let r11: Option<P> = o.or(mkopt());
+    let mut ok11: bool = false;
+    if let Some(p) = r11 { if p.x == 6 { ok11 = true; } }
+    if ok11 { m += 1024; }
+    let a1: Option<P> = Some(P { x: 2 });
+    let b1: Option<P> = Some(P { x: 6 });
+    let r12: Option<P> = a1.and(b1);
+    let r13: Option<P> = a1.and(o);
+    let r14: Option<P> = o.and(a1);
+    let mut ok12: bool = false;
+    if let Some(p) = r12 { if p.x == 6 && r13.is_none() && r14.is_none() { ok12 = true; } }
+    if ok12 { m += 2048; }
+    let bnone: Option<P> = None;
+    let x1: Option<P> = a1.xor(bnone);
+    let x2: Option<P> = bnone.xor(a1);
+    let x3: Option<P> = a1.xor(b1);
+    let x4: Option<P> = bnone.xor(bnone);
+    let mut ok13: bool = false;
+    if let Some(p) = x1 { if p.x == 2 && x3.is_none() && x4.is_none() { ok13 = true; } }
+    if let Some(p) = x2 { if p.x == 2 { ok13 = true; } else { ok13 = false; } }
+    if ok13 { m += 4096; }
+    let oe: Option<E> = None;
+    let re1: Option<E> = oe.or_else(|| Some(E::A(7)));
+    let mut me1: i32 = 0;
+    if let Some(k) = re1 { match k { E::A(v) => { me1 = v; }, E::B => { me1 = -1; } } }
+    if me1 == 7 { m += 8192; }
+    let de: Option<E> = Some(E::A(4));
+    let re2: Option<E> = oe.or(de);
+    let mut me2: i32 = 0;
+    if let Some(k) = re2 { match k { E::A(v) => { me2 = v; }, E::B => { me2 = -1; } } }
+    if me2 == 4 { m += 16384; }
+    let ee: Option<E> = Some(E::B);
+    let re3: Option<E> = re2.and(ee);
+    let re4: Option<E> = de.xor(ee);
+    let mut me3: i32 = 0;
+    if let Some(k) = re3 { match k { E::B => { me3 += 1; }, E::A(v) => { me3 += v; } } }
+    if let Some(k) = re4 { match k { E::B => { me3 += 0; }, E::A(v) => { me3 += v; } } }
+    let te1: Option<E> = de.and(oe);
+    let te2: Option<E> = de.xor(de);
+    if te1.is_none() { me3 += 10; }
+    if te2.is_none() { me3 += 100; }
+    if me3 == 111 { m += 32768; }
+    let ou: Option<U> = None;
+    let ru: Option<U> = ou.or_else(|| Some(U::Y));
+    let mut mu: i32 = 0;
+    if let Some(u) = ru { match u { U::X => { mu = 0; }, U::Y => { mu = 1; } } }
+    if mu == 1 { m += 65536; }
+    let oq: Option<Q> = None;
+    let rq: Option<Q> = oq.or_else(|| Some(Q { name: String::from("hi"), x: 4 }));
+    let mut okq: bool = false;
+    if let Some(q) = rq { if q.name == "hi" && q.x == 4 { okq = true; } }
+    if okq { m += 131072; }
+    let oes: Option<ES> = None;
+    let res1: Option<ES> = oes.or_else(|| Some(ES::S(String::from("hi"))));
+    let mut mes: i32 = 0;
+    if let Some(k) = res1 { if let ES::S(s) = k { if s == "hi" { mes = 1; } } }
+    if mes == 1 { m += 262144; }
+    let oes2: Option<ES> = None;
+    let des: Option<ES> = Some(ES::S(String::from("yo")));
+    let res2: Option<ES> = oes2.or(des);
+    let mut mes2: i32 = 0;
+    if let Some(k) = res2 { if let ES::S(s) = k { if s == "yo" { mes2 = 1; } } }
+    if mes2 == 1 { m += 524288; }
+    let ru1 = o.or_else(|| Some(P { x: 4 }));
+    let mut oku1: bool = false;
+    if let Some(p) = ru1 { if p.x == 4 { oku1 = true; } }
+    if oku1 { m += 1048576; }
+    let ru2 = o.or(d);
+    let mut oku2: bool = false;
+    if let Some(p) = ru2 { if p.x == 4 { oku2 = true; } }
+    if oku2 { m += 2097152; }
+    let ru3 = a1.and(d);
+    let mut oku3: bool = false;
+    if let Some(p) = ru3 { if p.x == 4 { oku3 = true; } }
+    if oku3 { m += 4194304; }
+    let ru4 = a1.xor(bnone);
+    let mut oku4: bool = false;
+    if let Some(p) = ru4 { if p.x == 2 { oku4 = true; } }
+    if oku4 { m += 8388608; }
+    let rnone: Option<P> = o.or_else(|| None);
+    let rnone2: Option<P> = os.and(o);
+    if rnone.is_none() && rnone2.is_none() { m += 16777216; }
+    
+    if o.or_else(|| Some(P { x: 9 })).is_some() { m += 33554432; }
+    let mut c3: i32 = 0;
+    let rblk: Option<P> = o.or_else(|| { c3 += 1; if c3 > 0 { Some(P { x: 11 }) } else { None } });
+    let mut okb: bool = false;
+    if let Some(p) = rblk { if p.x == 11 && c3 == 1 { okb = true; } }
+    if okb { m += 67108864; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let r: Option<P> = o.or_else(|| { panic!("or_else_panic"); Some(P { x: 1 }) });
+    let p: P = r.unwrap();
+    p.x + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<P> = Some(P { x: 5 });
+    let b: Option<P> = Some(P { x: 1 });
+    let r: Option<P> = a.xor(b);
+    let p: P = r.unwrap();
+    p.x + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optlogic.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optlogic.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "134217727 134217727 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_struct_param_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy, PartialEq)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum E {
+    A(i32),
+    B,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum U {
+    X,
+    Y,
+}
+
+struct H {
+    o: Option<P>,
+}
+
+struct S {
+    v: i32,
+}
+
+impl S {
+    fn take(&self, o: Option<P>) -> i32 {
+        if let Some(p) = o {
+            p.x * 10 + self.v
+        } else {
+            -1
+        }
+    }
+}
+
+fn fp0(o: Option<P>) -> i32 {
+    if let Some(p) = o {
+        p.x
+    } else {
+        -1
+    }
+}
+
+fn fp1(o: Option<P>) -> i32 {
+    if let Some(p) = o {
+        p.x * 10 + p.y
+    } else {
+        -1
+    }
+}
+
+fn fp_match(o: Option<P>) -> i32 {
+    match o {
+        Some(p) => p.x + p.y,
+        None => -1,
+    }
+}
+
+fn fp_adapt(o: Option<P>) -> i32 {
+    let mut m: i32 = 0;
+    if o.is_some() {
+        m += 1;
+    }
+    let v: i32 = o.map(|p| p.x + p.y).unwrap_or(-5);
+    m * 100 + v
+}
+
+fn fp_two(a: Option<P>, b: Option<P>) -> i32 {
+    let mut m: i32 = 0;
+    if let Some(p) = a {
+        m += p.x;
+    }
+    if let Some(q) = b {
+        m += q.x * 10;
+    }
+    m
+}
+
+fn mkp(n: i32) -> Option<P> {
+    if n > 0 {
+        Some(P { x: n, y: 2 })
+    } else {
+        None
+    }
+}
+
+fn passp(o: Option<P>) -> Option<P> {
+    o
+}
+
+fn mutp(mut o: Option<P>) -> Option<P> {
+    let r: Option<P> = o.or_else(|| Some(P { x: 5, y: 0 }));
+    r
+}
+
+fn fq0(o: Option<Q>) -> i32 {
+    if let Some(q) = o {
+        q.name.len() as i32 + q.v
+    } else {
+        -1
+    }
+}
+
+fn fq_oe(o: Option<Q>) -> i32 {
+    let r: Option<Q> = o.or_else(|| Some(Q { name: String::from("fb"), v: 2 }));
+    if let Some(q) = r {
+        q.name.len() as i32 + q.v
+    } else {
+        -1
+    }
+}
+
+fn fe0(o: Option<E>) -> i32 {
+    if let Some(k) = o {
+        match k {
+            E::A(v) => v,
+            E::B => 1,
+        }
+    } else {
+        -1
+    }
+}
+
+fn fu0(o: Option<U>) -> i32 {
+    if let Some(u) = o {
+        match u {
+            U::X => 10,
+            U::Y => 20,
+        }
+    } else {
+        -1
+    }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let r1: i32 = fp0(Some(P { x: 4, y: 3 }));
+    if r1 == 4 { m += 1; }
+    let r2: i32 = fp0(None);
+    if r2 == -1 { m += 2; }
+    let r3: i32 = fp1(Some(P { x: 4, y: 3 }));
+    let r3b: i32 = fp1(None);
+    if r3 == 43 && r3b == -1 { m += 4; }
+    let r4: i32 = fp_match(Some(P { x: 4, y: 3 }));
+    let r4b: i32 = fp_match(None);
+    if r4 == 7 && r4b == -1 { m += 8; }
+    let r5: i32 = fp_adapt(Some(P { x: 3, y: 4 }));
+    let r5b: i32 = fp_adapt(None);
+    if r5 == 107 && r5b == -5 { m += 16; }
+    let op: Option<P> = Some(P { x: 7, y: 2 });
+    let on: Option<P> = None;
+    let r6: i32 = fp0(op);
+    let r7: i32 = fp0(on);
+    if r6 == 7 && r7 == -1 { m += 32; }
+    let r8: i32 = fp1(op);
+    let r9: i32 = fp_match(op);
+    if r8 == 72 && r9 == 9 { m += 64; }
+    let r10: i32 = fp_two(Some(P { x: 2, y: 0 }), Some(P { x: 3, y: 0 }));
+    let r11: i32 = fp_two(None, Some(P { x: 5, y: 0 }));
+    let r12: i32 = fp_two(Some(P { x: 6, y: 0 }), None);
+    if r10 == 32 && r11 == 50 && r12 == 6 { m += 128; }
+    let r13: i32 = fp0(mkp(5));
+    let r14: i32 = fp0(mkp(0));
+    if r13 == 5 && r14 == -1 { m += 256; }
+    let h1 = H { o: Some(P { x: 6, y: 1 }) };
+    let h2 = H { o: None };
+    let r15: i32 = fp0(h1.o) * 100 + fp0(h2.o);
+    if r15 == 599 { m += 512; }
+    let s = S { v: 2 };
+    let r16: i32 = s.take(Some(P { x: 3, y: 0 }));
+    let r17: i32 = s.take(None);
+    if r16 == 32 && r17 == -1 { m += 1024; }
+    let r18: i32 = fp0(mutp(None));
+    let r19: i32 = fp0(mutp(Some(P { x: 3, y: 0 })));
+    if r18 == 5 && r19 == 3 { m += 2048; }
+    let r20: i32 = fq0(Some(Q { name: String::from("abc"), v: 4 }));
+    let r21: i32 = fq0(None);
+    if r20 == 7 && r21 == -1 { m += 4096; }
+    let r22: i32 = fq_oe(Some(Q { name: String::from("hi"), v: 1 }));
+    let r23: i32 = fq_oe(None);
+    if r22 == 3 && r23 == 4 { m += 8192; }
+    let r24: i32 = fe0(Some(E::A(7)));
+    let r25: i32 = fe0(Some(E::B));
+    let r26: i32 = fe0(None);
+    if r24 == 7 && r25 == 1 && r26 == -1 { m += 16384; }
+    let oe1: Option<E> = Some(E::A(9));
+    let oe2: Option<E> = None;
+    let r27: i32 = fe0(oe1) * 100 + fe0(oe2);
+    if r27 == 899 { m += 32768; }
+    let r28: i32 = fu0(Some(U::Y));
+    let r29: i32 = fu0(Some(U::X));
+    let r30: i32 = fu0(None);
+    if r28 == 20 && r29 == 10 && r30 == -1 { m += 65536; }
+    let rp: Option<P> = passp(op);
+    let mut rp_ok: bool = false;
+    if let Some(p) = rp { if p.x == 7 && p.y == 2 { rp_ok = true; } }
+    if rp_ok { m += 131072; }
+    let rpk: i32 = fp0(passp(op)) * 100 + fp0(passp(None));
+    if rpk == 699 { m += 262144; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+
+fn fboom(o: Option<P>) -> i32 {
+    if let Some(p) = o {
+        return p.x;
+    }
+    panic!("none-param");
+    return -1;
+}
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    fboom(None) + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 1 });
+    let v: i32 = o.map(|p| { panic!("map-param"); p.x }).unwrap();
+    v + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optparam.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optparam.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "524287 524287 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn opt_clone_zip_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone)]
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+fn fp0(o: Option<P>) -> i32 {
+    if let Some(p) = o { p.x } else { -1 }
+}
+
+fn fzip_boom(a: Option<P>, b: Option<P>) -> i32 {
+    let r: Option<(P, P)> = a.zip(b);
+    if let Some((p, q)) = r {
+        if p.x == 2 {
+            panic!("zip-bang");
+        }
+        return p.x + q.x;
+    }
+    panic!("zip-none");
+    return -1;
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 4, y: 1 });
+    let r: Option<P> = o.clone();
+    let mut ok0: bool = false;
+    if let Some(p) = r { if p.x == 4 && p.y == 1 { ok0 = true; } }
+    if ok0 { m += 1; }
+    let n2: Option<P> = None;
+    let rn: Option<P> = n2.clone();
+    if rn.is_none() { m += 2; }
+    let o2: Option<P> = Some(P { x: 7, y: 2 });
+    let r2 = o2.clone();
+    let mut ok2: bool = false;
+    if let Some(p) = r2 { if p.x == 7 && p.y == 2 { ok2 = true; } }
+    if ok2 { m += 4; }
+    let cv: i32 = fp0(o2.clone());
+    if cv == 7 { m += 8; }
+    let os: Option<String> = Some(String::from("hi"));
+    let rs: Option<String> = os.clone();
+    let m1: bool = rs == Some(String::from("hi"));
+    let m2: bool = os == Some(String::from("hi"));
+    if m1 && m2 { m += 16; }
+    let os2: Option<String> = Some(String::from("yo"));
+    let rs2 = os2.clone();
+    if rs2 == Some(String::from("yo")) { m += 32; }
+    let q: Option<Q> = Some(Q { name: String::from("abc"), v: 4 });
+    let q2: Option<Q> = q.clone();
+    let mut ok6: bool = false;
+    if let Some(a) = q { if a.name == "abc" && a.v == 4 { ok6 = true; } }
+    if let Some(b) = q2 { if b.name == "abc" && b.v == 4 && ok6 { ok6 = true; } else { ok6 = false; } }
+    if ok6 { m += 64; }
+    let e: Option<E> = Some(E::A(9));
+    let e2: Option<E> = e.clone();
+    let mut ok7: bool = false;
+    if let Some(k) = e2 { if let E::A(v) = k { if v == 9 { ok7 = true; } } }
+    if ok7 { m += 128; }
+    let oi: Option<i32> = Some(5);
+    let ri = oi.clone();
+    if ri == Some(5) { m += 256; }
+    let qn: Option<Q> = None;
+    let qn2: Option<Q> = qn.clone();
+    if qn2.is_none() { m += 512; }
+    let qe: Option<Q> = None;
+    let qe2: Option<Q> = qe.clone();
+    if qe2.is_none() { m += 1024; }
+    m + n * 0
+}
+
+fn fcheck2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<P> = Some(P { x: 2, y: 0 });
+    let b: Option<P> = Some(P { x: 5, y: 1 });
+    let r: Option<(P, P)> = a.zip(b);
+    let mut ok0: bool = false;
+    if let Some((p, q)) = r { if p.x == 2 && q.x == 5 && q.y == 1 { ok0 = true; } }
+    if ok0 { m += 1; }
+    let rl: Option<(P, P)> = a.zip(Some(P { x: 9, y: 3 }));
+    let mut ok1: bool = false;
+    if let Some((p, q)) = rl { if p.x == 2 && q.x == 9 && q.y == 3 { ok1 = true; } }
+    if ok1 { m += 2; }
+    let bn: Option<P> = None;
+    let rn: Option<(P, P)> = a.zip(bn);
+    if rn.is_none() { m += 4; }
+    let an: Option<P> = None;
+    let ran: Option<(P, P)> = an.zip(b);
+    if ran.is_none() { m += 8; }
+    let qa: Option<Q> = Some(Q { name: String::from("hi"), v: 2 });
+    let qb: Option<Q> = Some(Q { name: String::from("xyz"), v: 5 });
+    let rq: Option<(Q, Q)> = qa.zip(qb);
+    let mut ok4: bool = false;
+    if let Some((p, q)) = rq { if p.name.len() as i32 == 2 && p.v == 2 && q.name.len() as i32 == 3 && q.v == 5 { ok4 = true; } }
+    if ok4 { m += 16; }
+    let ea: Option<E> = Some(E::A(2));
+    let eb: Option<E> = Some(E::B);
+    let re: Option<(E, E)> = ea.zip(eb);
+    let mut ok5: i32 = 0;
+    if let Some((x, y)) = re {
+        match x { E::A(v) => { ok5 += v; }, E::B => { ok5 += 100; } }
+        match y { E::A(v) => { ok5 += v * 10; }, E::B => { ok5 += 1; } }
+    }
+    if ok5 == 3 { m += 32; }
+    let a2: Option<P> = Some(P { x: 6, y: 0 });
+    let b2: Option<P> = Some(P { x: 7, y: 0 });
+    let ru = a2.zip(b2);
+    let mut ok6: bool = false;
+    if let Some((p, q)) = ru { if p.x == 6 && q.x == 7 { ok6 = true; } }
+    if ok6 { m += 64; }
+    let qa2: Option<Q> = Some(Q { name: String::from("hi"), v: 2 });
+    let qn: Option<Q> = None;
+    let rqn: Option<(Q, Q)> = qa2.zip(qn);
+    if rqn.is_none() { m += 128; }
+    let si: Option<i32> = Some(2);
+    let sj: Option<i32> = Some(5);
+    let rsi: Option<(i32, i32)> = si.zip(sj);
+    let mut ok8: bool = false;
+    if let Some((x, y)) = rsi { if x + y == 7 { ok8 = true; } }
+    if ok8 { m += 256; }
+    let ra2: Option<(P, P)> = a2.zip(Some(P { x: 8, y: 4 }));
+    let mut ok9: bool = false;
+    if let Some((p, q)) = ra2 { if p.x == 6 && q.x == 8 && q.y == 4 { ok9 = true; } }
+    if ok9 { m += 512; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck2(n) }
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let r: Option<P> = o.clone();
+    let p: P = r.unwrap();
+    p.x + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<P> = Some(P { x: 2, y: 0 });
+    let b: Option<P> = Some(P { x: 5, y: 1 });
+    fzip_boom(a, b) + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optclonezip.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optclonezip.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run2(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 1023 2047 1023 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_call_adapter_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+fn mkp(n: i32) -> Option<P> {
+    if n > 0 { Some(P { x: n, y: 2 }) } else { None }
+}
+
+fn mkq(n: i32) -> Option<Q> {
+    if n > 0 { Some(Q { name: String::from("ab"), v: n }) } else { None }
+}
+
+fn mke(n: i32) -> Option<E> {
+    if n > 0 { Some(E::A(n)) } else { None }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let r0: Option<i32> = mkp(1).map(|p| p.x * 2 + p.y);
+    if r0 == Some(4) { m += 1; }
+    let r1: Option<P> = mkp(1).filter(|p| p.x > 0);
+    let mut ok1: bool = false;
+    if let Some(p) = r1 { if p.x == 1 && p.y == 2 { ok1 = true; } }
+    if ok1 { m += 2; }
+    let r2: Option<i32> = mkp(1).filter(|p| p.x > 5).map(|p| p.x * 2);
+    if r2.is_none() { m += 4; }
+    let u3: i32 = mkp(3).map(|p| p.x * 2).unwrap_or(-1);
+    if u3 == 6 { m += 8; }
+    let u4: i32 = mkp(0).map(|p| p.x * 2).unwrap_or(-1);
+    if u4 == -1 { m += 16; }
+    let u5: i32 = mkp(3).filter(|p| p.x > 2).map(|p| p.x + 1).unwrap_or(-9);
+    if u5 == 4 { m += 32; }
+    let u6: i32 = mkp(1).filter(|p| p.x > 2).map(|p| p.x + 1).unwrap_or(-9);
+    if u6 == -9 { m += 64; }
+    let u7: i32 = mkp(3).map(|p| p.x * 3).unwrap();
+    if u7 == 9 { m += 128; }
+    let u8: i32 = mkp(3).map(|p| p.x * 3).expect("ok");
+    if u8 == 9 { m += 256; }
+    let u9: i32 = mkp(3).map(|p| p.x).unwrap_or_else(|| -5);
+    let u9b: i32 = mkp(0).map(|p| p.x).unwrap_or_else(|| -5);
+    if u9 == 3 && u9b == -5 { m += 512; }
+    let mut ok10: bool = false;
+    if let Some(v) = mkp(4).map(|p| p.x * 2) { if v == 8 { ok10 = true; } }
+    if ok10 { m += 1024; }
+    let r11 = mkp(2).map(|p| p.x + 5);
+    if r11 == Some(7) { m += 2048; }
+    let mut ok12: bool = false;
+    if mkp(2).map(|p| p.x * 2) == Some(4) { ok12 = true; }
+    if ok12 { m += 4096; }
+    let mut ok13: bool = false;
+    if Some(6) == mkp(2).filter(|p| p.x > 1).map(|p| p.x * 3) { ok13 = true; }
+    if ok13 { m += 8192; }
+    
+    if mkp(0).map(|p| p.x).is_none() && mkp(1).map(|p| p.x).is_some() { m += 16384; }
+    let mut c15: i32 = 0;
+    let v15: i32 = mkp(0).map(|p| { c15 += 1; p.x }).unwrap_or(-1);
+    let v15b: i32 = mkp(2).map(|p| { c15 += 10; p.x }).unwrap_or(-1);
+    if v15 == -1 && c15 == 10 && v15b == 2 { m += 32768; }
+    let mut c16: i32 = 0;
+    let r16: Option<P> = mkp(0).filter(|p| { c16 += 1; p.x > 0 });
+    let mut c16b: i32 = 0;
+    let r16b: Option<P> = mkp(2).filter(|p| { c16b += 1; p.x > 5 });
+    if r16.is_none() && c16 == 0 && r16b.is_none() && c16b == 1 { m += 65536; }
+    let r17: Option<i32> = mkq(2).filter(|q| q.name.len() == 2).map(|q| q.name.len() as i32 + q.v);
+    if r17 == Some(4) { m += 131072; }
+    let r18: Option<i32> = mke(3).map(|e| match e { E::A(v) => v * 2, E::B => 0 });
+    let r18b: Option<i32> = mke(0).map(|e| match e { E::A(v) => v * 2, E::B => 1 });
+    if r18 == Some(6) && r18b.is_none() { m += 262144; }
+    let mut m19: i32 = -1;
+    if let Some(p) = mkp(1).filter(|p| p.x > 2) { m19 = p.x; } else { m19 = -2; }
+    if m19 == -2 { m += 524288; }
+    let mut m20: i32 = -1;
+    if let Some(p) = mkp(3).filter(|p| p.x > 2) { m20 = p.x; }
+    if m20 == 3 { m += 1048576; }
+    let r21: Option<String> = mkp(2).map(|p| format!("v{}", p.x));
+    if r21 == Some(String::from("v2")) { m += 2097152; }
+    let r22: Option<i32> = mkp(n + 1).map(|p| p.x * 2);
+    let mut ok22: bool = false;
+    if let Some(v) = r22 { if v == (n + 1) * 2 { ok22 = true; } }
+    if ok22 { m += 4194304; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: i32 = mkp(0).map(|p| p.x * 2).unwrap();
+    v + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: i32 = mkp(2).map(|p| { panic!("map-call"); p.x }).unwrap();
+    v + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optcall.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optcall.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8388607 8388607 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_literal_adapters_rustc_parity() {
+    let src = r##"
+#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o0: Option<P> = Some(P { x: 2, y: 5 });
+    let r0: Option<P> = o0.map(|p| P { x: p.y, y: p.x });
+    let mut ok0: bool = false;
+    if let Some(p) = r0 { if p.x == 5 && p.y == 2 { ok0 = true; } }
+    if ok0 { m += 1; }
+    let r1 = o0.map(|p| P { x: p.x + 10, y: p.y + 1 });
+    let mut ok1: bool = false;
+    if let Some(p) = r1 { if p.x == 12 && p.y == 6 { ok1 = true; } }
+    if ok1 { m += 2; }
+    let on: Option<P> = None;
+    let r2: Option<P> = on.map(|p| P { x: p.x + 1, y: 0 });
+    if r2.is_none() { m += 4; }
+    let r3: Option<P> = o0.and_then(|p| Some(P { x: p.x + 3, y: p.x * 2 }));
+    let mut ok3: bool = false;
+    if let Some(p) = r3 { if p.x == 5 && p.y == 4 { ok3 = true; } }
+    if ok3 { m += 8; }
+    let r4: Option<P> = on.and_then(|p| Some(P { x: p.x + 1, y: 1 }));
+    if r4.is_none() { m += 16; }
+    let oq: Option<Q> = Some(Q { name: String::from("hi"), v: 2 });
+    let rq: Option<Q> = oq.map(|q| Q { name: format!("{}!", q.name), v: q.v + 1 });
+    let mut ok5: bool = false;
+    if let Some(q) = rq { if q.name == "hi!" && q.v == 3 { ok5 = true; } }
+    if ok5 { m += 32; }
+    let o5: Option<P> = Some(P { x: 5, y: 0 });
+    let r5: Option<P> = o5.filter(|p| p.x > 3).map(|p| P { x: p.x + 1, y: 9 });
+    let mut ok6: bool = false;
+    if let Some(p) = r5 { if p.x == 6 && p.y == 9 { ok6 = true; } }
+    if ok6 { m += 64; }
+    let o6: Option<P> = Some(P { x: 1, y: 0 });
+    let r6: Option<P> = o6.filter(|p| p.x > 3).map(|p| P { x: 99, y: 1 });
+    if r6.is_none() { m += 128; }
+    let oe: Option<E> = Some(E::A(2));
+    let re1: Option<E> = oe.map(|_| E::B);
+    let mut ok8: bool = false;
+    if let Some(k) = re1 { match k { E::A(v) => { ok8 = false; }, E::B => { ok8 = true; } } }
+    if ok8 { m += 256; }
+    let re2: Option<E> = oe.map(|_| E::A(9));
+    let mut ok9: i32 = 0;
+    if let Some(k) = re2 { match k { E::A(v) => { ok9 = v; }, E::B => { ok9 = -1; } } }
+    if ok9 == 9 { m += 512; }
+    let re3: Option<E> = oe.and_then(|_| Some(E::A(7)));
+    let mut ok10: i32 = 0;
+    if let Some(k) = re3 { match k { E::A(v) => { ok10 = v; }, E::B => { ok10 = -1; } } }
+    if ok10 == 7 { m += 1024; }
+    let re4: Option<E> = oe.and_then(|_| Some(E::B));
+    let mut ok11: bool = false;
+    if let Some(k) = re4 { match k { E::A(v) => { ok11 = false; }, E::B => { ok11 = true; } } }
+    if ok11 { m += 2048; }
+    let one: Option<E> = None;
+    let re5: Option<E> = one.map(|_| E::A(3));
+    let re6: Option<E> = one.and_then(|_| Some(E::A(3)));
+    if re5.is_none() && re6.is_none() { m += 4096; }
+    let ob1: Option<P> = Some(P { x: 4, y: 1 });
+    let ob0: Option<P> = None;
+    if ob1.clone().is_some() && ob0.clone().is_none() { m += 8192; }
+    
+    if !ob1.clone().is_none() && !ob0.clone().is_some() { m += 16384; }
+    let oi1: Option<i32> = Some(4);
+    if oi1.clone().unwrap_or(-1) == 4 { m += 32768; }
+    let oi2: Option<i32> = None;
+    if oi2.clone().unwrap_or(-1) == -1 { m += 65536; }
+    let os1: Option<String> = Some(String::from("hi"));
+    if os1.clone().is_some() && os1 == Some(String::from("hi")) { m += 131072; }
+    let oe1: Option<E> = Some(E::A(1));
+    let oe2: Option<E> = None;
+    if oe1.clone().is_some() && oe2.clone().is_none() { m += 262144; }
+    let r19: Option<P> = o0.map(|p| P { x: p.y * 10, y: p.x });
+    let mut ok19: bool = false;
+    if let Some(p) = r19 { if p.x == 50 && p.y == 2 { ok19 = true; } }
+    if ok19 { m += 524288; }
+    let r20: Option<P> = o0.and_then(|p| Some(P { x: p.y - p.x, y: p.x + p.y }));
+    let mut ok20: bool = false;
+    if let Some(p) = r20 { if p.x == 3 && p.y == 7 { ok20 = true; } }
+    if ok20 { m += 1048576; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let r: Option<P> = o.map(|p| P { x: p.x + 1, y: 2 });
+    let p: P = r.unwrap();
+    p.x + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = None;
+    let r: Option<P> = o.and_then(|p| Some(P { x: p.x + 1, y: 2 }));
+    let p: P = r.unwrap();
+    p.y + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optlitad.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optlitad.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_block_chains_predicates_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone)]
+struct Q {
+    name: String,
+    v: i32,
+}
+
+#[derive(Clone, Copy)]
+enum E {
+    A(i32),
+    B,
+}
+
+fn mkp(n: i32) -> Option<P> {
+    if n > 0 { Some(P { x: n, y: 2 }) } else { None }
+}
+
+fn mke(n: i32) -> Option<E> {
+    if n > 0 { Some(E::A(n)) } else { None }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o0: Option<P> = Some(P { x: 5, y: 2 });
+    let mut cnt: i32 = 0;
+    let r0: Option<P> = o0.map(|p| { cnt += 1; P { x: p.x + cnt, y: p.y } });
+    let mut ok0: bool = false;
+    if let Some(q) = r0 { if q.x == 6 && q.y == 2 && cnt == 1 { ok0 = true; } }
+    if ok0 { m += 1; }
+    let r1: Option<P> = o0.map(|p| { let y = p.y + 1; P { x: p.x + y, y } });
+    let mut ok1: bool = false;
+    if let Some(q) = r1 { if q.x == 8 && q.y == 3 { ok1 = true; } }
+    if ok1 { m += 2; }
+    let mut c2: i32 = 0;
+    let r2: Option<P> = o0.and_then(|p| { c2 += 2; Some(P { x: p.x + c2, y: p.y + 1 }) });
+    let mut ok2: bool = false;
+    if let Some(q) = r2 { if q.x == 7 && q.y == 3 && c2 == 2 { ok2 = true; } }
+    if ok2 { m += 4; }
+    let r3: Option<P> = o0.filter(|p| p.x > 2).map(|p| { let k = 1; P { x: p.x * 2, y: p.y + k } });
+    let mut ok3: bool = false;
+    if let Some(q) = r3 { if q.x == 10 && q.y == 3 { ok3 = true; } }
+    if ok3 { m += 8; }
+    let os: Option<String> = Some(format!("a{}", 2));
+    let rs: Option<String> = os.map(|s| { let t = format!("{}!", s); t });
+    let mut ok4: bool = false;
+    if let Some(x) = rs { if x == "a2!" { ok4 = true; } }
+    if ok4 { m += 16; }
+    let oq: Option<Q> = Some(Q { name: String::from("q"), v: 1 });
+    let rq: Option<Q> = oq.map(|q| { let nm = format!("{}!", q.name); Q { name: nm, v: q.v + 1 } });
+    let mut ok5: bool = false;
+    if let Some(q) = rq { if q.v == 2 && q.name == "q!" { ok5 = true; } }
+    if ok5 { m += 32; }
+    let oe: Option<E> = Some(E::A(3));
+    let re: Option<E> = oe.map(|_| { let k = 3; E::A(k) });
+    let mut ok6: i32 = 0;
+    if let Some(k) = re { match k { E::A(v) => { ok6 = v; }, E::B => { ok6 = -1; } } }
+    if ok6 == 3 { m += 64; }
+    let re2: Option<E> = oe.and_then(|e| { let k = 2; let _ = e; Some(E::A(k)) });
+    let mut ok7: i32 = 0;
+    if let Some(k) = re2 { match k { E::A(v) => { ok7 = v; }, E::B => { ok7 = -1; } } }
+    if ok7 == 2 { m += 128; }
+    let p8: P = mkp(1).filter(|p| p.x > 0).unwrap_or(P { x: 7, y: 8 });
+    if p8.x == 1 && p8.y == 2 { m += 256; }
+    let p9: P = mkp(1).filter(|p| p.x > 2).unwrap_or(P { x: 7, y: 8 });
+    if p9.x == 7 && p9.y == 8 { m += 512; }
+    let p10: P = mkp(2).unwrap();
+    if p10.x == 2 && p10.y == 2 { m += 1024; }
+    let p11: P = mkp(0).unwrap_or(P { x: 4, y: 5 });
+    if p11.x == 4 && p11.y == 5 { m += 2048; }
+    let o12: Option<P> = Some(P { x: 3, y: 2 });
+    let p12: P = o12.filter(|p| p.x > 2).unwrap_or(P { x: 9, y: 9 });
+    if p12.x == 3 && p12.y == 2 { m += 4096; }
+    let e13: E = mke(2).filter(|_| true).unwrap_or(E::B);
+    let mut ok13: i32 = 0;
+    match e13 { E::A(v) => { ok13 = v; }, E::B => { ok13 = -1; } }
+    if ok13 == 2 { m += 8192; }
+    let e14: E = mke(0).unwrap_or(E::B);
+    let mut ok14: i32 = 0;
+    match e14 { E::A(v) => { ok14 = v; }, E::B => { ok14 = -1; } }
+    if ok14 == -1 { m += 16384; }
+    let e15: E = mke(4).unwrap();
+    let mut ok15: i32 = 0;
+    match e15 { E::A(v) => { ok15 = v; }, E::B => { ok15 = -1; } }
+    if ok15 == 4 { m += 32768; }
+    let p16 = o12.unwrap_or(P { x: 7, y: 8 });
+    if p16.x == 3 && p16.y == 2 { m += 65536; }
+    let p17 = mkp(0).filter(|p| p.x > 2).unwrap_or(P { x: 9, y: 1 });
+    if p17.x == 9 && p17.y == 1 { m += 131072; }
+    let e18 = mke(0).unwrap_or(E::B);
+    let mut ok18: i32 = 0;
+    match e18 { E::A(v) => { ok18 = v; }, E::B => { ok18 = -1; } }
+    if ok18 == -1 { m += 262144; }
+    let p19: P = o12.clone().filter(|p| p.x > 2).unwrap_or(P { x: 7, y: 8 });
+    if p19.x == 3 && p19.y == 2 { m += 524288; }
+    let p19b: P = o12.clone().unwrap_or(P { x: 7, y: 8 });
+    if p19b.x == 3 && p19b.y == 2 { m += 1048576; }
+    let mut cnt2: i32 = 0;
+    let a: bool = o0.is_some_and(|p| { cnt2 += 1; p.x > 2 });
+    let b: bool = o0.is_none_or(|p| { cnt2 += 2; p.x > 100 });
+    let c: bool = o0.clone().is_some_and(|p| p.y == 2);
+    let d: bool = o0.clone().is_none_or(|p| p.y > 100);
+    if a && !b && c && !d && cnt2 == 3 { m += 2097152; }
+    let oe19: Option<E> = Some(E::A(5));
+    let a2: bool = oe19.is_some_and(|e| match e { E::A(v) => v > 2, E::B => false });
+    let b2: bool = oe19.is_none_or(|e| match e { E::A(v) => v > 100, E::B => true });
+    let c2p: bool = oe19.clone().is_some_and(|e| match e { E::A(v) => v == 5, E::B => false });
+    if a2 && !b2 && c2p { m += 4194304; }
+    let oi: Option<i32> = Some(4);
+    let a3: bool = oi.clone().is_some_and(|x| x > 2);
+    let b3: bool = oi.clone().is_none_or(|x| x > 100);
+    let os2: Option<String> = Some(String::from("hey"));
+    let c3: bool = os2.clone().is_some_and(|s| s.len() == 3);
+    let d3: bool = os2.clone().is_none_or(|s| s.len() == 0);
+    let on: Option<P> = None;
+    let e3: bool = on.is_some_and(|p| { panic!("lazy-pred"); p.x > 0 });
+    let f3: bool = on.is_none_or(|p| p.x > 100);
+    let rl: Option<P> = on.map(|p| { panic!("lazy-map"); P { x: p.x, y: 0 } });
+    if a3 && !b3 && c3 && !d3 && !e3 && f3 && rl.is_none() { m += 8388608; }
+    let oq2: Option<Q> = Some(Q { name: String::from("ab"), v: 3 });
+    let a4: bool = oq2.clone().is_some_and(|q| q.v > 2 && q.name.len() == 2);
+    let b4: bool = oq2.clone().is_none_or(|q| q.v > 100);
+    if a4 && !b4 { m += 16777216; }
+    let a5: bool = mkp(2).is_some_and(|p| p.x == 2);
+    let b5: bool = mkp(0).is_none_or(|p| p.x > 100);
+    let c5: bool = mkp(2).filter(|p| p.x > 0).is_some_and(|p| p.y == 2);
+    if a5 && b5 && c5 { m += 33554432; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p: P = mkp(0).filter(|p| p.x > 2).unwrap();
+    p.x + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 1, y: 2 });
+    if o.is_some_and(|p| { panic!("pred-boom"); p.x > 0 }) { n + 1 } else { n + 2 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optblockchain.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optblockchain.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "67108863 67108863 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_string_zip_rustc_parity() {
+    let src = r##"fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: Option<String> = Some(format!("a{}", n + 2));
+    let b: Option<String> = Some(format!("b{}", n + 3));
+    let r: Option<(String, String)> = a.clone().zip(b);
+    let mut ok0: bool = false;
+    if let Some((x, y)) = r { if x == "a2" && y == "b3" { ok0 = true; } }
+    if ok0 { m += 1; }
+    let b2: Option<String> = Some(format!("b{}", n + 3));
+    let r1: Option<(String, String)> = a.clone().zip(b2);
+    let mut ok1: bool = false;
+    if let Some((x, y)) = r1 { if x == "a2" && y == "b3" { ok1 = true; } }
+    if ok1 { m += 2; }
+    let r2 = a.clone().zip(Some(String::from("zz")));
+    let mut ok2: bool = false;
+    if let Some((x, y)) = r2 { if x == "a2" && y == "zz" { ok2 = true; } }
+    if ok2 { m += 4; }
+    let c: Option<String> = None;
+    let d: Option<String> = Some(String::from("dd"));
+    let r3 = c.clone().zip(d.clone());
+    if r3.is_none() { m += 8; }
+    let r4 = a.clone().zip(c.clone());
+    if r4.is_none() { m += 16; }
+    let r5: Option<(String, String)> = a.clone().zip(d);
+    let mut ok5: bool = false;
+    if let Some((x, y)) = r5 { if x.len() == 2 && y.len() == 2 { ok5 = true; } }
+    if ok5 { m += 32; }
+    let r6 = c.zip(Some(String::from("q")));
+    if r6.is_none() { m += 64; }
+    let r7: Option<(String, String)> = a.clone().zip(Some(String::from("k")));
+    let mut ok7: bool = false;
+    if let Some((x, y)) = r7 { if x == "a2" && y == "k" { ok7 = true; } }
+    if ok7 { m += 128; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a: Option<String> = None;
+    let b: Option<String> = Some(String::from("b"));
+    let r: Option<(String, String)> = a.clone().zip(b);
+    let mut out: i32 = 0;
+    if let Some((x, y)) = r {
+        out = x.len() as i32 + y.len() as i32;
+    } else {
+        panic!("zip-none");
+    }
+    out + n
+}
+
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: Option<String> = Some(String::from("a"));
+    let b: Option<String> = Some(format!("b{}", 10 / n));
+    let r: Option<(String, String)> = a.clone().zip(b);
+    let mut out: i32 = 0;
+    if let Some((x, y)) = r { out = x.len() as i32 + y.len() as i32; }
+    out + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optstrzip.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optstrzip.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 120 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_inline_iflet_map_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P { x: i32, y: i32 }
+#[derive(Clone, Copy)]
+enum E { A(i32), B }
+fn mk(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn mke(n: i32) -> Option<E> { if n > 0 { Some(E::A(n)) } else { None } }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: n + 5, y: 2 });
+    let mut ok0: bool = false;
+    if let Some(q) = o.map(|p| P { x: p.x + 1, y: p.y }) {
+        if q.x == n + 6 && q.y == 2 { ok0 = true; }
+    }
+    if ok0 { m += 1; }
+    let mut ok1: bool = false;
+    if let Some(q) = o.filter(|p| p.x > 2).map(|p| { let k = 2; P { x: p.x + k, y: p.y + k } }) {
+        if q.x == n + 7 && q.y == 4 { ok1 = true; }
+    }
+    if ok1 { m += 2; }
+    let mut cnt: i32 = 0;
+    let mut ok2: bool = false;
+    if let Some(q) = o.map(|p| { cnt += 1; P { x: p.x * 2, y: p.y + cnt } }) {
+        if q.x == (n + 5) * 2 && q.y == 3 { ok2 = true; }
+    }
+    if ok2 && cnt == 1 { m += 4; }
+    let oe: Option<E> = mke(n + 1);
+    let mut ok3: i32 = 0;
+    if let Some(k) = oe.map(|_| E::A(7)) {
+        match k { E::A(v) => { ok3 = v; }, E::B => { ok3 = -1; } }
+    }
+    if ok3 == 7 { m += 8; }
+    let on: Option<P> = None;
+    let mut hitn: bool = false;
+    if let Some(q) = on.map(|p| { panic!("lazy-inline-map"); P { x: p.x, y: 1 } }) {
+        hitn = true;
+    }
+    if !hitn { m += 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 1, y: 2 });
+    let mut out: i32 = n;
+    if let Some(q) = o.map(|p| { panic!("inline-map-boom"); p.x + 1 }) {
+        out = q + n;
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 1, y: 2 });
+    let mut out: i32 = n;
+    if let Some(q) = o.filter(|p| { panic!("inline-filter-boom"); p.x > 0 }) {
+        out = q.x + n;
+    }
+    out
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optinlineiflet.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optinlineiflet.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "31 31 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_enum_match_literals_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+enum E { A(i32), B }
+fn mke(n: i32) -> Option<E> { if n > 0 { Some(E::A(n)) } else if n == 0 { Some(E::B) } else { None } }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let e: E = if n > 0 { E::A(n) } else { E::B };
+    let y: E = match e { E::A(v) => E::A(v + 1), E::B => E::B };
+    let mut ok0: i32 = -1;
+    match y { E::A(v) => { ok0 = v; }, E::B => { ok0 = -2; } }
+    if ok0 == n + 1 { m += 1; }
+    let o: Option<E> = mke(n + 1);
+    let r: Option<E> = o.map(|e| match e { E::A(v) => E::A(v + 1), E::B => E::B });
+    let mut ok1: i32 = -1;
+    if let Some(k) = r { match k { E::A(v) => { ok1 = v; }, E::B => { ok1 = -2; } } }
+    if ok1 == n + 2 { m += 2; }
+    let ob: Option<E> = Some(E::B);
+    let rb: Option<E> = ob.map(|e| match e { E::A(v) => E::A(v + 1), E::B => E::B });
+    let mut ok2: bool = false;
+    if let Some(k) = rb { match k { E::A(v) => { ok2 = false; }, E::B => { ok2 = true; } } }
+    if ok2 { m += 4; }
+    let on: Option<E> = None;
+    let rn: Option<E> = on.map(|e| match e { E::A(v) => E::A(v + 1), E::B => E::B });
+    if rn.is_none() { m += 8; }
+    let r2: Option<E> = o.map(|e| match e {
+        E::A(v) => if v > 2 { E::A(v * 2) } else { E::B },
+        _ => E::B,
+    });
+    let mut ok4: i32 = -1;
+    if let Some(k) = r2 { match k { E::A(v) => { ok4 = v; }, E::B => { ok4 = -2; } } }
+    if ok4 == (n + 1) * 2 { m += 16; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<E> = Some(E::A(1));
+    let r: Option<E> = o.map(|e| match e { E::A(v) => { panic!("enum-match-boom"); E::A(v) }, E::B => E::B });
+    let mut out: i32 = n;
+    if let Some(k) = r { match k { E::A(v) => { out = v; }, E::B => { out = 0; } } }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e: E = E::B;
+    let mut y: E = E::B;
+    match e { E::A(v) => { y = E::A(v + 100 / n); }, E::B => { y = E::A(10 / n); } }
+    match y { E::A(v) => v, E::B => -1 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optenumatch.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optenumatch.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "14 31 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_filter_rev_bounds_rustc_parity() {
+    let src = r##"fn make() -> Vec<i32> {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.push(4);
+    v.push(5);
+    v.push(6);
+    v
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = make();
+    let mut s: i32 = 0;
+    for x in v.iter().filter(|y| **y > 0).rev().take(2) {
+        s = s * 10 + *x;
+    }
+    if s == 65 { m += 1; }
+    let mut s2: i32 = 0;
+    for x in v.iter().filter(|y| **y % 2 == 0).rev().take(3) {
+        s2 = s2 * 10 + *x;
+    }
+    if s2 == 642 { m += 2; }
+    let mut s3: i32 = 0;
+    for x in v.iter().filter(|y| **y > 1).rev().skip(2) {
+        s3 = s3 * 10 + *x;
+    }
+    if s3 == 432 { m += 4; }
+    let mut s4: i32 = 0;
+    for x in v.iter().rev().filter(|y| **y % 2 == 1).take(2) {
+        s4 = s4 * 10 + *x;
+    }
+    if s4 == 53 { m += 8; }
+    let mut s5: i32 = 0;
+    for x in v.iter().filter(|y| **y <= 4).rev().skip(1).take(2) {
+        s5 = s5 * 10 + *x;
+    }
+    if s5 == 32 { m += 16; }
+    let mut s6: i32 = 0;
+    for x in v.iter().filter(|y| **y > 0).rev().take(0) {
+        s6 += 1000;
+    }
+    if s6 == 0 { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = make();
+    let mut s: i32 = 0;
+    for x in v.iter().filter(|y| { *y == &5 && panic!("filter-rev-boom") || **y > 0 }).rev().take(2) {
+        s += *x;
+    }
+    s + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = make();
+    let mut s: i32 = 0;
+    for x in v.iter().filter(|y| **y > 0).rev().take(2) {
+        panic!("body-rev-boom");
+    }
+    s + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forfilterrev.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forfilterrev.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_and_then_cond_bodies_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P { x: i32, y: i32 }
+fn mk(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let o: Option<P> = Some(P { x: 5, y: 2 });
+    let r = o.and_then(|p| if p.x > 2 { Some(P { x: p.x + 3, y: p.y }) } else { None });
+    let mut ok0: i32 = -1;
+    if let Some(q) = r { ok0 = q.x * 10 + q.y; }
+    if ok0 == 82 { m += 1; }
+    let mut cnt: i32 = 0;
+    let r2 = o.and_then(|p| { cnt += 1; if p.x > 2 { Some(P { x: p.x + cnt, y: p.y + cnt }) } else { None } });
+    let mut ok2: i32 = -1;
+    if let Some(q) = r2 { ok2 = q.x * 10 + q.y; }
+    if ok2 == 63 && cnt == 1 { m += 2; }
+    let mut m3: i32 = 0;
+    if let Some(q) = o.and_then(|p| if p.x > 100 { Some(P { x: p.x, y: p.y }) } else { None }) {
+        m3 = q.x;
+    } else {
+        m3 = -3;
+    }
+    if m3 == -3 { m += 4; }
+    let none: Option<P> = None;
+    let mut cnt4: i32 = 0;
+    let r4 = none.and_then(|p| { cnt4 += 1; if p.x > 0 { Some(P { x: p.x + 1, y: p.y }) } else { None } });
+    if r4.is_none() && cnt4 == 0 { m += 8; }
+    let mut ok5: i32 = -1;
+    if let Some(q) = o.and_then(|p| if p.x > 2 { Some(P { x: p.x + 3, y: p.y }) } else { None }) {
+        ok5 = q.x * 10 + q.y;
+    }
+    if ok5 == 82 { m += 16; }
+    let mut ok6: i32 = -1;
+    if let Some(q) = o.and_then(|p| match p.x { 0 => None, _ => Some(P { x: p.x + 4, y: p.y }) }) {
+        ok6 = q.x * 10 + q.y;
+    }
+    if ok6 == 92 { m += 32; }
+    let mut ok7: i32 = -1;
+    if let Some(q) = o.and_then(|p| { if p.x > 2 { Some(P { x: p.x + p.y, y: p.y }) } else { None } }) {
+        ok7 = q.x * 10 + q.y;
+    }
+    if ok7 == 72 { m += 64; }
+    let ro: Option<P> = mk(n);
+    let r8 = ro.and_then(|p| if p.x > 2 { Some(P { x: p.x + 1, y: p.y }) } else { None });
+    let mut ok8: i32 = -1;
+    if let Some(q) = r8 { ok8 = q.x; }
+    if (n == 0 && ok8 == -1) || (n > 0 && ok8 == n + 1) { m += 128; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 2 });
+    let mut out: i32 = n;
+    if let Some(q) = o.and_then(|p| if p.x > 2 { panic!("andthen-if-boom"); Some(P { x: p.x, y: p.y }) } else { None }) {
+        out = q.x;
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 5, y: 2 });
+    let r = o.and_then(|p| if p.x > 2 { Some(P { x: p.x + 10 / n, y: p.y }) } else { None });
+    let mut out: i32 = n;
+    if let Some(q) = r { out = q.x; }
+    out
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optandthencond.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optandthencond.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn for_filter_rev_enumerate_step_rustc_parity() {
+    let src = r##"fn make() -> Vec<i32> {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(1); v.push(2); v.push(3); v.push(4); v.push(5); v.push(6);
+    v
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v: Vec<i32> = make();
+    let mut s1: i32 = 0;
+    for (i, x) in v.iter().filter(|y| **y > 0).rev().enumerate() { s1 += i as i32 * 100 + *x; }
+    if s1 == 1521 { m += 1; }
+    let mut s2: i32 = 0;
+    for (i, x) in v.iter().rev().filter(|y| **y % 2 == 0).enumerate() { s2 += i as i32 * 100 + *x; }
+    if s2 == 312 { m += 2; }
+    let mut s3: i32 = 0;
+    for (i, x) in v.iter().filter(|y| **y % 2 == 0).rev().skip(1).enumerate().take(2) { s3 += i as i32 * 100 + *x; }
+    if s3 == 106 { m += 4; }
+    let mut s4: i32 = 0;
+    for x in v.iter().filter(|y| **y % 2 == 0).rev().step_by(2) { s4 = s4 * 10 + *x; }
+    if s4 == 62 { m += 8; }
+    let mut s5: i32 = 0;
+    for x in v.iter().rev().filter(|y| **y > 2).step_by(2) { s5 = s5 * 10 + *x; }
+    if s5 == 64 { m += 16; }
+    let mut s6: i32 = 0;
+    for (i, x) in v.iter().filter(|y| **y > 0).rev().enumerate().take(2) { s6 += i as i32 * 100 + *x; }
+    if s6 == 111 { m += 32; }
+    let mut s7: i32 = 0;
+    for (i, x) in v.iter().rev().filter(|y| **y > 0).enumerate().skip(1) { s7 += i as i32 * 100 + *x; }
+    if s7 == 1515 { m += 64; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = make();
+    let mut s: i32 = 0;
+    for (i, x) in v.iter().filter(|y| *y == &5 && panic!("frev-enum-boom") || **y > 0).rev().enumerate() { s += i as i32 + *x; }
+    s + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: Vec<i32> = make();
+    let mut s: i32 = 0;
+    for (i, x) in v.iter().filter(|y| **y > 0).rev().enumerate() { panic!("frev-enum-body"); }
+    s + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("forfilterrevenum.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("forfilterrevenum.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "127 127 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ptr_addr_and_eq_rustc_parity() {
+    let src = r##"fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let x: i32 = n + 10;
+    let p: *const i32 = &x;
+    let q: *const i32 = p;
+    let z: *const i32 = std::ptr::null::<i32>();
+    if p.addr() != 0 { m += 1; }
+    if p.addr() == q.addr() { m += 2; }
+    if std::ptr::eq(p, q) { m += 4; }
+    if std::ptr::addr_eq(p, q) { m += 8; }
+    if z.addr() == 0 { m += 16; }
+    if std::ptr::eq(z, std::ptr::null::<i32>()) { m += 32; }
+    if !std::ptr::eq(p, z) { m += 64; }
+    if p.expose_provenance() == q.addr() { m += 128; }
+    let mut y: i32 = n + 20;
+    let pm: *mut i32 = &mut y;
+    if pm.addr() != 0 { m += 256; }
+    let raw: i32 = unsafe { *p };
+    if raw == n + 10 { m += 512; }
+    let rawm: i32 = unsafe { *pm };
+    if rawm == n + 20 { m += 1024; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let x: i32 = n + 1;
+    let p: *const i32 = &x;
+    let mut out: i32 = n + 1;
+    if p.addr() != 0 { panic!("ptr-addr-boom"); }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let x: i32 = n + 1;
+    let p: *const i32 = &x;
+    let z: *const i32 = std::ptr::null::<i32>();
+    let mut out: i32 = n + 2;
+    if !std::ptr::eq(p, z) { panic!("ptr-eq-boom"); }
+    out
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("ptraddreq.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("ptraddreq.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}console.log([e.run(0),e.run(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_custom_chained_adapters_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone)]
+enum E { A(i32), B }
+fn mkp(n: i32) -> Option<P> {
+    if n > 0 { Some(P { x: n, y: 2 }) } else { None }
+}
+fn mke(n: i32) -> Option<E> {
+    if n > 2 { Some(E::A(n)) } else if n > 0 { Some(E::B) } else { None }
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = mkp(n);
+    let q1: i32 = op.clone().map(|p| P { x: p.x + 1, y: p.y * 2 }).map(|z| z.x + z.y).unwrap_or(-1);
+    if n > 0 { if q1 == (n + 1) + 4 { m += 1; } } else { if q1 == -1 { m += 1; } }
+    let q2: i32 = op.clone().map(|p| P { x: p.x + 1, y: p.y * 3 }).filter(|z| z.y > 5).map(|q| q.x + q.y).unwrap_or(-1);
+    if n > 1 { if q2 == (n + 1) + 6 { m += 2; } } else { if q2 == -1 { m += 2; } }
+    let q3: i32 = op.clone().map(|p| p.x * 10 + p.y).unwrap_or(-2);
+    if n > 0 { if q3 == n * 10 + 2 { m += 4; } } else { if q3 == -2 { m += 4; } }
+    let q4: Option<P> = op.clone().map(|p| P { x: p.x + 5, y: p.y + 1 });
+    let q4v: i32 = q4.map(|z| z.x + z.y).unwrap_or(-3);
+    if n > 0 { if q4v == n + 8 { m += 8; } } else { if q4v == -3 { m += 8; } }
+    let q5: i32 = op.clone().filter(|p| p.x > 1).map(|p| p.x).unwrap_or(-4);
+    if n > 1 { if q5 == n { m += 16; } } else { if q5 == -4 { m += 16; } }
+    let q6: i32 = op.clone().and_then(|p| Some(P { x: p.x + 1, y: 9 })).map(|z| z.x + z.y).unwrap_or(-5);
+    if n > 0 { if q6 == n + 10 { m += 32; } } else { if q6 == -5 { m += 32; } }
+    let q7: i32 = op.clone().and_then(|p| Some(P { x: p.x + 2, y: 3 })).map(|z| z.x * z.y).unwrap_or(-6);
+    if n > 0 { if q7 == (n + 2) * 3 { m += 64; } } else { if q7 == -6 { m += 64; } }
+    let q8: i32 = op.clone().map(|p| P { x: p.x + 1, y: p.y }).and_then(|z| Some(P { x: z.x * 2, y: z.y })).map(|w| w.x).unwrap_or(-7);
+    if n > 0 { if q8 == (n + 1) * 2 { m += 128; } } else { if q8 == -7 { m += 128; } }
+    let q9: Option<P> = op.clone().map(|p| P { x: p.x + 3, y: p.y }).filter(|z| z.x > 3);
+    let q9v: i32 = q9.map(|z| z.x).unwrap_or(-8);
+    if n > 0 { if q9v == n + 3 { m += 256; } } else { if q9v == -8 { m += 256; } }
+    let oe: Option<E> = mke(n);
+    let e1: i32 = oe.clone().map(|e| match e { E::A(v) => E::A(v + 1), E::B => E::B }).map(|e| match e { E::A(v) => v, E::B => -10 }).unwrap_or(-9);
+    if n > 2 { if e1 == n + 1 { m += 512; } } else if n > 0 { if e1 == -10 { m += 512; } } else { if e1 == -9 { m += 512; } }
+    let e2: i32 = oe.clone().and_then(|e| match e { E::A(v) => Some(E::A(v + 2)), E::B => None }).map(|e| match e { E::A(v) => v * 3, E::B => 0 }).unwrap_or(-11);
+    if n > 2 { if e2 == (n + 2) * 3 { m += 1024; } } else { if e2 == -11 { m += 1024; } }
+    let b1: bool = op.clone().map(|p| P { x: p.x + 1, y: p.y }).filter(|z| z.x > 2).is_some();
+    if n > 1 { if b1 { m += 2048; } } else if !b1 { m += 2048; }
+    let s1: bool = op.clone().map(|p| p.x + p.y).is_some_and(|v| v > 3);
+    let ok1: bool = if n > 1 { s1 } else { !s1 };
+    if ok1 { m += 4096; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let op: Option<P> = mkp(n);
+    let v: i32 = op.map(|p| P { x: p.x + 1, y: p.y }).map(|z| z.x + z.y).unwrap();
+    v + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let op: Option<P> = mkp(n);
+    op.map(|p| p.x).unwrap_or_else(|| panic!("map-terminal-closure-boom")) + n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let op: Option<P> = mkp(n);
+    let b: bool = op.filter(|p| p.x != 999 && panic!("filter-closure-boom") || p.x > 0).is_some();
+    if b { 1 } else { 0 + n * 0 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optcustomchain.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optcustomchain.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;try{e.boom1(0);}catch(_){t++;}try{e.boom2(0);}catch(_){t++;}try{e.boom3(3);}catch(_){t++;}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8191 8191 16382 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_since_match_guards_rustc_parity() {
+    let src = r##"use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn chk(k: &mut i32, v: i32, lim: i32) -> bool {
+    *k += 1;
+    v > lim
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = UNIX_EPOCH + Duration::from_secs(10);
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let zero = UNIX_EPOCH;
+
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() == 10 => { m += 1; }
+        Ok(d) if d.as_secs() > 5 => { m += 2; }
+        Ok(_) => { m += 4; }
+        Err(_) => { m += 8; }
+    }
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() > 10 => { m += 16; }
+        Ok(d) if d.as_secs() == 10 => { m += 32; }
+        Ok(_) => { m += 64; }
+        Err(_) => { m += 128; }
+    }
+    match earlier.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() > 0 => { m += 256; }
+        Ok(_) => { m += 512; }
+        Err(e) if e.duration().as_secs() == 4 => { m += 1024; }
+        Err(e) if e.duration().as_secs() > 10 => { m += 2048; }
+        Err(_) => { m += 4096; }
+    }
+    match earlier.duration_since(UNIX_EPOCH) {
+        Err(e) if e.duration().as_secs() > 5 => { m += 8192; }
+        Err(e) if e.duration().as_secs() == 4 => { m += 16384; }
+        Err(_) => { m += 32768; }
+        Ok(_) => { m += 65536; }
+    }
+    match zero.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() == 0 => { m += 131072; }
+        Ok(_) => { m += 262144; }
+        Err(_) => { m += 524288; }
+    }
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() as i32 > n => { m += 1048576; }
+        Ok(d) if d.as_secs() as i32 == n => { m += 2097152; }
+        Ok(_) => { m += 4194304; }
+        _ => { m += 8388608; }
+    }
+    let mut k: i32 = 0;
+    let mut r1: i32 = 0;
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) if chk(&mut k, d.as_secs() as i32, 100) => { r1 = 1; }
+        Ok(d) if chk(&mut k, d.as_secs() as i32, 5) => { r1 = 2; }
+        Ok(_) => { r1 = 3; }
+        Err(_) => { r1 = 4; }
+    }
+    if r1 == 2 && k == 2 { m += 16777216; }
+    let mut k2: i32 = 0;
+    let mut r2: i32 = 0;
+    match earlier.duration_since(UNIX_EPOCH) {
+        Ok(d) if chk(&mut k2, d.as_secs() as i32, 0) => { r2 = 1; }
+        Err(e) if chk(&mut k2, e.duration().as_secs() as i32, 5) => { r2 = 2; }
+        Err(_) => { r2 = 3; }
+        Ok(_) => { r2 = 4; }
+    }
+    if r2 == 3 && k2 == 1 { m += 33554432; }
+    let v1: i32 = match t.duration_since(earlier) {
+        Ok(d) if d.as_secs() > 100 => 1,
+        Err(_) => 2,
+        Ok(d) if d.as_secs() == 14 => 14,
+        Ok(_) => 3,
+    };
+    if v1 == 14 { m += 67108864; }
+    let v2: i32 = match earlier.duration_since(t) {
+        Err(e) if e.duration().as_secs() == 14 => 1414,
+        Ok(_) => 1,
+        Err(_) => 2,
+    };
+    if v2 == 1414 { m += 134217728; }
+    let v3: i32 = match t.duration_since(zero) {
+        Ok(d) if d.as_secs() == 10 && d.as_millis() == 10000 => 77,
+        _ => 0,
+    };
+    if v3 == 77 { m += 268435456; }
+    let now = SystemTime::now();
+    let e1: i32 = match now.elapsed() {
+        Ok(d) if d.as_secs() >= 0 => 5,
+        Ok(_) => 6,
+        Err(_) => 7,
+    };
+    if e1 == 5 { m += 536870912; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 3 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = UNIX_EPOCH + Duration::from_secs(10);
+    let mut r: i32 = 0;
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) if d.as_secs() == 10 && panic!("dur-guard-boom") || d.as_secs() > 0 => { r = 1; }
+        Ok(_) => { r = 2; }
+        Err(_) => { r = 3; }
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let mut r: i32 = 0;
+    match earlier.duration_since(UNIX_EPOCH) {
+        Ok(_) => { r = 1; }
+        Err(e) if e.duration().as_secs() == 4 => { panic!("dur-body-boom"); }
+        Err(_) => { r = 3; }
+    }
+    r + n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let mut r: i32 = 0;
+    match earlier.duration_since(UNIX_EPOCH) {
+        Err(e) if e.duration().as_secs() == 4 && panic!("dur-err-guard-boom") || e.duration().as_secs() > 0 => { r = 1; }
+        Err(_) => { r = 2; }
+        Ok(_) => { r = 3; }
+    }
+    r + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("durguards.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("durguards.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1058161697 1058161697 -1120482205 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duration_since_matches_guards_rustc_parity() {
+    let src = r##"use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn bump(k: &mut i32, v: i32) -> bool {
+    *k += 1;
+    v > 0
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = UNIX_EPOCH + Duration::from_secs(10);
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let zero = UNIX_EPOCH;
+    if matches!(t.duration_since(zero), Ok(d) if d.as_secs() == 10) { m += 1; }
+    if !matches!(t.duration_since(zero), Ok(d) if d.as_secs() > 10) { m += 2; }
+    if matches!(t.duration_since(zero), Ok(_)) { m += 4; }
+    if !matches!(earlier.duration_since(zero), Ok(_)) { m += 8; }
+    if matches!(earlier.duration_since(zero), Err(e) if e.duration().as_secs() == 4) { m += 16; }
+    if matches!(earlier.duration_since(zero), Err(e) if e.duration().as_millis() == 4000) { m += 32; }
+    if !matches!(t.duration_since(zero), Err(_)) { m += 64; }
+    if matches!(t.duration_since(zero), Err(_)) { m += 128; }
+    if matches!(zero.duration_since(zero), Ok(d) if d.as_secs() == 0 && d.as_nanos() == 0) { m += 256; }
+    if matches!(t.duration_since(zero), Ok(d) if d.as_secs() as i32 > n) { m += 512; }
+    if matches!(t.duration_since(zero), Ok(d) if d.as_secs() as i32 == n) { m += 1024; }
+    let mut k: i32 = 0;
+    let b1: bool = matches!(t.duration_since(zero), Ok(d) if bump(&mut k, d.as_secs() as i32 - 9));
+    let b2: bool = matches!(t.duration_since(zero), Ok(d) if bump(&mut k, d.as_secs() as i32 - 11));
+    let b3: bool = matches!(earlier.duration_since(zero), Err(e) if bump(&mut k, e.duration().as_secs() as i32 - 3));
+    if b1 && !b2 && b3 && k == 3 { m += 2048; }
+    let now = SystemTime::now();
+    if matches!(now.elapsed(), Ok(d) if d.as_secs() >= 0) { m += 4096; }
+    if !matches!(now.elapsed(), Err(_)) { m += 8192; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = UNIX_EPOCH + Duration::from_secs(10);
+    let mut out: i32 = n;
+    if matches!(t.duration_since(UNIX_EPOCH), Ok(d) if d.as_secs() == 10 && panic!("matches-guard-boom") || d.as_secs() > 0) {
+        out = 1;
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let mut out: i32 = n;
+    if matches!(earlier.duration_since(UNIX_EPOCH), Err(e) if e.duration().as_secs() == 4 && panic!("matches-err-guard-boom") || e.duration().as_secs() > 0) {
+        out = 2;
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let earlier = UNIX_EPOCH - Duration::from_secs(4);
+    let mut out: i32 = n;
+    let b: bool = matches!(earlier.duration_since(UNIX_EPOCH), Err(e) if e.duration().as_secs() == 4);
+    if b {
+        panic!("matches-body-boom");
+    }
+    out = out + 1;
+    out
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("durmatchesguards.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("durmatchesguards.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(10),e.run2(10),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15231 15743 31486 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn instant_checked_duration_since_match_guards_rustc_parity() {
+    let src = r##"use std::time::{Duration, Instant};
+
+fn chk(k: &mut i32, v: i32, lim: i32) -> bool {
+    *k += 1;
+    v > lim
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a = Instant::now();
+    let t = a + Duration::from_secs(10);
+    let z = a;
+    match t.checked_duration_since(z) {
+        Some(d) if d.as_secs() == 10 => { m += 1; }
+        Some(_) => { m += 2; }
+        None => { m += 4; }
+    }
+    match t.checked_duration_since(z) {
+        Some(d) if d.as_secs() > 10 => { m += 8; }
+        Some(d) if d.as_secs() == 10 => { m += 16; }
+        Some(_) => { m += 32; }
+        None => { m += 64; }
+    }
+    match z.checked_duration_since(t) {
+        Some(_) => { m += 128; }
+        None => { m += 256; }
+    }
+    match z.checked_duration_since(z) {
+        Some(d) if d.as_secs() == 0 && d.as_nanos() == 0 => { m += 512; }
+        _ => { m += 1024; }
+    }
+    match t.checked_duration_since(z) {
+        Some(d) if d.as_secs() as i32 > n => { m += 2048; }
+        Some(d) if d.as_secs() as i32 == n => { m += 4096; }
+        Some(_) => { m += 8192; }
+        None => { m += 16384; }
+    }
+    let mut k: i32 = 0;
+    let mut r: i32 = 0;
+    match t.checked_duration_since(z) {
+        Some(d) if chk(&mut k, d.as_secs() as i32, 100) => { r = 1; }
+        Some(d) if chk(&mut k, d.as_secs() as i32, 5) => { r = 2; }
+        Some(_) => { r = 3; }
+        None => { r = 4; }
+    }
+    if r == 2 && k == 2 { m += 32768; }
+    let mut k2: i32 = 0;
+    let mut r2: i32 = 0;
+    match z.checked_duration_since(t) {
+        Some(_) if chk(&mut k2, 1, 0) => { r2 = 1; }
+        None if chk(&mut k2, 4, 5) => { r2 = 2; }
+        None => { r2 = 3; }
+        Some(_) => { r2 = 4; }
+    }
+    if r2 == 3 && k2 == 1 { m += 65536; }
+    let v1: i32 = match t.checked_duration_since(z) {
+        Some(d) if d.as_secs() > 100 => 1,
+        None => 2,
+        Some(d) if d.as_secs() == 10 => 10,
+        Some(_) => 3,
+    };
+    if v1 == 10 { m += 131072; }
+    let v2: i32 = match z.checked_duration_since(t) {
+        Some(d) => d.as_secs() as i32,
+        None => 99,
+    };
+    if v2 == 99 { m += 262144; }
+    let d: Option<Duration> = t.checked_duration_since(z);
+    let mut v3: i32 = 0;
+    if let Some(x) = d {
+        if x.as_secs() == 10 { v3 = 1; }
+    } else {
+        v3 = 2;
+    }
+    if v3 == 1 { m += 524288; }
+    let d2: Option<Duration> = z.checked_duration_since(t);
+    let mut v4: i32 = 0;
+    if let Some(_x) = d2 {
+        v4 = 1;
+    } else {
+        v4 = 2;
+    }
+    if v4 == 2 { m += 1048576; }
+    let now = Instant::now();
+    let v5: i32 = match now.checked_duration_since(z) {
+        Some(d) if d.as_secs() >= 0 => 7,
+        Some(_) => 8,
+        None => 9,
+    };
+    if v5 == 7 { m += 2097152; }
+    let mut k3: i32 = 0;
+    let mut r3: i32 = 0;
+    match z.checked_duration_since(t) {
+        Some(_) => { r3 = 1; }
+        None if chk(&mut k3, 5, 0) => { r3 = 5; }
+        None => { r3 = 6; }
+    }
+    if r3 == 5 && k3 == 1 { m += 4194304; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 3 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let a = Instant::now();
+    let t = a + Duration::from_secs(10);
+    let z = a;
+    let mut out: i32 = n;
+    match t.checked_duration_since(z) {
+        Some(d) if d.as_secs() == 10 && panic!("cds-guard-boom") || d.as_secs() > 0 => { out = 1; }
+        Some(_) => { out = 2; }
+        None => { out = 3; }
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a = Instant::now();
+    let t = a + Duration::from_secs(10);
+    let z = a;
+    let mut out: i32 = n;
+    match z.checked_duration_since(t) {
+        Some(_) => { out = 1; }
+        None if true && panic!("cds-none-guard-boom") || true => { out = 2; }
+        None => { out = 3; }
+    }
+    out
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let a = Instant::now();
+    let t = a + Duration::from_secs(10);
+    let z = a;
+    let mut out: i32 = n;
+    match t.checked_duration_since(z) {
+        Some(_) => { panic!("cds-body-boom"); }
+        None => { out = 2; }
+    }
+    out
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("instcdsguards.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("instcdsguards.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(10),e.run2(10),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8358673 8360721 25082163 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn ptr_chain_methods_rustc_parity() {
+    let src = r##"fn mk(n: i32) -> Vec<i32> {
+    let mut v: Vec<i32> = Vec::new();
+    v.push(n);
+    v.push(n + 1);
+    v.push(n + 2);
+    v
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v: Vec<i32> = mk(n);
+    let p: *const i32 = v.as_ptr();
+    let x = unsafe { p.read() };
+    if x == n { m += 1; }
+    let y = unsafe { p.add(1).read() };
+    if y == n + 1 { m += 2; }
+    let z = unsafe { v.as_ptr().add(2).read() };
+    if z == n + 2 { m += 4; }
+    if !v.as_ptr().is_null() { m += 8; }
+    if unsafe { v.as_ptr().add(3).is_null() } { m += 16; }
+    if unsafe { p.add(2).offset_from(p) } == 2 { m += 32; }
+    if unsafe { p.add(2).offset_from(v.as_ptr()) } == 2 { m += 64; }
+    if unsafe { p.add(1).addr() } != 0 { m += 128; }
+    if v.as_ptr().addr() != 0 { m += 256; }
+    unsafe { v.as_mut_ptr().write(50 + n); }
+    if v[0] == 50 + n { m += 512; }
+    unsafe { v.as_mut_ptr().add(1).write(60 + n); }
+    if v[1] == 60 + n { m += 1024; }
+    unsafe { v.as_mut_ptr().add(2).write_unaligned(70 + n); }
+    if v[2] == 70 + n { m += 2048; }
+    let w = unsafe { v.as_ptr().add(2).read_volatile() };
+    if w == 70 + n { m += 4096; }
+    unsafe { v.as_mut_ptr().add(2).write_volatile(80 + n); }
+    if v[2] == 80 + n { m += 8192; }
+    let q2 = unsafe { v.as_mut_ptr().add(1) };
+    unsafe { q2.write_unaligned(90 + n); }
+    if v[1] == 90 + n { m += 16384; }
+    let idx: usize = 1;
+    let y2 = unsafe { v.as_ptr().add(idx).read() };
+    if y2 == 90 + n { m += 32768; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v = mk(n);
+    let x = unsafe { v.as_ptr().add(1).read() };
+    if x == n + 1 { panic!("ptrc-read-boom"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v = mk(n);
+    unsafe { v.as_mut_ptr().add(1).write(5); }
+    if unsafe { v.as_ptr().add(1).read() } == 5 { panic!("ptrc-write-boom"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v = mk(n);
+    let d = unsafe { v.as_ptr().add(2).offset_from(v.as_ptr()) };
+    if d == 2 { panic!("ptrc-offset-boom"); }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("ptrchainmethods.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("ptrchainmethods.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65519 65519 131038 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn chain_field_access_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+fn mkp(n: i32) -> Option<P> { if n > 0 { Some(P { x: n + 1, y: 2 }) } else { None } }
+fn mk(n: i32) -> P { P { x: n + 5, y: 3 } }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = mkp(n);
+    let r1: i32 = op.clone().map(|p| P { x: p.x + 1, y: p.y * 2 }).unwrap_or(P { x: 0, y: 0 }).x;
+    if n > 0 { if r1 == n + 2 { m += 1; } } else { if r1 == 0 { m += 1; } }
+    let r2: i32 = op.clone().map(|p| P { x: p.x + 1, y: p.y * 2 }).unwrap_or(P { x: 7, y: 9 }).y + mkp(n).map(|p| P { x: p.x + 1, y: p.y * 2 }).unwrap_or(P { x: 7, y: 9 }).y;
+    if n > 0 { if r2 == 8 { m += 2; } } else { if r2 == 18 { m += 2; } }
+    let r3: i32 = op.clone().unwrap_or(P { x: 3 + n, y: 4 }).x + op.clone().unwrap_or(P { x: 1, y: 2 + n }).y;
+    if n > 0 { if r3 == (n + 4) + (n + 2) { m += 4; } } else { if r3 == 4 + 2 { m += 4; } }
+    let r4: i32 = mk(n).x;
+    if r4 == n + 5 { m += 8; }
+    let r5: i32 = mk(n).x * 2 + mk(n + 1).y;
+    if r5 == (n + 5) * 2 + 3 { m += 16; }
+    let r6: i32 = if mk(n).x > 5 { 10 } else { 20 };
+    let ok6: bool = if n > 0 { r6 == 10 } else { r6 == 20 };
+    if ok6 { m += 32; }
+    let r7: i64 = mk(n).x as i64;
+    if r7 as i32 == n + 5 { m += 64; }
+    let r8: i32 = op.clone().map(|p| P { x: p.x + 10, y: p.y }).map(|q| P { x: q.x + 1, y: q.y + 2 }).unwrap_or(P { x: 0, y: 0 }).y;
+    if n > 0 { if r8 == 4 { m += 128; } } else { if r8 == 0 { m += 128; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let op: Option<P> = mkp(3);
+    let v: i32 = op.map(|p| P { x: p.x + 1, y: p.y }).unwrap_or(P { x: 0, y: 0 }).x;
+    if v == 5 { panic!("chainfield-boom"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    if mk(n).x == n + 5 { panic!("callfield-boom"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let v: i32 = op.map(|p| { if p.x == n + 2 { panic!("mapfield-boom"); } P { x: p.x, y: p.y } }).unwrap_or(P { x: 0, y: 0 }).x;
+    v + n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chainfieldaccess.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chainfieldaccess.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "251 251 502 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_custom_map_or_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone)]
+enum E { A(i32), B }
+fn mkp(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn mke(n: i32) -> Option<E> { if n > 2 { Some(E::A(n)) } else { Some(E::B) } }
+fn mno() -> Option<P> { None }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = mkp(n);
+    let oe: Option<E> = mke(n);
+    let mut c1: i32 = 0;
+    let v1: i32 = op.clone().map_or({ c1 += 1; 10 }, |p| p.x + p.y);
+    if n > 0 { if v1 == n + 2 && c1 == 1 { m += 1; } } else { if v1 == 10 && c1 == 1 { m += 1; } }
+    let mut c2: i32 = 0;
+    let v2: i32 = op.clone().map_or_else(|| { c2 += 1; 20 }, |p| p.x * 2);
+    if n > 0 { if v2 == n * 2 && c2 == 0 { m += 2; } } else { if v2 == 20 && c2 == 1 { m += 2; } }
+    let onone: Option<P> = mno();
+    let mut c3: i32 = 0;
+    let v3: i32 = onone.clone().map_or_else(|| 30, |p| { c3 += 1; p.x });
+    if v3 == 30 && c3 == 0 { m += 4; }
+    let mut c4: i32 = 0;
+    let v4: i32 = onone.clone().map_or({ c4 += 1; 40 }, |p| p.x);
+    if v4 == 40 && c4 == 1 { m += 8; }
+    let v5: i32 = oe.clone().map_or(99, |e| match e { E::A(v) => v + 1, E::B => 7 });
+    if n > 2 { if v5 == n + 1 { m += 16; } } else { if v5 == 7 { m += 16; } }
+    let v6: i32 = oe.clone().map_or_else(|| 55, |e| match e { E::A(v) => v * 3, E::B => 8 });
+    if n > 2 { if v6 == n * 3 { m += 32; } } else { if v6 == 8 { m += 32; } }
+    let op7: Option<P> = mkp(n);
+    let v7: i32 = op7.map_or(66, |p| p.x + p.y + 1);
+    if n > 0 { if v7 == n + 3 { m += 64; } } else { if v7 == 66 { m += 64; } }
+    let mut c8a: i32 = 0;
+    let mut c8b: i32 = 0;
+    let v8: i32 = op.clone().map_or_else(|| { c8a += 5; 70 }, |p| { c8b += 1; p.y });
+    if n > 0 { if v8 == 2 && c8a == 0 && c8b == 1 { m += 128; } } else { if v8 == 70 && c8a == 5 && c8b == 0 { m += 128; } }
+    let v9: Option<P> = mkp(n);
+    let r9: i32 = v9.map_or(0, |p| p.x);
+    let ok9: bool = if n > 0 { r9 == n } else { r9 == 0 };
+    if ok9 { m += 256; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 3 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let v: i32 = op.map_or_else(|| 0, |p| { if p.x > 0 { panic!("mpor-some-boom"); } p.x });
+    v
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let op: Option<P> = mno();
+    let v: i32 = op.map_or_else(|| { panic!("mpor-none-boom"); 0 }, |p| p.x);
+    v + n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let v: i32 = op.map_or({ panic!("mpor-eager-boom"); 0 }, |p| p.x);
+    v
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optcustommapor.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optcustommapor.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511 1533 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_call_map_or_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone)]
+enum E { A(i32), B }
+fn mkp(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn mke(n: i32) -> Option<E> { if n > 2 { Some(E::A(n)) } else { Some(E::B) } }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v1: i32 = mkp(n).map_or(10, |p| p.x + p.y);
+    if n > 0 { if v1 == n + 2 { m += 1; } } else { if v1 == 10 { m += 1; } }
+    let v2: i32 = mkp(n).map_or_else(|| 20, |p| p.x * 2);
+    if n > 0 { if v2 == n * 2 { m += 2; } } else { if v2 == 20 { m += 2; } }
+    let v3: i32 = mkp(n).map(|p| P { x: p.x + 1, y: p.y * 3 }).map_or(30, |p| p.x + p.y);
+    if n > 0 { if v3 == (n + 1) + 6 { m += 4; } } else { if v3 == 30 { m += 4; } }
+    let v4: i32 = mkp(n).filter(|p| p.x > 1).map_or_else(|| 40, |p| p.y);
+    if n > 1 { if v4 == 2 { m += 8; } } else { if v4 == 40 { m += 8; } }
+    let v5: i32 = mkp(n).clone().map_or(50, |p| p.x * 3);
+    if n > 0 { if v5 == n * 3 { m += 16; } } else { if v5 == 50 { m += 16; } }
+    let v6: i32 = mke(n).map_or_else(|| 60, |e| match e { E::A(a) => a + 2, E::B => 7 });
+    if n > 2 { if v6 == n + 2 { m += 32; } } else { if v6 == 7 { m += 32; } }
+    let mut c1: i32 = 0;
+    let v7: i32 = mkp(n).map_or({ c1 += 1; 70 }, |p| p.x);
+    if n > 0 { if v7 == n && c1 == 1 { m += 64; } } else { if v7 == 70 && c1 == 1 { m += 64; } }
+    let mut c2: i32 = 0;
+    let v8: i32 = mkp(n).map_or_else(|| { c2 += 1; 80 }, |p| p.y + 1);
+    if n > 0 { if v8 == 3 && c2 == 0 { m += 128; } } else { if v8 == 80 && c2 == 1 { m += 128; } }
+    let v9: i32 = mkp(n).and_then(|p| Some(P { x: p.x + 2, y: p.y })).map_or(90, |p| p.x + p.y);
+    if n > 0 { if v9 == (n + 2) + 2 { m += 256; } } else { if v9 == 90 { m += 256; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: i32 = mkp(n + 1).map_or_else(|| 0, |p| { if p.x > 0 { panic!("call-mpor-clo"); } p.x });
+    v
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: i32 = mkp(n).map_or_else(|| { panic!("call-mpor-def"); 0 }, |p| p.x);
+    v + n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v: i32 = mkp(n + 1).map_or({ panic!("call-mpor-eager"); 0 }, |p| p.x);
+    v
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optcallmapor.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optcallmapor.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "511 511 1022 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn option_map_or_string_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone)]
+enum E { A(i32), B }
+fn mkp(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn mke(n: i32) -> Option<E> { if n > 2 { Some(E::A(n)) } else { Some(E::B) } }
+fn mks(n: i32) -> Option<String> { if n > 0 { Some(format!("s{}", n)) } else { None } }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = mkp(n);
+    let os: Option<String> = mks(n);
+
+    let s1: String = op.clone().map_or(String::from("d"), |p| format!("{}-{}", p.x, p.y));
+    if n > 0 { if s1 == format!("{}-2", n) { m += 1; } } else { if s1 == "d" { m += 1; } }
+
+    let s2: String = op.clone().map_or_else(|| String::from("e"), |p| format!("a{}", p.x * 2));
+    if n > 0 { if s2 == format!("a{}", n * 2) { m += 2; } } else { if s2 == "e" { m += 2; } }
+
+    let s3: String = mkp(n).map_or(String::from("f"), |p| format!("b{}", p.y));
+    if n > 0 { if s3 == "b2" { m += 4; } } else { if s3 == "f" { m += 4; } }
+
+    let s4: String = mkp(n).map_or_else(|| String::from("g"), |p| format!("c{}", p.x + 1));
+    if n > 0 { if s4 == format!("c{}", n + 1) { m += 8; } } else { if s4 == "g" { m += 8; } }
+
+    let s5: String = op.clone().map(|p| P { x: p.x + 1, y: p.y * 2 }).map_or(String::from("h"), |p| format!("{}+{}", p.x, p.y));
+    if n > 0 { if s5 == format!("{}+4", n + 1) { m += 16; } } else { if s5 == "h" { m += 16; } }
+
+    let s6: String = op.clone().filter(|p| p.x > 3).map_or_else(|| String::from("i"), |p| format!("k{}", p.x));
+    if n > 3 { if s6 == format!("k{}", n) { m += 32; } } else { if s6 == "i" { m += 32; } }
+
+    let s7: String = os.clone().map_or(String::from("j"), |x| format!("<{}>", x));
+    if n > 0 { if s7 == format!("<s{}>", n) { m += 64; } } else { if s7 == "j" { m += 64; } }
+
+    let s8: String = os.clone().map_or_else(|| String::from("l"), |x| x);
+    if n > 0 { if s8 == format!("s{}", n) { m += 128; } } else { if s8 == "l" { m += 128; } }
+
+    let s9: String = mks(n).map_or(String::from("m"), |x| format!("[{}]", x));
+    if n > 0 { if s9 == format!("[s{}]", n) { m += 256; } } else { if s9 == "m" { m += 256; } }
+
+    let s10: String = mks(n).map_or_else(|| String::from("n"), |x| x);
+    if n > 0 { if s10 == format!("s{}", n) { m += 512; } } else { if s10 == "n" { m += 512; } }
+
+    let mut ce: i32 = 0;
+    let s11: String = op.clone().map_or({ ce += 1; format!("q{}", ce) }, |p| format!("p{}", p.x));
+    if n > 0 { if s11 == format!("p{}", n) && ce == 1 { m += 1024; } } else { if s11 == "q1" && ce == 1 { m += 1024; } }
+
+    let mut cd1: i32 = 0;
+    let mut cd2: i32 = 0;
+    let s12: String = op.clone().map_or_else(|| { cd1 += 1; String::from("r") }, |p| { cd2 += 1; format!("t{}", p.y) });
+    if n > 0 { if s12 == "t2" && cd1 == 0 && cd2 == 1 { m += 2048; } } else { if s12 == "r" && cd1 == 1 && cd2 == 0 { m += 2048; } }
+
+    let s13: String = format!("[{}-{}]", op.clone().map_or(String::from("u"), |p| format!("{}", p.x)), os.clone().map_or(String::from("v"), |x| x));
+    if n > 0 { if s13 == format!("[{}-s{}]", n, n) { m += 4096; } } else { if s13 == "[u-v]" { m += 4096; } }
+
+    let s14: String = op.clone().map_or_else(|| String::from("w"), |p| { let k = p.x + p.y; if k > 5 { format!("big{}", k) } else { format!("small{}", k) } });
+    if n > 3 { if s14 == format!("big{}", n + 2) { m += 8192; } } else { if n > 0 { if s14 == format!("small{}", n + 2) { m += 8192; } } else { if s14 == "w" { m += 8192; } } }
+
+    let s15: String = op.clone().clone().map_or(String::from("x"), |p| format!("z{}", p.x));
+    if n > 0 { if s15 == format!("z{}", n) { m += 16384; } } else { if s15 == "x" { m += 16384; } }
+
+    let os16: Option<String> = mks(n);
+    let s16: String = os16.filter(|x| x == "s5").map_or(String::from("y"), |x| format!("({})", x));
+    if n == 5 { if s16 == "(s5)" { m += 32768; } } else { if s16 == "y" { m += 32768; } }
+
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let s: String = op.clone().map_or(String::from("d"), |p| { if p.x > 0 { panic!("str-mpor-clo"); } format!("{}", p.x) });
+    if s == "q" { 1 } else { 2 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let op: Option<P> = mkp(n);
+    let s: String = op.clone().map_or_else(|| { panic!("str-mpor-def"); String::from("d") }, |p| format!("{}", p.x));
+    if s == "q" { 1 } else { 2 }
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let s: String = op.clone().map_or({ panic!("str-mpor-eager"); String::from("d") }, |p| format!("{}", p.x));
+    if s == "q" { 1 } else { 2 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("optmaporstring.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("optmaporstring.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 65535 131070 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_assign_adapters_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+fn mkp(n: i32) -> Option<P> { if n > 0 { Some(P { x: n, y: 2 }) } else { None } }
+fn mks(n: i32) -> Option<String> { if n > 0 { Some(format!("s{}", n)) } else { None } }
+fn mno() -> Option<P> { None }
+fn mno_s() -> Option<String> { None }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let op: Option<P> = mkp(n);
+    let os: Option<String> = mks(n);
+    let mut s: String = String::from("z");
+
+    s = String::from("a");
+    if s == "a" { m += 1; }
+    let lit: String = String::from("q");
+    s = lit;
+    if s == "q" { m += 2; }
+    s = format!("f{}", n);
+    if s == format!("f{}", n) { m += 4; }
+
+    s = os.clone().unwrap_or(String::from("d"));
+    if n > 0 { if s == format!("s{}", n) { m += 8; } } else { if s == "d" { m += 8; } }
+
+    s = os.clone().unwrap_or_else(|| String::from("e"));
+    if n > 0 { if s == format!("s{}", n) { m += 16; } } else { if s == "e" { m += 16; } }
+
+    s = os.clone().map_or(String::from("d"), |x| format!("<{}>", x));
+    if n > 0 { if s == format!("<s{}>", n) { m += 32; } } else { if s == "d" { m += 32; } }
+
+    s = os.clone().map_or_else(|| String::from("e"), |x| x);
+    if n > 0 { if s == format!("s{}", n) { m += 64; } } else { if s == "e" { m += 64; } }
+
+    s = op.clone().map_or(String::from("f"), |p| format!("{}-{}", p.x, p.y));
+    if n > 0 { if s == format!("{}-2", n) { m += 128; } } else { if s == "f" { m += 128; } }
+
+    s = op.clone().map_or_else(|| String::from("g"), |p| format!("a{}", p.x * 2));
+    if n > 0 { if s == format!("a{}", n * 2) { m += 256; } } else { if s == "g" { m += 256; } }
+
+    s = mkp(n).map_or(String::from("h"), |p| format!("b{}", p.y));
+    if n > 0 { if s == "b2" { m += 512; } } else { if s == "h" { m += 512; } }
+
+    s = mkp(n).map_or_else(|| String::from("i"), |p| format!("c{}", p.x + 1));
+    if n > 0 { if s == format!("c{}", n + 1) { m += 1024; } } else { if s == "i" { m += 1024; } }
+
+    s = mks(n).map_or(String::from("j"), |x| format!("[{}]", x));
+    if n > 0 { if s == format!("[s{}]", n) { m += 2048; } } else { if s == "j" { m += 2048; } }
+
+    s = mks(n).map_or_else(|| String::from("k"), |x| x);
+    if n > 0 { if s == format!("s{}", n) { m += 4096; } } else { if s == "k" { m += 4096; } }
+
+    s = op.clone().clone().map_or(String::from("l"), |p| format!("d{}", p.x));
+    if n > 0 { if s == format!("d{}", n) { m += 8192; } } else { if s == "l" { m += 8192; } }
+
+    let t: String = String::from(" ab ");
+    s = t.trim().to_string();
+    if s == "ab" { m += 16384; }
+    s = t.to_uppercase();
+    if s == " AB " { m += 32768; }
+    s = t.replace("a", "x");
+    if s == " xb " { m += 65536; }
+    s = t.trim_start().to_string();
+    if s == "ab " { m += 131072; }
+    s = t.trim_end().to_string();
+    if s == " ab" { m += 262144; }
+    s = t.replacen(" ", "_", 1);
+    if s == "_ab " { m += 524288; }
+
+    let mut ce: i32 = 0;
+    s = op.clone().map_or({ ce += 1; format!("q{}", ce) }, |p| format!("p{}", p.x));
+    if n > 0 { if s == format!("p{}", n) && ce == 1 { m += 1048576; } } else { if s == "q1" && ce == 1 { m += 1048576; } }
+
+    let mut cd1: i32 = 0;
+    let mut cd2: i32 = 0;
+    s = op.clone().map_or_else(|| { cd1 += 1; String::from("r") }, |p| { cd2 += 1; format!("t{}", p.y) });
+    if n > 0 { if s == "t2" && cd1 == 0 && cd2 == 1 { m += 2097152; } } else { if s == "r" && cd1 == 1 && cd2 == 0 { m += 2097152; } }
+
+    s = t.trim().to_string();
+    s = t.to_lowercase();
+    if s == " ab " { m += 4194304; }
+
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let os: Option<String> = mno_s();
+    let mut s: String = String::from("z");
+    s = os.unwrap_or_else(|| { panic!("assign-none-boom"); String::from("d") });
+    if s == "q" { 1 + n * 0 } else { 2 + n * 0 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let mut s: String = String::from("z");
+    s = op.map_or(String::from("d"), |p| { if p.x > 0 { panic!("assign-some-boom"); } format!("{}", p.x) });
+    if s == "q" { 1 + n * 0 } else { 2 + n * 0 }
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let op: Option<P> = mkp(n + 1);
+    let mut s: String = String::from("z");
+    s = op.map_or({ panic!("assign-eager-boom"); String::from("d") }, |p| format!("{}", p.x));
+    if s == "q" { 1 + n * 0 } else { 2 + n * 0 }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strassignadapters.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strassignadapters.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](0);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8388607 8388607 16777214 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn vec_lit_unannotated_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P { x: i32 }
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v1 = vec![1, 2, 3];
+    if v1.len() == 3 { m += 1; }
+    if v1[0] + v1[2] == 4 { m += 2; }
+    let mut s1 = 0;
+    for x in v1.iter() { s1 += *x; }
+    if s1 == 6 { m += 4; }
+    let mut v2 = vec![1, 2];
+    v2.push(3);
+    if v2.len() == 3 && v2[2] == 3 { m += 8; }
+    let v3 = vec![1; 4];
+    let mut s3 = 0;
+    for x in v3.iter() { s3 += *x; }
+    if v3.len() == 4 && s3 == 4 { m += 16; }
+    let v4 = vec![1.5, 2.5];
+    if v4[1] == 2.5 { m += 32; }
+    let v5 = vec![true, false];
+    if v5[0] && !v5[1] { m += 64; }
+    let v6 = vec!["ab", "cd", "ab"];
+    let j6 = v6.join("-");
+    let u6 = v6.clone();
+    let mut c6 = 0;
+    for s in u6.iter() { if *s == "ab" { c6 += 1; } }
+    if v6.len() == 3 && v6[1] == "cd" && j6 == "ab-cd-ab" && c6 == 2 { m += 128; }
+    let v7 = vec![10i64, 20, 30];
+    let mut s7: i64 = 0;
+    for x in v7.iter() { s7 += *x; }
+    if s7 == 60 { m += 256; }
+    let v8 = vec![1, 2i64, 3];
+    let mut s8: i64 = 0;
+    for x in v8.iter() { s8 += *x; }
+    if s8 == 6 { m += 512; }
+    let v9 = vec![-3, 4];
+    if v9[0] == -3 && v9[1] == 4 { m += 1024; }
+    let v10 = vec![1 as i64, 2];
+    let mut s10: i64 = 0;
+    for x in v10.iter() { s10 += *x; }
+    if s10 == 3 { m += 2048; }
+    let v11 = vec![n + 1, n + 2];
+    if v11[0] == n + 1 && v11[1] == n + 2 { m += 4096; }
+    let v12 = vec![format!("a{}", n), "b".to_string()];
+    if v12[0] == format!("a{}", n) && v12[1] == "b" { m += 8192; }
+    let v13 = vec![1, 2, 3];
+    let u13 = v13.clone();
+    if u13.len() == 3 && u13[1] == 2 { m += 16384; }
+    let mut v14 = vec![5, 1, 9];
+    v14.sort();
+    if v14[0] == 1 && v14[2] == 9 { m += 32768; }
+    let mut v15 = vec![1, 2, 3];
+    v15[1] = 20;
+    if v15[1] == 20 { m += 65536; }
+    let v16 = vec!["x"; 3];
+    let j16 = v16.join("");
+    if j16 == "xxx" { m += 131072; }
+    let v17 = vec![n; 2];
+    if v17[0] + v17[1] == 2 * n { m += 262144; }
+    let mut vp: Vec<P> = Vec::new();
+    vp.push(P { x: n });
+    vp.push(P { x: n + 1 });
+    let wp = vp.clone();
+    let p0: P = wp[0];
+    let p1: P = wp[1];
+    if wp.len() == 2 && p0.x == n && p1.x == n + 1 { m += 524288; }
+    let v18 = vec![n * 2, n * 3];
+    if v18[0] + v18[1] == n * 5 { m += 1048576; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v = vec![1, 2, 3];
+    let i: usize = 5;
+    v[i] + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v = vec![1, 2, 3];
+    let i: usize = 5;
+    v[i] = 9;
+    v[0] + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v = vec![1, 2, 3];
+    for x in v.iter() {
+        if *x == 2 { panic!("vec-lit-boom"); }
+    }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("veclitunannot.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("veclitunannot.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](5);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2097151 2097151 4194302 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn tuple_field_chains_rustc_parity() {
+    let src = r##"fn mk(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mkl(n: i32) -> (i32, i64) { (n + 1, n as i64 + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mkp(n: i32) -> (i32, i32) {
+    if n > 0 { panic!("mkp-boom"); }
+    (n, n + 1)
+}
+fn mksp(n: i32) -> (String, i32) {
+    if n > 0 { panic!("mksp-boom"); }
+    (String::from("x"), n)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t = mk(n);
+    if t.0 == n + 1 && t.1 == n + 2 { m += 1; }
+    let a = mk(n).0;
+    if a == n + 1 { m += 2; }
+    let s = mk(n).0 + mk(n + 1).1;
+    if s == (n + 1) + (n + 3) { m += 4; }
+    let u = (n * 2, n * 3).0;
+    if u == n * 2 { m += 8; }
+    let v = (n * 2, n * 3).1;
+    if v == n * 3 { m += 16; }
+    let q = { let z = mk(n); z.1 };
+    if q == n + 2 { m += 32; }
+    let r = { let z = mk(n); z };
+    if r.0 == n + 1 { m += 64; }
+    let ml = mkl(n);
+    let lo = ml.0;
+    let hi: i64 = ml.1;
+    if lo == n + 1 && hi == (n + 2) as i64 { m += 128; }
+    let hi2 = mkl(n).1;
+    if hi2 as i32 == n + 2 { m += 256; }
+    let st = mks(n);
+    if st.0 == format!("s{}", n) && st.1 == n + 3 { m += 512; }
+    let st2 = mks(n).0;
+    if st2 == format!("s{}", n) { m += 1024; }
+    let st3 = mks(n);
+    if st3.0.len() > 0 { m += 2048; }
+    let tl = (n + 5, n + 6);
+    if tl.0 == n + 5 && tl.1 == n + 6 { m += 4096; }
+    let mut tm = (1, 2);
+    tm.0 = n;
+    tm.1 = n + 1;
+    if tm.0 == n && tm.1 == n + 1 { m += 8192; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let b = { if n > 0 { panic!("tuple-field-boom"); } mk(n) };
+    b.0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = mkp(n);
+    t.0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s = mksp(n);
+    s.1
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplefieldchains.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplefieldchains.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn tuple_local_destructure_rustc_parity() {
+    let src = r##"fn mk(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mkl(n: i32) -> (i32, i64) { (n + 1, n as i64 + 2) }
+fn mki(n: i32) -> (i64, i64) { (n as i64 + 1, n as i64 + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mkp(n: i32) -> (i32, i32) {
+    if n > 0 { panic!("dt-mkp-boom"); }
+    (n + 1, n + 2)
+}
+fn mksp(n: i32) -> (String, i32) {
+    if n > 0 { panic!("dt-mksp-boom"); }
+    (String::from("x"), n)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let (a0, b0) = mk(n);
+    if a0 == n + 1 && b0 == n + 2 { m += 1; }
+    let t1 = mk(n);
+    let (a1, b1) = t1;
+    if a1 == n + 1 && b1 == n + 2 { m += 2; }
+    let t2 = (n + 5, n + 6);
+    let (a2, b2) = t2;
+    if a2 == n + 5 && b2 == n + 6 { m += 4; }
+    let t3 = mk(n);
+    let (a3, _) = t3;
+    if a3 == n + 1 { m += 8; }
+    let t4 = mkl(n);
+    let (a4, b4) = t4;
+    if a4 == n + 1 && b4 == (n + 2) as i64 { m += 16; }
+    let t5 = mki(n + 10);
+    let (a5, b5) = t5;
+    let c5: i64 = a5 + b5;
+    if c5 == (2 * n + 23) as i64 { m += 32; }
+    let t6 = mks(n);
+    let (s6, k6) = t6;
+    if s6 == format!("s{}", n) && k6 == n + 3 { m += 64; }
+    let t7 = mk(n);
+    let (a7, b7) = t7;
+    let u7 = t7;
+    if u7.0 == n + 1 && u7.1 == n + 2 && a7 + b7 == 2 * n + 3 { m += 128; }
+    let t8 = mk(n);
+    let (a8, b8) = t8;
+    let (c8, d8) = (a8 + 1, b8 + 2);
+    if c8 == n + 2 && d8 == n + 4 { m += 256; }
+    let t9 = mk(n);
+    let (mut a9, b9) = t9;
+    a9 += 10;
+    if a9 == n + 11 && b9 == n + 2 { m += 512; }
+    let t10 = mk(n);
+    let (a10, b10) = t10;
+    let (a10b, b10b) = t10;
+    if a10 + b10 + a10b + b10b == 4 * n + 6 { m += 1024; }
+    let u11 = { let z = mk(n); z };
+    let (a11, b11) = u11;
+    if a11 == n + 1 && b11 == n + 2 { m += 2048; }
+    let t12 = mks(n);
+    let (mut s12, k12) = t12;
+    s12.push_str("!");
+    if s12 == format!("s{}!", n) && k12 == n + 3 { m += 4096; }
+    let t13 = (1, 2);
+    let (mut p13, q13) = t13;
+    p13 = p13 + n;
+    if p13 == n + 1 && q13 == 2 { m += 8192; }
+    let t14 = mk(n);
+    let (x14, y14) = t14;
+    let t15 = (x14 + y14, y14 - x14);
+    let (p15, q15) = t15;
+    if p15 == 2 * n + 3 && q15 == 1 { m += 16384; }
+    let t16 = mk(n);
+    let (_, _) = t16;
+    if t16.0 == n + 1 { m += 32768; }
+    let t17 = mkl(n);
+    let (a17, b17) = t17;
+    let t18 = (a17, b17);
+    let (c18, d18) = t18;
+    if c18 == n + 1 && d18 as i32 == n + 2 { m += 65536; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = mkp(n);
+    let (a, b) = t;
+    a + b + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = mk(n + 5);
+    let (a, b) = t;
+    if a > 0 { panic!("dt-after-destructure"); }
+    b + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let t = mk(n);
+    let (a, b) = t;
+    let v = vec![a, b];
+    let i: usize = 5;
+    v[i] + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let t = mksp(n);
+    let (s, k) = t;
+    s.len() as i32 + k + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplelocaldestructure.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplelocaldestructure.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3','boom4']){try{if(f==='boom1'||f==='boom4'){e[f](1);}else if(f==='boom2'){e[f](0);}else{e[f](0);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 131071 262142 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn tuple_pattern_annotation_rustc_parity() {
+    let src = r##"fn mk(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mkl(n: i32) -> (i32, i64) { (n + 1, n as i64 + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mkp(n: i32) -> (i32, i32) {
+    if n > 0 { panic!("ann-mkp-boom"); }
+    (n + 1, n + 2)
+}
+fn mksp(n: i32) -> (String, i32) {
+    if n > 0 { panic!("ann-mksp-boom"); }
+    (String::from("x"), n)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let (a0, b0): (i32, i32) = mk(n);
+    if a0 == n + 1 && b0 == n + 2 { m += 1; }
+    let t1 = mk(n);
+    let (a1, b1): (i32, i32) = t1;
+    if a1 == n + 1 && b1 == n + 2 { m += 2; }
+    let (a2, b2): (i32, i32) = (n + 5, n + 6);
+    if a2 == n + 5 && b2 == n + 6 { m += 4; }
+    let t3 = mk(n);
+    let (mut a3, b3): (i32, i32) = t3;
+    a3 += 10;
+    if a3 == n + 11 && b3 == n + 2 { m += 8; }
+    let t4 = mks(n);
+    let (s4, k4): (String, i32) = t4;
+    if s4 == format!("s{}", n) && k4 == n + 3 { m += 16; }
+    let t5 = mks(n);
+    let (mut s5, k5): (String, i32) = t5;
+    s5.push_str("!");
+    if s5 == format!("s{}!", n) && k5 == n + 3 { m += 32; }
+    let t6 = mkl(n);
+    let (a6, b6): (i32, i64) = t6;
+    if a6 == n + 1 && b6 == (n + 2) as i64 { m += 64; }
+    let t7 = mk(n);
+    let (a7, _): (i32, i32) = t7;
+    if a7 == n + 1 { m += 128; }
+    let (a8, b8): (i32, i64) = (n, n as i64 * 2);
+    if a8 == n && b8 == (n * 2) as i64 { m += 256; }
+    let u9 = { let z = mk(n); z };
+    let (a9, b9): (i32, i32) = u9;
+    if a9 == n + 1 && b9 == n + 2 { m += 512; }
+    let t10 = mk(n);
+    let (a10, b10): (i32, i32) = t10;
+    let (c10, d10): (i32, i32) = (a10 + 1, b10 + 2);
+    if c10 == n + 2 && d10 == n + 4 { m += 1024; }
+    let t11 = mk(n);
+    let (a11, b11): (i32, i32) = t11;
+    let u11 = t11;
+    if u11.0 == n + 1 && a11 + b11 == 2 * n + 3 { m += 2048; }
+    let (a12, b12): (i32, i32) = mk(n + 2);
+    let (c12, d12): (i32, i32) = (a12 * 2, b12 * 3);
+    if c12 == (n + 3) * 2 && d12 == (n + 4) * 3 { m += 4096; }
+    let t13 = mkl(n + 1);
+    let (a13, b13): (i32, i64) = t13;
+    let (c13, d13): (i32, i64) = (a13 + 1, b13 + 1);
+    if c13 == n + 3 && d13 == (n + 4) as i64 { m += 8192; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let (a, b): (i32, i32) = mkp(n);
+    a + b + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = mk(n + 5);
+    let (a, b): (i32, i32) = t;
+    if a > 0 { panic!("ann-after-destructure"); }
+    b + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let t = mksp(n);
+    let (s, k): (String, i32) = t;
+    s.len() as i32 + k + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplepatternann.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplepatternann.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{if(f==='boom2'){e[f](0);}else{e[f](1);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad_ty = "fn mk(n: i32) -> (i32, i32) { (n, n + 1) }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let (a, b): (i64, i64) = mk(n); a as i32 + b as i32 }\n";
+    let e1 = compiler::compile(bad_ty).expect_err("typ-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("annotation erwartet 'i64'"), "fehlermeldung: {:?}", e1);
+    let bad_n = "fn mk(n: i32) -> (i32, i32) { (n, n + 1) }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let (a, b): (i32, i32, i32) = mk(n); a + b }\n";
+    let e2 = compiler::compile(bad_n).expect_err("arität erwartet");
+    assert!(format!("{:?}", e2).contains("annotation hat 3 elemente"), "fehlermeldung: {:?}", e2);
+}
+
+#[test]
+fn chain_field_string_ops_rustc_parity() {
+    let src = r##"struct P { name: String, x: i32 }
+fn mkp(n: i32) -> P { P { name: format!("p{}", n), x: n } }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mks_c(n: i32, c: &mut i32) -> (String, i32) {
+    *c += 1;
+    (format!("s{}", n), n + 3)
+}
+fn mksp(n: i32) -> (String, i32) {
+    if n > 0 { panic!("cf-mksp-boom"); }
+    (String::from("x"), n)
+}
+fn mkpp(n: i32) -> P {
+    if n > 0 { panic!("cf-mkpp-boom"); }
+    P { name: String::from("q"), x: n }
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if mks(n).0.len() as i32 == 2 { m += 1; }
+    if !mks(n).0.is_empty() { m += 2; }
+    if mks(n).0 == format!("s{}", n) { m += 4; }
+    if mks(n).0 != String::from("sX") { m += 8; }
+    if mks(n).0 == String::from("nope") { m += 1000; } else { m += 16; }
+    if mks(n).0.starts_with("s") { m += 32; }
+    if n == 5 {
+        if mks(n).0.ends_with("5") { m += 64; }
+        if mks(n).0.contains("s5") { m += 128; }
+        if mks(n).0 == "s5" { m += 256; }
+    } else {
+        if mks(n).0.ends_with("0") { m += 64; }
+        if mks(n).0.contains("s0") { m += 128; }
+        if mks(n).0 == "s0" { m += 256; }
+    }
+    if mkp(n).name.len() as i32 == 2 { m += 512; }
+    if mkp(n).name == format!("p{}", n) { m += 1024; }
+    if mkp(n).name.starts_with("p") { m += 2048; }
+    if { let z = mks(n); z.0 }.len() as i32 == 2 { m += 4096; }
+    let mut c: i32 = 0;
+    if mks_c(n, &mut c).0.len() as i32 == 2 { m += 8192; }
+    if c == 1 { m += 16384; }
+    if mks_c(n, &mut c).0 == format!("s{}", n) { m += 32768; }
+    if c == 2 { m += 65536; }
+    if mks_c(n, &mut c).0.starts_with("s") { m += 131072; }
+    if c == 3 { m += 262144; }
+    if format!("s{}", n) == mks(n).0 { m += 524288; }
+    if mks(n).0 <= format!("s{}", n) && mks(n).0 >= format!("s{}", n) { m += 1048576; }
+    let t = mks(n);
+    if t.0.len() as i32 == 2 { m += 2097152; }
+    if mks(n).1 == n + 3 { m += 4194304; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    mksp(n).0.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    if mksp(n).0 == format!("s{}", n) { 1 } else { 2 }
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    mkpp(n).name.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("chainfieldstrops.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("chainfieldstrops.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "8388607 8388607 16777214 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_plus_concat_rustc_parity() {
+    let src = r##"struct P { name: String, x: i32 }
+fn mkv(n: i32) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    v.push(format!("a{}", n));
+    v.push(String::from("b"));
+    v
+}
+fn mk(n: i32, c: &mut i32) -> String {
+    *c += 1;
+    format!("k{}", n)
+}
+fn mkp(n: i32) -> String {
+    if n > 0 { panic!("sp-mkp-boom"); }
+    String::from("p")
+}
+fn mkp2(n: i32) -> String {
+    if n > 0 { panic!("sp-mkp2-boom"); }
+    String::from("q")
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: String = String::from("ab");
+    let b: String = String::from("cd");
+    let c: String = String::from("ef");
+    let c0: String = a.clone() + "x";
+    if c0 == "abx" { m += 1; }
+    let c1: String = a.clone() + &b;
+    if c1 == "abcd" { m += 2; }
+    let c2: String = a.clone() + &b + "!";
+    if c2 == "abcd!" { m += 4; }
+    let c3: String = a.clone() + &b + &c;
+    if c3 == "abcdef" { m += 8; }
+    let c4 = format!("{}", a.clone()) + &b;
+    if c4 == "abcd" { m += 16; }
+    let c5: String = format!("[{}]", a.clone() + "-" + &b);
+    if c5 == "[ab-cd]" { m += 32; }
+    let mut s: String = a.clone();
+    s += "x";
+    if s == "abx" { m += 64; }
+    s = s.clone() + &b;
+    if s == "abxcd" { m += 128; }
+    s += &b;
+    if s == "abxcdcd" { m += 256; }
+    let mut e: String = String::new();
+    e += "q";
+    if e == "q" { m += 512; }
+    let mut p = P { name: a.clone(), x: n };
+    p.name += "y";
+    if p.name == "aby" { m += 1024; }
+    p.name = p.name.clone() + &b;
+    if p.name == "abycd" { m += 2048; }
+    p.name += &c;
+    if p.name == "abycdef" { m += 4096; }
+    let mut v = mkv(n);
+    v[1] += "z";
+    if v[1] == "bz" { m += 8192; }
+    v[0] = a.clone() + &b;
+    if v[0] == "abcd" { m += 16384; }
+    v[0] += "?";
+    if v[0] == "abcd?" { m += 32768; }
+    if a.clone() + "x" == "abx" { m += 65536; }
+    if "abcd" == a.clone() + &b { m += 131072; }
+    let mut cc: i32 = 0;
+    let z1 = mk(1, &mut cc) + &mk(2, &mut cc);
+    if z1 == "k1k2" && cc == 2 { m += 262144; }
+    let mut z2: String = mk(3, &mut cc);
+    z2 += &mk(4, &mut cc);
+    if z2 == "k3k4" && cc == 3 { m += 524288; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let x: String = mkp(n) + "!";
+    if x == "q" { 1 } else { 2 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut c: i32 = 0;
+    let x: String = mk(1, &mut c) + &mkp2(n);
+    if x == "q" { 1 + c } else { 2 + c }
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut v: Vec<String> = Vec::new();
+    v.push(String::from("a"));
+    let i: usize = 5;
+    v[i] += "!";
+    v[0].len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("stringplusconcat.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("stringplusconcat.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "524287 524287 1048574 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn unannotated_empty_vec_hint_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P { x: i32 }
+#[derive(Clone, Copy)]
+enum E { A(i32), B }
+fn mkp(n: i32) -> P { P { x: n } }
+fn mkpp(n: i32) -> P {
+    if n > 0 { panic!("nv-mkpp-boom"); }
+    P { x: n }
+}
+fn mke(n: i32) -> E { E::A(n) }
+fn mkb(n: i32) -> i32 {
+    if n > 0 { panic!("nv-mkb-boom"); }
+    n
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut v1 = Vec::new();
+    v1.push(7);
+    v1.push(n + 1);
+    if v1.len() == 2 && v1[0] == 7 && v1[1] == n + 1 { m += 1; }
+    let mut s1 = 0;
+    for x in v1.iter() { s1 += *x; }
+    if s1 == n + 8 { m += 2; }
+    let mut v2 = vec![];
+    v2.push(String::from("a"));
+    v2.push(format!("b{}", n));
+    if v2.len() == 2 && v2[0] == "a" && v2[1] == format!("b{}", n) { m += 4; }
+    let j2 = v2.join("-");
+    if j2 == format!("a-b{}", n) { m += 8; }
+    let s = String::from("z");
+    let mut v3 = Vec::new();
+    v3.push(s.clone());
+    v3.push(s.to_string());
+    if v3.len() == 2 && v3[0] == "z" && v3[1] == "z" { m += 16; }
+    let mut v4 = Vec::new();
+    v4.push(1.5);
+    v4.push(n as f64);
+    if v4.len() == 2 && v4[0] == 1.5 && v4[1] == n as f64 { m += 32; }
+    let mut v5 = Vec::new();
+    v5.push(10i64);
+    let n2: i64 = n as i64;
+    v5.push(n2);
+    let mut s5: i64 = 0;
+    for x in v5.iter() { s5 += *x; }
+    if s5 == n2 + 10 { m += 64; }
+    let mut v6 = Vec::new();
+    v6.push(true);
+    v6.push(n == 5);
+    if v6[0] && v6[1] == (n == 5) { m += 128; }
+    let mut v7 = Vec::new();
+    v7.push(P { x: n });
+    v7.push(mkp(n + 1));
+    let p7: P = v7[1];
+    if v7.len() == 2 && p7.x == n + 1 { m += 256; }
+    let mut v8 = Vec::new();
+    v8.push(E::A(n));
+    v8.push(mke(n + 1));
+    let e8: E = v8[1];
+    let mut e8v: i32 = 0;
+    match e8 { E::A(x) => { e8v = x; } E::B => { e8v = -1; } }
+    if e8v == n + 1 { m += 512; }
+    let mut v9 = Vec::new();
+    if n > 0 { v9.push(3); }
+    if n > 0 { if v9.len() == 1 && v9[0] == 3 { m += 1024; } } else { if v9.is_empty() { m += 1024; } }
+    let mut v10 = Vec::new();
+    while v10.len() < 3 { v10.push(5); }
+    if v10.len() == 3 && v10[2] == 5 { m += 2048; }
+    let b11 = { let mut v = Vec::new(); v.push(n); v.push(n + 2); v[0] + v[1] };
+    if b11 == 2 * n + 2 { m += 4096; }
+    let mut v12 = Vec::new();
+    v12.push((n + 1) * 2);
+    if v12[0] == 2 * n + 2 { m += 8192; }
+    let mut v13 = Vec::new();
+    v13.push(format!("k{}", n).len() as i32);
+    if v13[0] == 2 || (n >= 10 && v13[0] == 3) { m += 16384; }
+    let mut v14 = Vec::new();
+    for _i in 0..3 { v14.push(7); }
+    let mut s14 = 0;
+    for x in v14.iter() { s14 += *x; }
+    if s14 == 21 { m += 32768; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut v = Vec::new();
+    v.push(n);
+    let i: usize = 5;
+    v[i] + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v = Vec::new();
+    v.push(mkpp(n));
+    let p: P = v[0];
+    p.x
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut v = Vec::new();
+    v.push(format!("k{}", mkb(n)));
+    v[0].len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("unannotemptyvechint.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("unannotemptyvechint.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{if(f==='boom2'||f==='boom3'){e[f](1);}else{e[f](0);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 65535 131070 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "fn run() -> i32 { let v = Vec::new(); v.len() as i32 }
+";
+    let err = compiler::compile(bad).expect_err("ohne push-hinweis fehler erwartet");
+    assert!(
+        format!("{:?}", err).contains("Vec<()>::with_cap"),
+        "fehlermeldung: {:?}",
+        err
+    );
+}
+
+#[test]
+fn tuple_if_expr_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct P { x: i32, y: i32 }
+fn mk(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mkl(n: i32) -> (i32, i64) { (n + 1, n as i64 + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mkp(n: i32) -> P { P { x: n, y: n + 1 } }
+fn mkp2(n: i32) -> (i32, i32) {
+    if n > 0 { panic!("tf-mkp2-boom"); }
+    (n + 1, n + 2)
+}
+fn condp(n: i32) -> bool {
+    if n > 0 { panic!("tf-condp-boom"); }
+    true
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t0: (i32, i32) = if n > 0 { (n, 1) } else { (n, 2) };
+    if t0.0 == n { m += 1; }
+    if n > 0 { if t0.1 == 1 { m += 2; } } else { if t0.1 == 2 { m += 2; } }
+    let t1: (i32, i32) = if n > 0 { mk(n) } else { mk(n + 1) };
+    if t1.1 == n + 2 { m += 4; }
+    let t2 = if n > 0 { mk(n) } else { mk(n + 1) };
+    if t2.0 == n + 1 { m += 8; }
+    let t3 = if n > 0 { (n, 10) } else { (n, 20) };
+    if n > 0 { if t3.1 == 10 { m += 16; } } else { if t3.1 == 20 { m += 16; } }
+    let (a4, b4) = if n > 0 { (n, 1) } else { (n, 2) };
+    if a4 + b4 == n + (if n > 0 { 1 } else { 2 }) { m += 32; }
+    let (a5, b5) = if n > 0 { mk(n) } else { mk(n + 1) };
+    if b5 == n + 2 { m += 64; }
+    let a6 = if n > 0 { (n, 1) } else { (n, 2) }.0;
+    if a6 == n { m += 128; }
+    let a7 = (if n > 0 { mk(n) } else { mk(n + 1) }).1;
+    if a7 == n + 2 { m += 256; }
+    let t8: (i32, i64) = if n > 0 { mkl(n) } else { mkl(n + 1) };
+    if t8.1 == (n + 2) as i64 { m += 512; }
+    let t9 = if n > 0 { (1i64, n as i64) } else { (2i64, 0i64) };
+    if n > 0 { if t9.0 == 1 && t9.1 == n as i64 { m += 1024; } } else { if t9.0 == 2 && t9.1 == 0 { m += 1024; } }
+    let t10: (String, i32) = if n > 0 { mks(n) } else { mks(n + 1) };
+    if t10.0 == format!("s{}", n) && t10.1 == n + 3 { m += 2048; }
+    let t11 = if n > 0 { mks(n) } else { mks(n + 1) };
+    if t11.0 == format!("s{}", n) { m += 4096; }
+    let (s12, k12) = if n > 0 { (format!("q{}", n), n) } else { (String::from("z"), 0) };
+    if n > 0 { if s12 == format!("q{}", n) && k12 == n { m += 8192; } } else { if s12 == "z" && k12 == 0 { m += 8192; } }
+    let p13: P = if n > 0 { P { x: n, y: 1 } } else { P { x: 0, y: 2 } };
+    if n > 0 { if p13.x == n && p13.y == 1 { m += 16384; } } else { if p13.x == 0 && p13.y == 2 { m += 16384; } }
+    let p14: P = if n > 0 { mkp(n) } else { mkp(n + 1) };
+    if p14.x == n + 1 { m += 32768; }
+    let mut c15: i32 = 0;
+    let t15 = if n > 0 { c15 += 1; (n, 10) } else { c15 += 2; (n, 20) };
+    if c15 == (if n > 0 { 1 } else { 2 }) && t15.0 == n { m += 65536; }
+    let t16: (i32, i32) = if n > 0 { let k = n * 2; (k, k + 1) } else { let k = n * 3; (k, k + 2) };
+    if n > 0 { if t16.0 == n * 2 && t16.1 == n * 2 + 1 { m += 131072; } } else { if t16.0 == n * 3 && t16.1 == n * 3 + 2 { m += 131072; } }
+    let t17: (i32, i32) = if n > 0 { if n > 3 { (1, 2) } else { (3, 4) } } else { (5, 6) };
+    if n > 3 { if t17.0 == 1 { m += 262144; } } else { if n > 0 { if t17.0 == 3 { m += 262144; } } else { if t17.0 == 5 { m += 262144; } } }
+    let (mut a18, b18): (i32, i32) = if n > 0 { (n, 1) } else { (n, 2) };
+    a18 += 10;
+    if a18 == n + 10 && b18 == (if n > 0 { 1 } else { 2 }) { m += 524288; }
+    let (a19, b19, c19) = if n > 0 { (1, 2, 3) } else { (4, 5, 6) };
+    if a19 + b19 + c19 == (if n > 0 { 6 } else { 15 }) { m += 1048576; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = if condp(n) { (1, 2) } else { (3, 4) };
+    t.0 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = if n > 0 { panic!("tf-then-boom"); (1, 2) } else { (3, 4) };
+    t.1 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let t = if n > 0 { (1, 2) } else { mkp2(n + 1) };
+    t.0 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupleifexpr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupleifexpr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{if(f==='boom3'){e[f](0);}else{e[f](1);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2090163 2064383 4128766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn string_match_option_enum_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+enum E { A(i32), B }
+enum F { X(i32), Y(String), Z }
+fn mke(n: i32) -> Option<E> {
+    if n > 0 { Some(E::A(n)) } else { Some(E::B) }
+}
+fn mkf(n: i32) -> Option<F> {
+    if n > 0 { Some(F::Y(format!("y{}", n))) } else { Some(F::X(n)) }
+}
+fn mkos(n: i32) -> Option<String> {
+    if n > 0 { Some(format!("s{}", n)) } else { None }
+}
+fn mkc(n: i32, c: &mut i32) -> Option<String> {
+    *c += 1;
+    if n > 0 { Some(format!("c{}", n)) } else { None }
+}
+fn mks(n: i32, c: &mut i32) -> String {
+    *c += 1;
+    format!("p{}", n)
+}
+fn mkos2(n: i32) -> Option<String> {
+    if n > 0 { Some(format!("t{}", n)) } else { None }
+}
+fn boom_s() -> String {
+    let z: i32 = 0;
+    if z == 0 { panic!("sm-boom-arm"); }
+    String::from("x")
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let e: E = E::A(n);
+    let f: F = F::Y(format!("v{}", n));
+    let of: Option<F> = mkf(n);
+
+    let s1: String = match e { E::A(v) => format!("a{}", v), E::B => String::from("b") };
+    if s1 == format!("a{}", n) { m += 1; }
+
+    let s2: String = match e {
+        E::A(v) => { let k = v * 2; format!("a{}", k) },
+        E::B => String::from("b"),
+    };
+    if s2 == format!("a{}", n * 2) { m += 2; }
+
+    let s3: String = match f { F::Y(y) => format!("y{}", y), F::X(v) => format!("x{}", v), F::Z => String::from("z") };
+    if s3 == format!("yv{}", n) { m += 4; }
+
+    let s4: String = match mke(n) {
+        Some(E::A(v)) => format!("a{}", v),
+        Some(E::B) => String::from("b"),
+        None => String::from("n"),
+    };
+    if n > 0 { if s4 == format!("a{}", n) { m += 8; } } else { if s4 == "b" { m += 8; } }
+
+    let s5: String = match mke(n) { Some(E::A(v)) => format!("a{}", v), _ => String::from("w") };
+    if n > 0 { if s5 == format!("a{}", n) { m += 16; } } else { if s5 == "w" { m += 16; } }
+
+    let s6: String = if let Some(E::A(v)) = mke(n) { format!("a{}", v) } else { String::from("z") };
+    if n > 0 { if s6 == format!("a{}", n) { m += 32; } } else { if s6 == "z" { m += 32; } }
+
+    let s7: String = match mkos(n) { Some(x) => format!("[{}]", x), None => String::from("n") };
+    if n > 0 { if s7 == format!("[s{}]", n) { m += 64; } } else { if s7 == "n" { m += 64; } }
+
+    let os8: Option<String> = mkos(n);
+    let s8: String = match os8 {
+        Some(x) => { let k = x.len() as i32; format!("{}:{}", x, k) },
+        None => String::from("n"),
+    };
+    if n > 0 { if s8 == format!("s{}:2", n) { m += 128; } } else { if s8 == "n" { m += 128; } }
+
+    let os9: Option<String> = mkos(n);
+    let s9: String = if let Some(x) = os9 { format!("<{}>", x) } else { String::from("n") };
+    if n > 0 { if s9 == format!("<s{}>", n) { m += 256; } } else { if s9 == "n" { m += 256; } }
+
+    let s10: String = if let Some(x) = mkos(n) { format!("<{}>", x) } else { String::from("n") };
+    if n > 0 { if s10 == format!("<s{}>", n) { m += 512; } } else { if s10 == "n" { m += 512; } }
+
+    let oe11: Option<E> = mke(n);
+    let s11: String = match oe11 {
+        Some(x) => match x { E::A(v) => format!("a{}", v), E::B => String::from("b") },
+        None => String::from("n"),
+    };
+    if n > 0 { if s11 == format!("a{}", n) { m += 1024; } } else { if s11 == "b" { m += 1024; } }
+
+    let oe12: Option<E> = mke(n);
+    let s12: String = if let Some(x) = oe12 {
+        match x { E::A(v) => format!("a{}", v), E::B => String::from("b") }
+    } else { String::from("n") };
+    if n > 0 { if s12 == format!("a{}", n) { m += 2048; } } else { if s12 == "b" { m += 2048; } }
+
+    let s13: String = if let Some(x) = mke(n) {
+        match x { E::A(v) => format!("a{}", v), E::B => String::from("b") }
+    } else { String::from("n") };
+    if n > 0 { if s13 == format!("a{}", n) { m += 4096; } } else { if s13 == "b" { m += 4096; } }
+
+    let s14: String = match mkf(n) {
+        Some(F::Y(y)) => format!("[{}]", y),
+        Some(F::X(v)) => format!("x{}", v),
+        Some(F::Z) => String::from("z"),
+        None => String::from("n"),
+    };
+    if n > 0 { if s14 == format!("[yv{}]", n) { m += 8192; } } else { if s14 == format!("x{}", n) { m += 8192; } }
+
+    let s15: String = if let Some(F::Y(y)) = mkf(n) { format!("({})", y) } else { String::from("o") };
+    if n > 0 { if s15 == format!("(yv{})", n) { m += 16384; } } else { if s15 == "o" { m += 16384; } }
+
+    let s16: String = match e { E::A(v) => format!("a{}", v), E::B => "b".to_string() };
+    if s16 == format!("a{}", n) { m += 32768; }
+
+    let s17: String = match e {
+        E::A(v) => { if v > 0 { format!("p{}", v) } else { String::from("q") } },
+        E::B => String::from("b"),
+    };
+    if s17 == format!("p{}", n) { m += 65536; }
+
+    let mut c18: i32 = 0;
+    let s18: String = match mkc(n, &mut c18) {
+        Some(x) => format!("{}{}", x, mks(1, &mut c18)),
+        None => format!("{}{}", String::from("e"), mks(2, &mut c18)),
+    };
+    if c18 == 2 { m += 131072; }
+    if n > 0 { if s18 == format!("c{}p1", n) { m += 262144; } } else { if s18 == "ep2" { m += 262144; } }
+
+    let s19: String = match mkos(n) {
+        Some(x) => x.clone() + "!",
+        None => String::from("n"),
+    };
+    if n > 0 { if s19 == format!("s{}!", n) { m += 524288; } } else { if s19 == "n" { m += 524288; } }
+
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let s: String = match mkos2(n) { Some(x) => x, None => String::from("n") };
+    if s == "t1" { panic!("sm-boom1"); }
+    s.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e: E = if n > 0 { E::B } else { E::A(n) };
+    let s: String = match e { E::A(v) => format!("a{}", v), E::B => boom_s() };
+    s.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s: String = match mkos2(n) {
+        Some(x) => format!("[{}]", x),
+        None => boom_s(),
+    };
+    s.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strmatchoptenum.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strmatchoptenum.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{if(f==='boom1'){e[f](1);}else if(f==='boom2'){e[f](1);}else{e[f](0);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "983039 1023999 2047998 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pend_ok = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let s: String = match e { E::A(v) if format!(\"{}\", v) == \"x\" => format!(\"{}\", v), E::A(v) => format!(\"{}\", v), E::B => String::from(\"b\") }; s.len() as i32 }\n";
+    compiler::compile(pend_ok).expect("pending guard im string-match muss jetzt kompilieren");
+    let bad = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let s: String = match e { E::A(v) if { let k = format!(\"{}\", v).len() as i32; k } => format!(\"{}\", v), _ => String::from(\"b\") }; s.len() as i32 }\n";
+    let err = compiler::compile(bad).expect_err("nicht-bool pending guard erwartet");
+    assert!(
+        format!("{:?}", err).contains("match-guard muss bool sein"),
+        "fehlermeldung: {:?}",
+        err
+    );
+}
+
+#[test]
+fn tuple_target_assign_rustc_parity() {
+    let src = r##"fn mk(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mkl(n: i32) -> (i32, i64) { (n + 1, n as i64 + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn mkc(n: i32, c: &mut i32) -> (i32, i32) {
+    *c += 1;
+    (n + 10, n + 20)
+}
+fn mkv(n: i32, c: &mut i32) -> i32 {
+    *c += 1;
+    n + 100
+}
+fn nv(n: i32) -> i32 {
+    if n > 0 { panic!("tt-nv-boom"); }
+    n + 1
+}
+fn mkpanic(n: i32) -> (i32, i32) {
+    if n > 0 { panic!("tt-mkpanic-boom"); }
+    (n, n)
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut a: i32 = 1;
+    let mut b: i32 = 2;
+    (a, b) = (3, 4);
+    if a == 3 && b == 4 { m += 1; }
+    (a, b) = (b, a);
+    if a == 4 && b == 3 { m += 2; }
+    let mut c1: i32 = 3;
+    (b, c1) = (c1, b);
+    if a == 4 && b == 3 && c1 == 3 { m += 4; }
+    (a, b) = mk(n);
+    if a == n + 1 && b == n + 2 { m += 8; }
+    let mut b64: i64 = 0;
+    (a, b64) = mkl(n);
+    if a == n + 1 && b64 == (n + 2) as i64 { m += 16; }
+    let mut s: String = String::from("x");
+    let mut k: i32 = 0;
+    (s, k) = mks(n);
+    if s == format!("s{}", n) && k == n + 3 { m += 32; }
+    (s, k) = (format!("q{}", n), 7);
+    if s == format!("q{}", n) && k == 7 { m += 64; }
+    let mut t: String = String::from("y");
+    (s, t) = (t.clone(), s.clone());
+    if s == "y" && t == format!("q{}", n) { m += 128; }
+    let mut f: f64 = 1.5;
+    let mut g: f64 = 2.5;
+    (f, g) = (f + g, f - g);
+    if f == 4.0 && g == -1.0 { m += 256; }
+    let mut x: i32 = 10;
+    (x, _) = (n + 5, 99);
+    if x == n + 5 { m += 512; }
+    let mut y: i32 = 0;
+    (_, y) = (n + 6, n + 7);
+    if y == n + 7 { m += 1024; }
+    (a, b) = if n > 0 { (n, 1) } else { (n, 2) };
+    if a == n { m += 2048; }
+    if n > 0 { if b == 1 { m += 4096; } } else { if b == 2 { m += 4096; } }
+    let tt = (7, 8);
+    (a, b) = tt;
+    if a == 7 && b == 8 { m += 8192; }
+    let mut p: i32 = 0;
+    let mut q: i32 = 0;
+    let mut r: i32 = 0;
+    (p, q, r) = (n + 1, n + 2, n + 3);
+    if p + q + r == 3 * n + 6 { m += 16384; }
+    let mut flag: bool = false;
+    let mut z: i32 = 0;
+    (flag, z) = (n == 5, n + 9);
+    if flag == (n == 5) && z == n + 9 { m += 32768; }
+    let mut c: i32 = 0;
+    let mut u: i32 = 0;
+    let mut v: i32 = 0;
+    (u, v) = mkc(n, &mut c);
+    if c == 1 && u == n + 10 && v == n + 20 { m += 65536; }
+    (u, v) = (mkv(1, &mut c), mkv(2, &mut c));
+    if c == 3 && u == 101 && v == 102 { m += 131072; }
+    (u, v) = (u + v, u * v);
+    if u == 203 && v == 101 * 102 { m += 262144; }
+    let mut si: i32 = 5;
+    let mut sb: i32 = 6;
+    (si, sb) = (si + n, sb + n);
+    (si, sb) = (sb, si);
+    if si == n + 6 && sb == n + 5 { m += 524288; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut a: i32 = 0;
+    let mut b: i32 = 0;
+    (a, b) = mkpanic(n);
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut a: i32 = 0;
+    let mut b: i32 = 0;
+    (a, b) = (nv(n - 1), nv(n));
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut i: i32 = 0;
+    let mut j: i32 = 0;
+    (i, j) = (0, 5);
+    let v = vec![10, 20, 30];
+    v[j as usize] + i + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupletargetassign.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupletargetassign.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{if(f==='boom3'){e[f](0);}else{e[f](1);}}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1048575 1048575 2097150 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "fn run(n: i32) -> i32 { let a: i32 = 1; let mut b: i32 = 2; (a, b) = (n, n + 1); a + b }\n";
+    let err = compiler::compile(bad).expect_err("immutable ziel erwartet");
+    assert!(
+        format!("{:?}", err).contains("nicht mutable"),
+        "fehlermeldung: {:?}",
+        err
+    );
+}
+
+#[test]
+fn match_option_enum_inner_rustc_parity() {
+    let src = r##"enum E { A(i32), B }
+enum F { X(i32), Y(String), Z }
+enum G { P(i32, i32), Q }
+fn mke(n: i32) -> Option<E> {
+    if n > 0 { Some(E::A(n)) } else { Some(E::B) }
+}
+fn mkf(n: i32) -> Option<F> {
+    if n > 0 { Some(F::Y(format!("y{}", n))) } else { Some(F::X(n)) }
+}
+fn mkg(n: i32) -> Option<G> {
+    if n > 0 { Some(G::P(n, n + 1)) } else { Some(G::Q) }
+}
+fn mks(k: i32, c: &mut i32) -> i32 {
+    *c += 1;
+    k
+}
+fn boom_i(n: i32) -> i32 {
+    if n > 0 { panic!("om-boom"); }
+    0
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let oe: Option<E> = mke(n);
+    let of1: Option<F> = mkf(n);
+    let of2: Option<F> = mkf(n);
+    let of3: Option<F> = mkf(n);
+    let of4: Option<F> = mkf(n);
+    let og: Option<G> = mkg(n);
+
+    let v1: i32 = match oe { Some(E::A(x)) => x * 2, Some(E::B) => -1, None => 0 };
+    if n > 0 { if v1 == n * 2 { m += 1; } } else { if v1 == -1 { m += 1; } }
+
+    let v2: i32 = match oe { Some(E::A(x)) => x + 1, _ => 7 };
+    if n > 0 { if v2 == n + 1 { m += 2; } } else { if v2 == 7 { m += 2; } }
+
+    let v3: i32 = match oe { Some(E::A(x)) if x > 3 => x * 10, Some(E::A(x)) => x, Some(E::B) => -2, None => -3 };
+    if n > 3 { if v3 == n * 10 { m += 4; } } else { if n > 0 { if v3 == n { m += 4; } } else { if v3 == -2 { m += 4; } } }
+
+    let s1: String = match oe { Some(E::A(x)) => format!("a{}", x), Some(E::B) => String::from("b"), None => String::from("n") };
+    if n > 0 { if s1 == format!("a{}", n) { m += 8; } } else { if s1 == "b" { m += 8; } }
+
+    let s2: String = match of1 {
+        Some(F::Y(y)) => format!("y{}", y),
+        Some(F::X(x)) => format!("x{}", x),
+        Some(F::Z) => String::from("z"),
+        None => String::from("n"),
+    };
+    if n > 0 { if s2 == format!("yy{}", n) { m += 16; } } else { if s2 == "x0" { m += 16; } }
+
+    let s3: String = match of2 {
+        Some(F::Y(y)) => y.clone(),
+        Some(F::X(x)) => format!("x{}", x),
+        _ => String::from("z"),
+    };
+    if n > 0 { if s3 == format!("y{}", n) { m += 32; } } else { if s3 == "x0" { m += 32; } }
+
+    let v4: i32 = match og { Some(G::P(a, b)) => a + b, Some(G::Q) => 0, None => -1 };
+    if n > 0 { if v4 == 2 * n + 1 { m += 64; } } else { if v4 == 0 { m += 64; } }
+
+    let v5: i32 = match of3 { Some(F::Y(y)) => y.len() as i32, Some(F::X(x)) => x, Some(F::Z) => 0, None => -1 };
+    if n > 0 { if v5 == 2 { m += 128; } } else { if v5 == 0 { m += 128; } }
+
+    let mut sv: i32 = 0;
+    match oe {
+        Some(E::A(x)) => { sv = x + 100; }
+        Some(E::B) => { sv = 50; }
+        None => { sv = -5; }
+    }
+    if n > 0 { if sv == n + 100 { m += 256; } } else { if sv == 50 { m += 256; } }
+
+    let mut sf: i32 = 0;
+    match of4 {
+        Some(F::Y(y)) => { if y == format!("y{}", n) { sf = y.len() as i32; } }
+        Some(F::X(x)) => { sf = x + 20; }
+        Some(F::Z) => { sf = 3; }
+        None => { sf = 4; }
+    }
+    if n > 0 { if sf == 2 { m += 512; } } else { if sf == 20 { m += 512; } }
+
+    let mut sv2: i32 = 0;
+    match oe {
+        Some(E::A(x)) => { sv2 = x; }
+        _ => { sv2 = 99; }
+    }
+    if n > 0 { if sv2 == n { m += 1024; } } else { if sv2 == 99 { m += 1024; } }
+
+    let mut c0: i32 = 0;
+    let s4: String = match oe {
+        Some(E::A(x)) => { let q = mks(1, &mut c0); format!("{}{}", x, q) }
+        Some(E::B) => { let q = mks(2, &mut c0); format!("b{}", q) }
+        None => { let q = mks(3, &mut c0); format!("n{}", q) }
+    };
+    if c0 == 1 { m += 2048; }
+    if n > 0 { if s4 == format!("{}1", n) { m += 4096; } } else { if s4 == "b2" { m += 4096; } }
+
+    let s5: String = if let Some(E::A(x)) = oe { format!("p{}", x) } else { String::from("q") };
+    if n > 0 { if s5 == format!("p{}", n) { m += 8192; } } else { if s5 == "q" { m += 8192; } }
+
+    let s6: String = match oe {
+        Some(E::A(x)) => {
+            let k = x * 2;
+            format!("k{}", k)
+        }
+        Some(E::B) => String::from("b"),
+        None => String::from("n"),
+    };
+    if n > 0 { if s6 == format!("k{}", n * 2) { m += 16384; } } else { if s6 == "b" { m += 16384; } }
+
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let oe: Option<E> = mke(n);
+    let v: i32 = match oe { Some(E::A(x)) => boom_i(x), Some(E::B) => 0, None => -1 };
+    v + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let of: Option<F> = mkf(n);
+    let s: String = match of {
+        Some(F::Y(y)) => format!("{}{}", y, boom_i(y.len() as i32)),
+        Some(F::X(x)) => format!("x{}", x),
+        Some(F::Z) => String::from("z"),
+        None => String::from("n"),
+    };
+    s.len() as i32 + n * 0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let oe: Option<E> = mke(0);
+    let mut r: i32 = 0;
+    match oe {
+        Some(E::A(x)) => { r = x; }
+        Some(E::B) => { r = boom_i(n); }
+        None => { r = -1; }
+    }
+    r + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("matchoptenuminner.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("matchoptenuminner.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.run(0),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "32767 32767 65534 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let oe: Option<E> = Some(E::A(n)); let v: i32 = match oe { Some(E::A(x)) => x, None => 0 }; v }\n";
+    let err = compiler::compile(bad).expect_err("nicht-exhaustives inneres muster erwartet");
+    assert!(
+        format!("{:?}", err).contains("nicht alle varianten"),
+        "fehlermeldung: {:?}",
+        err
+    );
+}
+
+#[test]
+fn tuple_pattern_question_ann_rustc_parity() {
+    let src = r##"fn mkq(n: i32) -> Result<(i32, i32), String> {
+    if n > 0 { Ok((n + 1, n + 2)) } else { Err(String::from("neg")) }
+}
+fn mkqs(n: i32) -> Result<(String, i32), String> {
+    if n > 0 { Ok((format!("s{}", n), n + 3)) } else { Err(String::from("neg")) }
+}
+fn mkl(n: i32) -> Result<(i32, i64), String> {
+    if n > 0 { Ok((n + 1, n as i64 + 2)) } else { Err(String::from("neg")) }
+}
+fn mkp(n: i32) -> Result<(i32, i32), String> {
+    if n > 0 { panic!("an-mkp-boom"); }
+    Ok((n, n))
+}
+fn mkps(n: i32) -> Result<(String, i32), String> {
+    if n > 0 { panic!("an-mkps-boom"); }
+    Ok((String::from("x"), n))
+}
+fn boom1_inner(n: i32) -> Result<i32, String> {
+    let (a, b): (i32, i32) = mkp(n)?;
+    Ok(a + b)
+}
+fn boom2_inner(n: i32) -> Result<i32, String> {
+    let (s, k): (String, i32) = mkps(n)?;
+    Ok(s.len() as i32 + k)
+}
+
+fn run(n: i32) -> Result<i32, String> {
+    let mut m: i32 = 0;
+    let (a0, b0): (i32, i32) = mkq(n)?;
+    if a0 == n + 1 && b0 == n + 2 { m += 1; }
+    let (s1, k1): (String, i32) = mkqs(n)?;
+    if s1 == format!("s{}", n) && k1 == n + 3 { m += 2; }
+    let (a2, b2): (i32, i64) = mkl(n)?;
+    if a2 == n + 1 && b2 == (n + 2) as i64 { m += 4; }
+    let (mut a3, b3): (i32, i32) = mkq(n)?;
+    a3 += 5;
+    if a3 == n + 6 && b3 == n + 2 { m += 8; }
+    let (a4, _): (i32, i32) = mkq(n)?;
+    if a4 == n + 1 { m += 16; }
+    let t5: (i32, i32) = mkq(n + 1)?;
+    let (a5, b5): (i32, i32) = t5;
+    if a5 == n + 2 && b5 == n + 3 { m += 32; }
+    let (a6, b6) = mkq(n + 2)?;
+    let (c6, d6): (i32, i32) = (a6 + 1, b6 + 2);
+    if c6 == n + 4 && d6 == n + 6 { m += 64; }
+    let text1: String = format!("k{}:v", n);
+    let (key1, val1): (&str, &str) = text1.split_once(":").unwrap();
+    if key1 == format!("k{}", n) && val1 == "v" { m += 128; }
+    let text2: String = format!("p{}:q", n);
+    let (key2, val2): (&str, &str) = text2.split_once(":").unwrap();
+    if key2 == format!("p{}", n) && val2 == "q" { m += 256; }
+    let text3: String = format!("h{}:z", n);
+    let (l3, r3): (&str, &str) = text3.split_at(2);
+    if l3 == "h5" || l3 == "h2" { m += 512; }
+    if r3 == ":z" { m += 1024; }
+    let (a7, b7): (i32, i32) = mkq(n)?;
+    let (a8, b8): (i32, i32) = (b7, a7);
+    if a8 == n + 2 && b8 == n + 1 { m += 2048; }
+    Ok(m + n * 0)
+}
+
+fn runmany(n: i32) -> Result<i32, String> {
+    let (a, b): (i32, i32) = mkq(n)?;
+    let (s, k): (String, i32) = mkqs(n)?;
+    if s == format!("s{}", n) && k == n + 3 && a + b == 2 * n + 3 {
+        return Ok(4096);
+    }
+    Ok(0)
+}
+
+#[no_mangle]
+pub extern "C" fn entry(n: i32) -> i32 {
+    let r = run(n);
+    r.unwrap_or(-1)
+}
+#[no_mangle]
+pub extern "C" fn entry2(n: i32) -> i32 {
+    let r = runmany(n);
+    r.unwrap_or(-2)
+}
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let r = boom1_inner(n);
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let r = boom2_inner(n);
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s: String = String::from("abc");
+    let (x, y): (&str, &str) = s.split_once(":").unwrap();
+    x.len() as i32 + y.len() as i32 + n * 0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplequestionann.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplequestionann.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.entry(0),e.entry(2),e.entry(5),e.entry2(0),e.entry2(5),e.entry2(5)*2,t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-1 4095 4095 -2 4096 8192 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let base = "fn mkq(n: i32) -> Result<(i32, i32), String> { if n > 0 { Ok((n + 1, n + 2)) } else { Err(String::from(\"e\")) } }\nfn mkqs(n: i32) -> Result<(String, i32), String> { if n > 0 { Ok((format!(\"s{}\", n), n + 3)) } else { Err(String::from(\"e\")) } }\nfn run(n: i32) -> Result<i32, String> {\n";
+    let tail = "\nOk(0) }\n#[no_mangle]\npub extern \"C\" fn entry(n: i32) -> i32 { let r = run(n); r.unwrap_or(-1) }\n";
+    let b1 = format!("{}let (a, b): (i64, i64) = mkq(n)?; a as i32;{}", base, tail);
+    let e1 = compiler::compile(&b1).expect_err("typ-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("annotation erwartet 'i64'"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}let (a, b): (i32, i32, i32) = mkq(n)?; a;{}", base, tail);
+    let e2 = compiler::compile(&b2).expect_err("arity mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("annotation hat 3 elemente"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}let (s, k): (i32, i32) = mkqs(n)?; s;{}", base, tail);
+    let e3 = compiler::compile(&b3).expect_err("string/i32-mismatch erwartet");
+    assert!(format!("{:?}", e3).contains("annotation erwartet 'i32', aber wert hat typ 'String'"), "fehlermeldung: {:?}", e3);
+    let b4 = "fn run(n: i32) -> Result<i32, String> { let s: String = String::from(\"a:b\"); let (x, y): (i32, i32) = s.split_once(\":\").unwrap(); Ok(x) }\n#[no_mangle]\npub extern \"C\" fn entry(n: i32) -> i32 { let r = run(n); r.unwrap_or(-1) }\n";
+    let e4 = compiler::compile(b4).expect_err("split_once-annotation mismatch erwartet");
+    assert!(format!("{:?}", e4).contains("annotation erwartet 'i32', aber wert hat typ 'String'"), "fehlermeldung: {:?}", e4);
+    let b5 = "fn run(n: i32) -> Result<i32, String> { let v = vec![1, 2, 3]; let (x, y): (String, String) = v.split_at(1); Ok(x.len() as i32) }\n#[no_mangle]\npub extern \"C\" fn entry(n: i32) -> i32 { let r = run(n); r.unwrap_or(-1) }\n";
+    let e5 = compiler::compile(b5).expect_err("split_at-Vec-annotation erwartet");
+    assert!(format!("{:?}", e5).contains("annotation erwartet 'kein Vec'"), "fehlermeldung: {:?}", e5);
+}
+
+#[test]
+fn tuple_question_unannotated_local_rustc_parity() {
+    let src = r##"fn mkq(n: i32) -> Result<(i32, i32), String> {
+    if n > 0 { Ok((n + 1, n + 2)) } else { Err(String::from("neg")) }
+}
+fn mkqs(n: i32) -> Result<(String, i32), String> {
+    if n > 0 { Ok((format!("s{}", n), n + 3)) } else { Err(String::from("neg")) }
+}
+fn mkl(n: i32) -> Result<(i32, i64), String> {
+    if n > 0 { Ok((n + 1, n as i64 + 2)) } else { Err(String::from("neg")) }
+}
+fn mkp(n: i32) -> Result<(i32, i32), String> {
+    if n > 0 { panic!("un-mkp-boom"); }
+    Ok((n, n))
+}
+fn mkps(n: i32) -> Result<(String, i32), String> {
+    if n > 0 { panic!("un-mkps-boom"); }
+    Ok((String::from("x"), n))
+}
+fn boom1_inner(n: i32) -> Result<i32, String> {
+    let t = mkp(n)?;
+    let (a, b) = t;
+    Ok(a + b)
+}
+fn boom2_inner(n: i32) -> Result<i32, String> {
+    let t = mkps(n)?;
+    let (s, k) = t;
+    Ok(s.len() as i32 + k)
+}
+fn boom3_inner(n: i32) -> Result<i32, String> {
+    let t = mkq(n)?;
+    let (a, b) = t;
+    if a > 0 { panic!("un-boom3"); }
+    Ok(a + b)
+}
+
+fn run(n: i32) -> Result<i32, String> {
+    let mut m: i32 = 0;
+    let t0 = mkq(n)?;
+    let (a0, b0) = t0;
+    if a0 == n + 1 && b0 == n + 2 { m += 1; }
+    let t1 = mkq(n)?;
+    let (a1, _) = t1;
+    if a1 == n + 1 { m += 2; }
+    let t2 = mkq(n)?;
+    if t2.0 == n + 1 && t2.1 == n + 2 { m += 4; }
+    let t3 = mkl(n)?;
+    let (a3, b3): (i32, i64) = t3;
+    if a3 == n + 1 && b3 == (n + 2) as i64 { m += 8; }
+    let t4 = mkqs(n)?;
+    let (s4, k4) = t4;
+    if s4 == format!("s{}", n) && k4 == n + 3 { m += 16; }
+    let t5 = mkqs(n)?;
+    let (mut s5, k5): (String, i32) = t5;
+    s5.push_str("!");
+    if s5 == format!("s{}!", n) && k5 == n + 3 { m += 32; }
+    let t6 = mkqs(n)?;
+    if t6.0 == format!("s{}", n) && t6.1 == n + 3 { m += 64; }
+    let mut t7 = mkq(n)?;
+    let (mut a7, b7) = t7;
+    a7 += 10;
+    if a7 == n + 11 && b7 == n + 2 { m += 128; }
+    let t9 = mkq(n)?;
+    let (c9, d9): (i32, i32) = (t9.1, t9.0);
+    if c9 == n + 2 && d9 == n + 1 { m += 256; }
+    let t10 = mkl(n)?;
+    let (x10, y10) = t10;
+    if x10 == n + 1 && y10 == (n + 2) as i64 { m += 512; }
+    let t11 = mkq(n)?;
+    let t12 = t11;
+    let (a11, b11) = t12;
+    if a11 + b11 == 2 * n + 3 { m += 1024; }
+    Ok(m + n * 0)
+}
+
+fn runmany(n: i32) -> Result<i32, String> {
+    let t = mkqs(n)?;
+    let (s, k): (String, i32) = t;
+    let u = mkq(n)?;
+    let (a, b): (i32, i32) = u;
+    if s == format!("s{}", n) && k == n + 3 && a + b == 2 * n + 3 {
+        return Ok(2048);
+    }
+    Ok(0)
+}
+
+#[no_mangle]
+pub extern "C" fn entry(n: i32) -> i32 {
+    let r = run(n);
+    r.unwrap_or(-1)
+}
+#[no_mangle]
+pub extern "C" fn entry2(n: i32) -> i32 {
+    let r = runmany(n);
+    r.unwrap_or(-2)
+}
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let r = boom1_inner(n);
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let r = boom2_inner(n);
+    r.unwrap_or(0)
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let r = boom3_inner(n);
+    r.unwrap_or(0)
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplequestionlocal.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplequestionlocal.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const f of ['boom1','boom2','boom3']){try{e[f](1);}catch(_){t++;}}console.log([e.entry(0),e.entry(2),e.entry(5),e.entry2(0),e.entry2(5),e.entry2(5)*2,t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "-1 2047 2047 -2 2048 4096 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "fn mkq(n: i32) -> Result<(i32, i32), String> { if n > 0 { Ok((n + 1, n + 2)) } else { Err(String::from(\"e\")) } }\nfn run(n: i32) -> Result<i32, String> { let t = mkq(n)?; let (a, b): (i64, i64) = t; Ok(a as i32) }\n#[no_mangle]\npub extern \"C\" fn entry(n: i32) -> i32 { let r = run(n); r.unwrap_or(-1) }\n";
+    let err = compiler::compile(bad).expect_err("annotations-mismatch erwartet");
+    assert!(
+        format!("{:?}", err).contains("annotation erwartet 'i64', aber wert hat typ 'i32'"),
+        "fehlermeldung: {:?}",
+        err
+    );
+}
+
+#[test]
+fn string_match_guards_panic_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+enum E { A(i32), B }
+enum F { X(i32), Y(String), Z }
+fn mke(n: i32) -> Option<E> { if n > 0 { Some(E::A(n)) } else { Some(E::B) } }
+fn mkf(n: i32) -> Option<F> { if n > 0 { Some(F::Y(format!("y{}", n))) } else { Some(F::X(n)) } }
+fn mkos(n: i32) -> Option<String> { if n > 0 { Some(format!("s{}", n)) } else { None } }
+fn side(k: i32, c: &mut i32) -> i32 {
+    *c += 1;
+    k
+}
+fn flag(k: i32, c: &mut i32) -> bool {
+    *c += 1;
+    k > 3
+}
+
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let e1: E = E::A(n);
+
+    let s1: String = match e1 { E::A(v) if v > 100 => format!("big{}", v), E::A(v) => format!("n{}", v), E::B => String::from("b") };
+    if s1 == format!("n{}", n) { m += 1; }
+
+    let s2: String = match e1 { E::A(v) if v > -1 => format!("a{}", v), E::A(v) => panic!("no"), E::B => panic!("no") };
+    if s2 == format!("a{}", n) { m += 2; }
+
+    let s3: String = match mkos(n) { Some(x) if x.len() > 1 => format!("[{}]", x), Some(x) => x.clone(), None => String::from("n") };
+    if n > 0 { if s3 == format!("[s{}]", n) { m += 4; } } else { if s3 == "n" { m += 4; } }
+
+    let s4: String = match mkos(n) { Some(x) if x.len() > 5 => String::from("big"), Some(x) => x.clone(), None => String::from("n") };
+    if n > 0 { if s4 == format!("s{}", n) { m += 8; } } else { if s4 == "n" { m += 8; } }
+
+    let s5: String = match mke(n) { Some(E::A(v)) if v > 3 => format!("big{}", v), Some(E::A(v)) => format!("small{}", v), Some(E::B) => String::from("b"), None => String::from("n") };
+    if n > 3 { if s5 == format!("big{}", n) { m += 16; } } else if n > 0 { if s5 == format!("small{}", n) { m += 16; } } else { if s5 == "b" { m += 16; } }
+
+    let s6: String = match mke(n) { Some(E::A(v)) if v > 100 => panic!("no"), Some(E::A(v)) => format!("ok{}", v), Some(E::B) => String::from("b"), None => String::from("n") };
+    if n > 0 { if s6 == format!("ok{}", n) { m += 32; } } else { if s6 == "b" { m += 32; } }
+
+    let s7: String = match mkf(n) { Some(F::Y(y)) if y.len() > 1 => format!("[{}]", y), Some(F::Y(y)) => y.clone(), Some(F::X(x)) => format!("x{}", x), Some(F::Z) => String::from("z"), None => String::from("n") };
+    if n > 0 { if s7 == format!("[y{}]", n) { m += 64; } } else { if s7 == "x0" { m += 64; } }
+
+    let oe: Option<E> = mke(n);
+    let s8: String = match oe { Some(E::A(v)) if v > 3 => format!("A{}", v), Some(E::A(v)) => format!("a{}", v), Some(E::B) => String::from("b"), None => String::from("n") };
+    if n > 3 { if s8 == format!("A{}", n) { m += 128; } } else if n > 0 { if s8 == format!("a{}", n) { m += 128; } } else { if s8 == "b" { m += 128; } }
+
+    let s9: String = match mkos(n) { Some(x) if x == "s5" => String::from("hit"), Some(x) => x.clone(), None => String::from("miss") };
+    if n == 5 { if s9 == "hit" { m += 256; } } else if n > 0 { if s9 == format!("s{}", n) { m += 256; } } else { if s9 == "miss" { m += 256; } }
+
+    let s10: String = match e1 { E::A(v) if v > 100 => { panic!("no"); } _ => format!("w{}", n) };
+    if s10 == format!("w{}", n) { m += 512; }
+
+    let s11: String = match e1 { E::A(v) if v > 100 => unreachable!("no"), E::B => unreachable!("no"), _ => String::from("u") };
+    if s11 == "u" { m += 1024; }
+
+    let s12: String = match e1 { E::A(v) if v >= 0 => format!("p{}", v), E::A(v) => String::from("no"), E::B => panic!("no") };
+    if s12 == format!("p{}", n) { m += 2048; }
+
+    let s13: String = match e1 { E::A(v) if true => format!("t{}", v), E::A(v) => String::from("no"), E::B => String::from("b") };
+    if s13 == format!("t{}", n) { m += 4096; }
+
+    let mut c0: i32 = 0;
+    let s14: String = match e1 {
+        E::A(v) if v > 100 => { let q = side(1, &mut c0); format!("q{}", q) }
+        E::A(v) => { let q = side(2, &mut c0); format!("r{}", q) }
+        E::B => { let q = side(3, &mut c0); format!("b{}", q) }
+    };
+    if c0 == 1 && s14 == "r2" { m += 8192; }
+
+    let mut c1: i32 = 0;
+    let s15: String = match mkos(n) {
+        Some(x) if x.len() > 1 => { let q = side(4, &mut c1); format!("g{}{}", q, x) }
+        Some(x) => { let q = side(5, &mut c1); x.clone() }
+        None => { let q = side(6, &mut c1); format!("n{}", q) }
+    };
+    if n > 0 { if c1 == 1 && s15 == format!("g4s{}", n) { m += 16384; } } else { if c1 == 1 && s15 == "n6" { m += 16384; } }
+
+    let mut c2: i32 = 0;
+    let s16: String = match e1 { E::A(v) if flag(v, &mut c2) => format!("F{}", v), E::A(v) => format!("f{}", v), E::B => String::from("b") };
+    if n > 3 { if c2 == 1 && s16 == format!("F{}", n) { m += 32768; } } else { if c2 == 1 && s16 == format!("f{}", n) { m += 32768; } }
+
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e: E = if n > 0 { E::B } else { E::A(n) };
+    let s: String = match e { E::A(v) => format!("a{}", v), E::B => panic!("sm-guard-boom1") };
+    s.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let s: String = match mke(n) {
+        Some(E::A(v)) if v > 3 => panic!("sm-guard-boom2"),
+        Some(E::A(v)) => format!("ok{}", v),
+        Some(E::B) => String::from("b"),
+        None => String::from("n"),
+    };
+    s.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let s: String = match mkos(n) {
+        Some(x) => format!("[{}]", x),
+        None => { panic!("sm-guard-boom3"); }
+    };
+    s.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom4(n: i32) -> i32 {
+    let s: String = match mke(n) {
+        Some(E::A(v)) if v > 3 => unreachable!("sm-guard-boom4"),
+        Some(E::A(v)) => format!("ok{}", v),
+        Some(E::B) => String::from("b"),
+        None => String::from("n"),
+    };
+    s.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strmatchguardspanic.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strmatchguardspanic.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',5],['boom3',0],['boom4',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "65535 65535 65535 131070 4",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let s: String = match e { E::A(v) if v => format!(\"a{}\", v), _ => String::from(\"z\") }; s.len() as i32 }\n";
+    let e1 = compiler::compile(b1).expect_err("nicht-bool guard erwartet");
+    assert!(format!("{:?}", e1).contains("match-guard muss bool sein"), "fehlermeldung: {:?}", e1);
+    let b2 = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let s: String = match e { E::A(v) if format!(\"x{}\", v) == \"x5\" => format!(\"a{}\", v), _ => String::from(\"z\") }; s.len() as i32 }\n";
+    let w2 = compiler::compile(b2).expect("pending enum-guard muss jetzt kompilieren");
+    let wp2 = dir.join("strmatchguardspending2.wasm");
+    std::fs::write(&wp2, &w2).expect("write wasm");
+    let js2 = dir.join("strmatchguardspending2.cjs");
+    let script2 = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{console.log([r.instance.exports.run(5),r.instance.exports.run(4)].join(' '));});";
+    std::fs::write(&js2, script2).expect("write js");
+    let out2 = std::process::Command::new("node")
+        .arg(js2.to_str().unwrap())
+        .arg(wp2.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(String::from_utf8_lossy(&out2.stdout).trim(), "2 1", "stderr: {}", String::from_utf8_lossy(&out2.stderr));
+    let b3 = "fn mkos(n: i32) -> Option<String> { if n > 0 { Some(format!(\"s{}\", n)) } else { None } }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let s: String = match mkos(n) { Some(x) if x == format!(\"s{}\", n) => format!(\"a{}\", x), _ => String::from(\"z\") }; s.len() as i32 }\n";
+    let w3 = compiler::compile(b3).expect("pending matchcall-guard muss jetzt kompilieren");
+    let wp3 = dir.join("strmatchguardspending3.wasm");
+    std::fs::write(&wp3, &w3).expect("write wasm");
+    let js3 = dir.join("strmatchguardspending3.cjs");
+    let script3 = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{console.log([r.instance.exports.run(5),r.instance.exports.run(0)].join(' '));});";
+    std::fs::write(&js3, script3).expect("write js");
+    let out3 = std::process::Command::new("node")
+        .arg(js3.to_str().unwrap())
+        .arg(wp3.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(String::from_utf8_lossy(&out3.stdout).trim(), "3 1", "stderr: {}", String::from_utf8_lossy(&out3.stderr));
+}
+
+#[test]
+fn tuple_if_mixed_literals_rustc_parity() {
+    let src = r##"fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("tif-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let t1 = if n > 0 { (n, 1) } else { (n, 2i64) };
+    if n > 0 { if t1.1 == 1 { m += 1; } } else { if t1.1 == 2 { m += 1; } }
+    let t2 = if n > 0 { (n, 3i64) } else { (n, 4) };
+    if n > 0 { if t2.1 == 3 { m += 2; } } else { if t2.1 == 4 { m += 2; } }
+    let t3 = if n > 0 { (n as i64, 1) } else { (n as i64, 2i64) };
+    if t3.0 == n as i64 { if n > 0 { if t3.1 == 1 { m += 4; } } else { if t3.1 == 2 { m += 4; } } }
+    let t4 = if n > 0 { (n, 1.5) } else { (n, 2.5f32) };
+    if n > 0 { if t4.1 == 1.5 { m += 8; } } else { if t4.1 == 2.5 { m += 8; } }
+    let t5 = if n > 0 { (n, 3.5f32) } else { (n, 4.5) };
+    if n > 0 { if t5.1 == 3.5 { m += 16; } } else { if t5.1 == 4.5 { m += 16; } }
+    let t6 = if n > 0 { (n, -1) } else { (n, 2i64) };
+    if n > 0 { if t6.1 == -1 { m += 32; } } else { if t6.1 == 2 { m += 32; } }
+    let t7 = if n > 0 { (1, 2.5, -3) } else { (4i64, 5.5f32, 6i64) };
+    if n > 0 {
+        if t7.0 == 1 && t7.1 == 2.5 && t7.2 == -3 { m += 64; }
+    } else {
+        if t7.0 == 4 && t7.1 == 5.5 && t7.2 == 6 { m += 64; }
+    }
+    let (a8, b8) = if n > 0 { (n, 7) } else { (n, 8i64) };
+    if a8 == n { if n > 0 { if b8 == 7 { m += 128; } } else { if b8 == 8 { m += 128; } } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = if n > 0 { (n, boomf(n) as i64) } else { (n, 2) };
+    t.0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let t = if n > 0 { (n as i64, 1) } else { (n as i64, boomf(n + 1) as i64) };
+    t.0 as i32
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let (a, b) = if n > 0 { (n, 1) } else { (n, 2i64) };
+    if b == 1 { panic!("tif-boom3"); }
+    a
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupleifmixed.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupleifmixed.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',0],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "255 255 255 510 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let t = if n > 0 { (n, 1i32) } else { (n, 2i64) }; t.0 }\n";
+    let e1 = compiler::compile(b1).expect_err("expliziter i32/i64-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("tuple-literal"), "fehlermeldung: {:?}", e1);
+    let b2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let t = if n > 0 { (n, 1.5f64) } else { (n, 2.5f32) }; t.0 }\n";
+    let e2 = compiler::compile(b2).expect_err("expliziter f64/f32-mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("tuple-literal"), "fehlermeldung: {:?}", e2);
+    let b3 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let t = if n > 0 { (n, 1) } else { (n, String::from(\"x\")) }; t.0 }\n";
+    let e3 = compiler::compile(b3).expect_err("i32/string-mismatch erwartet");
+    assert!(format!("{:?}", e3).contains("tuple-literal"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn literal_option_scrutinee_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+enum E { A(i32), B }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("ol-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v1: i32 = match Some(n + 1) { Some(x) => x * 2, None => -1 };
+    if v1 == 2 * (n + 1) { m += 1; }
+    let s1: String = match Some(format!("a{}", n)) { Some(x) => format!("[{}]", x), None => String::from("n") };
+    if s1 == format!("[a{}]", n) { m += 2; }
+    let v3: i32 = if let Some(x) = Some(n + 3) { x } else { 0 };
+    if v3 == n + 3 { m += 4; }
+    let v4: i32 = if let Some(x) = None { x } else { 7 };
+    if v4 == 7 { m += 8; }
+    let v5: i32 = match None { Some(x) => x, None => 9 };
+    if v5 == 9 { m += 16; }
+    let v6: i32 = match None { Some(x) if x > 0 => x, None if n > 1 => 4, _ => 5 };
+    if n > 1 { if v6 == 4 { m += 32; } } else { if v6 == 5 { m += 32; } }
+    let v7: i32 = match Some(E::A(n)) { Some(E::A(v)) => v + 10, Some(E::B) => -1, None => -2 };
+    if v7 == n + 10 { m += 64; }
+    let s8: String = match Some(E::A(n)) { Some(E::A(v)) => format!("a{}", v), Some(E::B) => String::from("b"), None => String::from("n") };
+    if s8 == format!("a{}", n) { m += 128; }
+    let v9: i32 = match Some(n) { Some(2) => 50, Some(5) => 60, Some(x) => x + 300, None => 0 };
+    if n == 2 { if v9 == 50 { m += 256; } } else if n == 5 { if v9 == 60 { m += 256; } } else { if v9 == n + 300 { m += 256; } }
+    let mut w10: i32 = 0;
+    match Some(n) { Some(0) => { w10 = 40; } Some(2) => { w10 = 42; } Some(5) => { w10 = 45; } _ => { w10 = 99; } }
+    if (n == 0 && w10 == 40) || (n == 2 && w10 == 42) || (n == 5 && w10 == 45) { m += 512; }
+    let mut w11: i32 = 0;
+    if let Some(x) = Some(n + 10) { w11 = x; } else { w11 = -1; }
+    if w11 == n + 10 { m += 1024; }
+    let mut s12: String = String::from("x");
+    if let Some(t) = Some(format!("q{}", n)) { if t == format!("q{}", n) { m += 2048; } } else { s12.clear(); }
+    let mut w13: i32 = 0;
+    if let Some(E::A(v)) = Some(E::A(n)) { w13 = v * 3; } else { w13 = -7; }
+    if w13 == 3 * n { m += 4096; }
+    let mut w14: i32 = 0;
+    if let Some(x) = None { w14 = x; } else { w14 = 11; }
+    if w14 == 11 { m += 8192; }
+    let s15: String = match Some(String::from("lit")) { Some(x) => x.clone(), None => String::from("n") };
+    if s15 == "lit" { m += 16384; }
+    let s16: String = match Some(E::B) { Some(E::A(v)) => format!("A{}", v), Some(E::B) => String::from("B"), None => String::from("n") };
+    if s16 == "B" { m += 32768; }
+    let v17: i32 = match Some(7) { Some(7) => 70, Some(x) => x, None => 0 };
+    if v17 == 70 { m += 65536; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: i32 = match Some(boomf(n)) { Some(x) => x, None => 0 };
+    v
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v: i32 = match None { Some(x) => x, None => boomf(n) };
+    v
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v = vec![10, 20, 30];
+    let x: i32 = match Some(n) { Some(k) => k, None => 0 };
+    v[x as usize]
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("literalopt.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("literalopt.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',1],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "131071 131071 131071 262142 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { match None { Some(x) => x } }\n";
+    let e1 = compiler::compile(b1).expect_err("match None ohne None-arm erwartet");
+    assert!(format!("{:?}", e1).contains("None- oder _-arm fehlt"), "fehlermeldung: {:?}", e1);
+    let b2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { match Some(5) { None => 0 } }\n";
+    let e2 = compiler::compile(b2).expect_err("match Some ohne Some-arm erwartet");
+    assert!(format!("{:?}", e2).contains("nicht alle varianten"), "fehlermeldung: {:?}", e2);
+    let b3 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { match Some(5) { Some(x) => x, None => String::from(\"bad\") } }\n";
+    let e3 = compiler::compile(b3).expect_err("typ-mismatch der option-arme erwartet");
+    assert!(
+        format!("{:?}", e3).contains("string-literal") || format!("{:?}", e3).contains("unverträglich"),
+        "fehlermeldung: {:?}",
+        e3
+    );
+}
+
+#[test]
+fn tuple_target_fields_indexes_rustc_parity() {
+    let src = r##"struct P { x: i32, y: i32, name: String }
+fn mkpair(n: i32) -> (i32, i32) { (n + 1, n + 2) }
+fn mks(n: i32) -> (String, i32) { (format!("s{}", n), n + 3) }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("ttg-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut p: P = P { x: 1, y: 2, name: String::from("a") };
+    (p.x, p.y) = (n, n + 1);
+    if p.x == n && p.y == n + 1 { m += 1; }
+    (p.x, p.y) = (p.y, p.x);
+    if p.x == n + 1 && p.y == n { m += 2; }
+    let mut v = vec![1, 2, 3];
+    (v[0], v[2]) = (v[2], v[0]);
+    if v[0] == 3 && v[2] == 1 { m += 4; }
+    (v[1], p.x) = mkpair(n);
+    if v[1] == n + 1 && p.x == n + 2 { m += 8; }
+    let mut q: String = String::from("x");
+    let mut k: i32 = 0;
+    (p.name, k) = mks(n);
+    if p.name == format!("s{}", n) && k == n + 3 { m += 16; }
+    let mut vs = vec![String::from("a"), String::from("b")];
+    (vs[0], q) = (q.clone(), vs[1].clone());
+    if vs[0] == "x" && q == "b" { m += 32; }
+    let mut a: i32 = 0;
+    let mut v2 = vec![10, 20];
+    (a, v2[1], p.y) = (n + 5, n + 6, n + 7);
+    if a == n + 5 && v2[1] == n + 6 && p.y == n + 7 { m += 64; }
+    let mut v3 = vec![1, 2, 3, 4, 5, 6, 7];
+    (v3[n as usize], v3[(n + 1) as usize]) = (100, 200);
+    if v3[5] == 100 && v3[6] == 200 { m += 128; }
+    let mut i: i32 = 1;
+    (v3[i as usize], i) = (n + 9, 2);
+    if v3[1] == n + 9 && i == 2 { m += 256; }
+    (p.name, q) = (format!("z{}", n), String::from("w"));
+    if p.name == format!("z{}", n) && q == "w" { m += 512; }
+    let mut x: i32 = 0;
+    let mut y: i32 = 0;
+    (x, _, y) = (n + 20, 99, n + 21);
+    if x == n + 20 && y == n + 21 { m += 1024; }
+    let mut p2: P = P { x: 0, y: 0, name: String::from("o") };
+    (p2.name, p2.x) = (p.name.clone(), p.y);
+    if p2.name == format!("z{}", n) && p2.x == n + 7 { m += 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut s: P = P { x: 0, y: 0, name: String::from("a") };
+    (s.x, s.y) = (boomf(n), 2);
+    s.x + s.y
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v = vec![10, 20, 30];
+    (v[0], v[1]) = (n, v[5]);
+    v[0] + v[1]
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut v = vec![1, 2, 3];
+    let mut p: P = P { x: 0, y: 0, name: String::from("a") };
+    (p.x, v[0]) = (n + 1, v[n as usize + 10]);
+    p.x + v[0]
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupletargetfields.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupletargetfields.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',1],['boom3',0]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "3967 3967 4095 8190 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "struct P { x: i32, y: i32 }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: 1, y: 2 }; (p.x, p.y) = (n, n + 1); p.x }\n";
+    let e1 = compiler::compile(b1).expect_err("nicht-mutables struct-feld-ziel erwartet");
+    assert!(format!("{:?}", e1).contains("variable 'p' ist nicht mutable"), "fehlermeldung: {:?}", e1);
+    let b2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let v = vec![1, 2]; (v[0], v[1]) = (n, n + 1); v[0] }\n";
+    let e2 = compiler::compile(b2).expect_err("nicht-mutables vec-index-ziel erwartet");
+    assert!(format!("{:?}", e2).contains("variable 'v' ist nicht mutable"), "fehlermeldung: {:?}", e2);
+    let b3 = "struct P { x: i32, y: i32 }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let mut p: P = P { x: 1, y: 2 }; (p.z, p.y) = (n, n + 1); p.x }\n";
+    let e3 = compiler::compile(b3).expect_err("unbekanntes feld-ziel erwartet");
+    assert!(format!("{:?}", e3).contains("feld-ziel") && format!("{:?}", e3).contains("nicht gefunden"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn tuple_custom_elements_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone, PartialEq)]
+enum E { A(i32), B }
+#[derive(Clone)]
+enum F { X(i32), Y(String), Z }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("tce-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p1: P = P { x: n, y: n + 1 };
+    let e1: E = E::A(n);
+    let t1 = (p1, e1);
+    let (p2, e2) = t1;
+    if p2.x == n && p2.y == n + 1 {
+        if let E::A(v) = e2 {
+            if v == n { m += 1; }
+        }
+    }
+    let p2a: P = P { x: n, y: n + 1 };
+    let t2 = (p2a, E::B);
+    let (p3, e3) = t2;
+    if p3.x == n && e3 == E::B { m += 2; }
+    let (p4, e4) = (P { x: n + 2, y: n + 3 }, E::A(n + 4));
+    if p4.x == n + 2 && p4.y == n + 3 {
+        if let E::A(v) = e4 {
+            if v == n + 4 { m += 4; }
+        }
+    }
+    let p5a: P = P { x: n, y: n + 1 };
+    let e5a: E = E::A(n);
+    let (p5, k5, e5, z5) = (p5a, 5, e5a, n + 7);
+    if p5.x == n && k5 == 5 && z5 == n + 7 {
+        if matches!(e5, E::A(_)) { m += 8; }
+    }
+    let p6a: P = P { x: n, y: n + 1 };
+    let t6 = (p6a, E::A(n));
+    let (mut p6, e6) = t6;
+    p6.x += 10;
+    if p6.x == n + 10 && p6.y == n + 1 {
+        if matches!(e6, E::A(_)) { m += 16; }
+    }
+    let p7a: P = P { x: n, y: n + 1 };
+    let e7a: E = E::A(n);
+    let t7 = (p7a, e7a);
+    if t7.0.x == n && t7.0.y == n + 1 && matches!(t7.1, E::A(_)) { m += 32; }
+    let p8a: P = P { x: n, y: n + 1 };
+    let e8a: E = E::A(n);
+    let t8 = (p8a, e8a);
+    let (_, e8) = t8;
+    if matches!(e8, E::A(n)) { m += 64; }
+    let p9a: P = P { x: n, y: n + 1 };
+    let e9a: E = E::A(n);
+    let t9 = (p9a, e9a);
+    let (p9, _) = t9;
+    if p9.y == n + 1 { m += 128; }
+    let p10a: P = P { x: n, y: n + 1 };
+    let e10a: E = E::A(n);
+    let t10 = (p10a, e10a);
+    let p10: P = t10.0;
+    let e10: E = t10.1;
+    if p10.x == n && matches!(e10, E::A(_)) { m += 256; }
+    let p11a: P = P { x: n, y: n + 1 };
+    let f = F::Y(format!("y{}", n));
+    let tf = (p11a, f);
+    let (p11, f11) = tf;
+    if p11.y == n + 1 {
+        if let F::Y(y) = f11 {
+            if y == format!("y{}", n) { m += 512; }
+        }
+    }
+    let p12a: P = P { x: n, y: n + 1 };
+    let t12 = (p12a, E::A(n));
+    let (mut p12, _) = t12;
+    p12.y = n + 99;
+    if p12.x == n && p12.y == n + 99 { m += 1024; }
+    let (q1, q2) = (P { x: 7, y: 8 }, P { x: 9, y: 10 });
+    if q1.x + q1.y == 15 && q2.x + q2.y == 19 { m += 2048; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = (P { x: boomf(n), y: 0 }, E::B);
+    let (p2, _) = t;
+    p2.x
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let p = P { x: n, y: 1 };
+    let t = (p, E::B);
+    let (p2, _) = t;
+    let v = vec![10, 20];
+    v[p2.x as usize]
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let e = E::A(n);
+    let t = (P { x: 0, y: 0 }, e);
+    let (p3, e3) = t;
+    if let E::A(v) = e3 {
+        if v > 0 { panic!("tce-boom3"); }
+    }
+    p3.x
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tuplecustomelems.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tuplecustomelems.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',5],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095 4095 8190 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "struct P { x: i32, y: i32 }\nenum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: n, y: n + 1 }; let e: E = E::A(n); let t = (p, e); let p2: i32 = 1; let (p2, e2) = t; p2 }\n";
+    let e1 = compiler::compile(b1).expect_err("doppelte bindung erwartet");
+    assert!(format!("{:?}", e1).contains("variable 'p2' doppelt"), "fehlermeldung: {:?}", e1);
+    let b2 = "struct P { x: i32, y: i32 }\nenum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: n, y: n + 1 }; let e: E = E::A(n); let t = (p, e); let (p2, e2, k) = t; p2.x }\n";
+    let e2 = compiler::compile(b2).expect_err("aritätsfehler erwartet");
+    assert!(format!("{:?}", e2).contains("3 namen, aber 2 werte"), "fehlermeldung: {:?}", e2);
+    let b3 = "struct P { x: i32, y: i32 }\nenum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: n, y: n + 1 }; let e: E = E::A(n); let t = (p, e); let e2: E = t.0; p.x }\n";
+    let e3 = compiler::compile(b3).expect_err("struct-als-enum-annotation erwartet");
+    assert!(format!("{:?}", e3).contains("enum-literal oder enum-variable"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn tuple_if_custom_elements_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, y: i32 }
+#[derive(Clone, PartialEq)]
+enum E { A(i32), B }
+#[derive(Clone)]
+enum F { X(i32), Y(String), Z }
+struct PN { name: String, k: i32 }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("tifb-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p1: P = P { x: n, y: n + 1 };
+    let p2: P = P { x: n + 2, y: n + 3 };
+    let e1: E = E::A(n);
+    let e2: E = E::B;
+    let t1 = if n > 0 { (p1, e1) } else { (p2, e2) };
+    let (p3, e3) = t1;
+    if n > 0 {
+        if p3.x == n && p3.y == n + 1 {
+            if let E::A(v) = e3 { if v == n { m += 1; } }
+        }
+    } else {
+        if p3.x == n + 2 && p3.y == n + 3 && e3 == E::B { m += 1; }
+    }
+    let p4a: P = P { x: n, y: n + 1 };
+    let p4b: P = P { x: n + 2, y: n + 3 };
+    let t4 = if n > 0 { (p4a, E::B) } else { (p4b, E::A(n)) };
+    if n > 0 {
+        if t4.0.x == n && t4.1 == E::B { m += 2; }
+    } else {
+        if t4.0.x == n + 2 && t4.1 == E::A(n) { m += 2; }
+    }
+    let t5 = if n > 0 { (P { x: n + 5, y: 1 }, E::A(n + 6)) } else { (P { x: n + 7, y: 2 }, E::B) };
+    if n > 0 {
+        if t5.0.x == n + 5 && t5.0.y == 1 { if let E::A(v) = t5.1 { if v == n + 6 { m += 4; } } }
+    } else {
+        if t5.0.x == n + 7 && t5.0.y == 2 && t5.1 == E::B { m += 4; }
+    }
+    let p6a: P = P { x: n, y: n + 1 };
+    let p6b: P = P { x: n + 2, y: n + 3 };
+    let t6 = if n > 0 { (p6a, 1) } else { (p6b, 2i64) };
+    if n > 0 {
+        if t6.0.x == n && t6.1 == 1 { m += 8; }
+    } else {
+        if t6.0.x == n + 2 && t6.1 == 2 { m += 8; }
+    }
+    let p7a: P = P { x: n, y: n + 1 };
+    let p7b: P = P { x: n + 2, y: n + 3 };
+    let t7 = if n > 0 { (1, p7a) } else { (2i64, p7b) };
+    if n > 0 {
+        if t7.0 == 1 && t7.1.x == n && t7.1.y == n + 1 { m += 16; }
+    } else {
+        if t7.0 == 2 && t7.1.x == n + 2 && t7.1.y == n + 3 { m += 16; }
+    }
+    let p8a: P = P { x: n, y: n + 1 };
+    let p8b: P = P { x: n + 2, y: n + 3 };
+    let t8 = if n > 0 { (p8a, 1.5) } else { (p8b, 2.5f32) };
+    if n > 0 {
+        if t8.0.y == n + 1 && t8.1 == 1.5 { m += 32; }
+    } else {
+        if t8.0.y == n + 3 && t8.1 == 2.5 { m += 32; }
+    }
+    let p9a: P = P { x: n, y: n + 1 };
+    let p9b: P = P { x: n + 2, y: n + 3 };
+    let e9a: E = E::A(n);
+    let e9b: E = E::B;
+    let t9 = if n > 0 { (p9a, e9a) } else { (p9b, e9b) };
+    let p9c: P = t9.0;
+    let e9c: E = t9.1;
+    if n > 0 {
+        if p9c.x == n && p9c.y == n + 1 { if let E::A(v) = e9c { if v == n { m += 64; } } }
+    } else {
+        if p9c.x == n + 2 && e9c == E::B { m += 64; }
+    }
+    let p10a: P = P { x: n, y: n + 1 };
+    let p10b: P = P { x: n + 2, y: n + 3 };
+    let (p10, e10) = if n > 0 { (p10a, E::A(n)) } else { (p10b, E::B) };
+    if n > 0 {
+        if p10.x == n && p10.y == n + 1 { if let E::A(v) = e10 { if v == n { m += 128; } } }
+    } else {
+        if p10.x == n + 2 && p10.y == n + 3 && e10 == E::B { m += 128; }
+    }
+    let p11a: P = P { x: n, y: n + 1 };
+    let p11b: P = P { x: n + 2, y: n + 3 };
+    let e11a: E = E::A(n);
+    let e11b: E = E::B;
+    let t11 = if n > 0 { (p11a, e11a) } else { (p11b, e11b) };
+    if n > 0 {
+        if t11.0.x == n && t11.0.y == n + 1 { m += 256; }
+    } else {
+        if t11.0.x == n + 2 && t11.0.y == n + 3 { m += 256; }
+    }
+    let p12a: P = P { x: n, y: n + 1 };
+    let p12b: P = P { x: n + 2, y: n + 3 };
+    let f12a: F = F::Y(format!("y{}", n));
+    let f12b: F = F::X(n);
+    let t12 = if n > 0 { (p12a, f12a) } else { (p12b, f12b) };
+    if n > 0 {
+        if t12.0.x == n { if let F::Y(y) = t12.1 { if y == format!("y{}", n) { m += 512; } } }
+    } else {
+        if t12.0.x == n + 2 { if let F::X(v) = t12.1 { if v == n { m += 512; } } }
+    }
+    let pn1: PN = PN { name: format!("n{}", n), k: 3 };
+    let pn2: PN = PN { name: String::from("z"), k: 4 };
+    let tn = if n > 0 { (pn1, 1) } else { (pn2, 2) };
+    if n > 0 {
+        if tn.0.name == format!("n{}", n) && tn.0.k == 3 && tn.1 == 1 { m += 1024; }
+    } else {
+        if tn.0.name == "z" && tn.0.k == 4 && tn.1 == 2 { m += 1024; }
+    }
+    let p13a: P = P { x: n, y: n + 1 };
+    let p13b: P = P { x: n + 2, y: n + 3 };
+    let t13 = if n > 0 { (p13a, E::B) } else { (p13b, E::A(n)) };
+    let u13 = t13;
+    if n > 0 {
+        if u13.0.x == n && u13.1 == E::B { m += 2048; }
+    } else {
+        if u13.0.x == n + 2 && u13.1 == E::A(n) { m += 2048; }
+    }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let t = if n > 0 { (P { x: boomf(n), y: 0 }, E::B) } else { (P { x: 1, y: 2 }, E::A(0)) };
+    t.0.x
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let a: P = P { x: n, y: 1 };
+    let b: P = P { x: 0, y: 0 };
+    let t = if n > 0 { (a, E::B) } else { (b, E::B) };
+    let v = vec![10, 20];
+    v[t.0.x as usize]
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let e: E = E::A(n);
+    let a: P = P { x: 0, y: 0 };
+    let b: P = P { x: 1, y: 1 };
+    let t = if n > 0 { (a, e) } else { (b, E::B) };
+    if let E::A(v) = t.1 {
+        if v > 0 { panic!("tifb-boom3"); }
+    }
+    t.0.x
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupleifcustom.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupleifcustom.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',5],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095 4095 8190 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "struct P { x: i32, y: i32 }\nstruct Q { a: i32, b: i32 }\nenum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: 1, y: 2 }; let q: Q = Q { a: 3, b: 4 }; let e: E = E::B; let t = if n > 0 { (p, e) } else { (q, e) }; t.0.x }\n";
+    let e1 = compiler::compile(b1).expect_err("struct-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("tuple-literal"), "fehlermeldung: {:?}", e1);
+    let b2 = "struct P { x: i32, y: i32 }\nenum E { A(i32), B }\nenum F { X(i32), Y }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: 1, y: 2 }; let e: E = E::B; let f: F = F::Y; let t = if n > 0 { (p, e) } else { (p, f) }; t.0.x }\n";
+    let e2 = compiler::compile(b2).expect_err("enum-mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("tuple-literal"), "fehlermeldung: {:?}", e2);
+    let b3 = "struct P { x: i32, y: i32 }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: 1, y: 2 }; let t = if n > 0 { (p, 1) } else { (P { x: 3, y: 4 }, String::from(\"x\")) }; t.0.x }\n";
+    let e3 = compiler::compile(b3).expect_err("scalar/string-mismatch erwartet");
+    assert!(format!("{:?}", e3).contains("tuple-literal"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn split_at_vec_annotation_rustc_parity() {
+    let src = r##"struct Holder { v: Vec<i32> }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("splitann-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let v = vec![10, 20, 30, 40];
+    let (a, b): (&[i32], &[i32]) = v.split_at(n as usize);
+    if a.len() as i32 == n && b.len() as i32 == 4 - n { m += 1; }
+    if n == 2 {
+        if a[0] == 10 && a[1] == 20 && b[0] == 30 && b[1] == 40 { m += 2; }
+    }
+    let v2 = vec![1, 2, 3, 4];
+    let (mut c, d): (&[i32], &[i32]) = v2.split_at((n + 1) as usize);
+    if c.len() as i32 == n + 1 && d.len() as i32 == 3 - n { m += 4; }
+    let vs = vec![String::from("a"), String::from("b"), String::from("c")];
+    let (x, y): (&[String], &[String]) = vs.split_at(n as usize);
+    if x.len() as i32 == n && y.len() as i32 == 3 - n { m += 8; }
+    if n == 2 {
+        if x[0] == "a" && x[1] == "b" && y[0] == "c" { m += 16; }
+    }
+    let bs = vec![1u8, 2u8, 3u8, 4u8];
+    let (p, q): (&[u8], &[u8]) = bs.split_at(n as usize);
+    if p.len() as i32 == n && q.len() as i32 == 4 - n { m += 32; }
+    if n == 2 {
+        if p[1] == 2u8 && q[0] == 3u8 { m += 64; }
+    }
+    let h = Holder { v: vec![5, 6, 7] };
+    let (f1, f2): (&[i32], &[i32]) = h.v.split_at(n as usize);
+    if f1.len() as i32 == n && f2.len() as i32 == 3 - n { m += 128; }
+    let s: String = String::from("abcd");
+    let (s1, s2): (&str, &str) = s.split_at(n as usize);
+    if s1.len() as i32 == n && s2.len() as i32 == 4 - n { m += 256; }
+    let v3 = vec![7, 8, 9, 10, 11];
+    let (g1, g2): (&[i32], &[i32]) = v3.split_at(2);
+    if g1[0] == 7 && g1[1] == 8 && g2[0] == 9 && g2[2] == 11 { m += 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v = vec![1, 2, 3];
+    let (a, b): (&[i32], &[i32]) = v.split_at(n as usize);
+    a.len() as i32 + b.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let v = vec![1, 2, 3];
+    let (a, b): (&[i32], &[i32]) = v.split_at(n as usize);
+    if a.len() == 1 {
+        panic!("splitann-boom2");
+    }
+    b.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let v = vec![1, 2, 3];
+    let (a, b): (&[i32], &[i32]) = v.split_at(1);
+    b[n as usize] + a.len() as i32
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("splitatvecann.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("splitatvecann.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',1],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "941 941 1023 2046 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let b1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let v = vec![1, 2, 3, 4]; let (a, b): (&[i64], &[i64]) = v.split_at(2); a.len() as i32 }\n";
+    let e1 = compiler::compile(b1).expect_err("element-typ-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("annotation erwartet 'Vec<i64>'"), "fehlermeldung: {:?}", e1);
+    let b2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let v = vec![1, 2, 3, 4]; let (a, b): (i32, i32) = v.split_at(2); a }\n";
+    let e2 = compiler::compile(b2).expect_err("skalar-annotation erwartet");
+    assert!(format!("{:?}", e2).contains("annotation erwartet 'kein Vec'"), "fehlermeldung: {:?}", e2);
+    let b3 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let v = vec![1, 2, 3, 4]; let (a, b): (&[i32], &[i32], &[i32]) = v.split_at(2); a.len() as i32 }\n";
+    let e3 = compiler::compile(b3).expect_err("aritätsfehler erwartet");
+    assert!(format!("{:?}", e3).contains("annotation hat 3 elemente, 2 angegeben"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn tuple_target_nested_fields_field_vecs_rustc_parity() {
+    let src = r##"struct Inner { a: i32, b: String }
+struct Mid { inner: Inner, xs: Vec<i32> }
+struct Outer { mid: Mid }
+struct Holder2 { ps: Vec<Inner> }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("nested-ret-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut md: Mid = Mid { inner: Inner { a: n + 1, b: format!("m{}", n) }, xs: vec![10, 20, 30] };
+    let mut ou: Outer = Outer { mid: Mid { inner: Inner { a: n + 2, b: format!("o{}", n) }, xs: vec![4, 5, 6] } };
+    let mut h2: Holder2 = Holder2 { ps: vec![Inner { a: n + 3, b: String::from("p0") }, Inner { a: n + 4, b: String::from("p1") }] };
+    (md.inner.a, md.inner.b) = (n + 10, format!("t{}", n));
+    if md.inner.a == n + 10 && md.inner.b == format!("t{}", n) { m += 1; }
+    (ou.mid.inner.a, ou.mid.xs[0]) = (n + 20, n + 21);
+    if ou.mid.inner.a == n + 20 && ou.mid.xs[0] == n + 21 { m += 2; }
+    (md.xs[0], md.xs[1]) = (n + 30, n + 31);
+    if md.xs[0] == n + 30 && md.xs[1] == n + 31 { m += 4; }
+    let mut ii: i32 = 1;
+    (md.xs[ii as usize], ii) = (n + 45, 2);
+    if md.xs[1] == n + 45 && ii == 2 { m += 8; }
+    (h2.ps[0].a, h2.ps[1].a) = (n + 50, n + 51);
+    if h2.ps[0].a == n + 50 && h2.ps[1].a == n + 51 { m += 16; }
+    (h2.ps[0].b, md.xs[2]) = (format!("qq{}", n), n + 60);
+    if h2.ps[0].b.len() == 3 && md.xs[2] == n + 60 { m += 32; }
+    (md.inner.a, ou.mid.inner.a) = (ou.mid.inner.a, md.inner.a);
+    if md.inner.a == n + 20 && ou.mid.inner.a == n + 10 { m += 64; }
+    (ou.mid.inner.b, h2.ps[1].b) = (format!("vvv{}", n), format!("ppp{}", n));
+    if ou.mid.inner.b == format!("vvv{}", n) && h2.ps[1].b.len() == 4 { m += 128; }
+    let mut a: i32 = 0;
+    (a, md.inner.a, h2.ps[0].a) = (n + 70, n + 71, n + 72);
+    if a == n + 70 && md.inner.a == n + 71 && h2.ps[0].a == n + 72 { m += 256; }
+    (md.inner.a, _, h2.ps[1].a) = (n + 80, 999, n + 81);
+    if md.inner.a == n + 80 && h2.ps[1].a == n + 81 { m += 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut md: Mid = Mid { inner: Inner { a: 0, b: String::from("x") }, xs: vec![1, 2] };
+    (md.inner.a, md.inner.b) = (boomf(n), String::from("z"));
+    md.inner.a
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut md: Mid = Mid { inner: Inner { a: 0, b: String::from("x") }, xs: vec![1, 2, 3] };
+    (md.xs[n as usize], md.inner.a) = (7, 8);
+    md.inner.a
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut md: Mid = Mid { inner: Inner { a: 0, b: String::from("x") }, xs: vec![1, 2, 3] };
+    let mut h2: Holder2 = Holder2 { ps: vec![Inner { a: 0, b: String::from("p") }] };
+    (h2.ps[n as usize].a, md.inner.a) = (5, 6);
+    md.inner.a
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupletargetnested.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupletargetnested.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',5],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(2),e.run(5),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023 1023 2046 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct Inner { a: i32, b: String }\nstruct Mid { inner: Inner, xs: Vec<i32> }\nstruct Holder2 { ps: Vec<Inner> }\n";
+    let body = "let md: Mid = Mid { inner: Inner { a: n, b: String::from(\"a\") }, xs: vec![1, 2, 3] }; let mut h2: Holder2 = Holder2 { ps: vec![Inner { a: 0, b: String::from(\"p\") }] }; (md.inner.a, md.xs[0]) = (n, n + 1); md.inner.a }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ {}", hdr, body);
+    let e1 = compiler::compile(&b1).expect_err("immutable nested target erwartet");
+    assert!(format!("{:?}", e1).contains("nicht mutable"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut md: Mid = Mid {{ inner: Inner {{ a: n, b: String::from(\"a\") }}, xs: vec![1, 2, 3] }}; (md.inner.z, md.inner.a) = (n, n + 1); md.inner.a }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("unbekanntes nested feld erwartet");
+    assert!(format!("{:?}", e2).contains("feld-ziel") && format!("{:?}", e2).contains("nicht gefunden"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut md: Mid = Mid {{ inner: Inner {{ a: n, b: String::from(\"a\") }}, xs: vec![1, 2, 3] }}; (md.inner.a[0], md.inner.a) = (n, n + 1); md.inner.a }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("index auf nicht-vec feld erwartet");
+    assert!(format!("{:?}", e3).contains("ist kein Vec"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn field_vec_struct_string_subfield_rustc_parity() {
+    let src = r##"struct Deep { b: String, k: i32 }
+struct Inner { a: i32, b: String, d: Deep }
+struct Holder2 { ps: Vec<Inner> }
+struct Outer { ps: Vec<Inner>, xs: Vec<i32> }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: n, b: format!("p{}", n), d: Deep { b: String::from("d0"), k: 1 } },
+        Inner { a: n + 1, b: String::from("z"), d: Deep { b: format!("e{}", n), k: 2 } }
+    ] };
+    let mut ou: Outer = Outer { ps: vec![
+        Inner { a: n + 2, b: format!("o{}", n), d: Deep { b: format!("od{}", n), k: 3 } }
+    ], xs: vec![1, 2, 3] };
+    if h2.ps[0].b == format!("p{}", n) { m += 1; }
+    if h2.ps[(n * 0) as usize].b == format!("p{}", n) { m += 2; }
+    let s = h2.ps[0].b.clone();
+    if s == format!("p{}", n) { m += 4; }
+    let f: String = format!("[{}]", h2.ps[0].b);
+    if f == format!("[p{}]", n) { m += 8; }
+    if h2.ps[0].b.starts_with("p") { m += 16; }
+    if h2.ps[1].b.ends_with("z") { m += 32; }
+    if h2.ps[0].b.contains("p") { m += 64; }
+    let c = h2.ps[0].b.clone() + "!";
+    if c == format!("p{}!", n) { m += 128; }
+    if ou.ps[0].b == format!("o{}", n) { m += 256; }
+    if h2.ps[0].d.b == "d0" { m += 512; }
+    if ou.ps[0].d.b == format!("od{}", n) { m += 1024; }
+    h2.ps[0].b = format!("qq{}", n);
+    if h2.ps[0].b == format!("qq{}", n) { m += 2048; }
+    (h2.ps[1].b, ou.xs[0]) = (format!("w{}", n), n + 5);
+    if h2.ps[1].b == format!("w{}", n) && ou.xs[0] == n + 5 { m += 4096; }
+    let deep: String = h2.ps[0].d.b.clone();
+    if deep == "d0" { m += 8192; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: 1, b: String::from("p"), d: Deep { b: String::from("d"), k: 0 } }
+    ] };
+    if h2.ps[n as usize].b == "p" { 1 } else { 0 }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: 1, b: format!("p{}", n), d: Deep { b: String::from("d"), k: 0 } }
+    ] };
+    if h2.ps[0].b == format!("p{}", n) {
+        panic!("substr-boom2");
+    }
+    0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: 1, b: String::from("p"), d: Deep { b: String::from("d"), k: 0 } }
+    ] };
+    h2.ps[n as usize].b = String::from("x");
+    0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fieldvecstrsub.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fieldvecstrsub.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',3],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct Deep { b: String, k: i32 }\nstruct Inner { a: i32, b: String, d: Deep }\nstruct Holder2 { ps: Vec<Inner> }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: 1, b: String::from(\"p\"), d: Deep {{ b: String::from(\"d\"), k: 0 }} }}] }}; if h2.ps[0].z == \"p\" {{ 1 }} else {{ 0 }} }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("unbekanntes subfeld erwartet");
+    assert!(format!("{:?}", e1).contains("element-feld 'z' nicht gefunden"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: 1, b: String::from(\"p\"), d: Deep {{ b: String::from(\"d\"), k: 0 }} }}] }}; let s: String = h2.ps[0].a; s.len() as i32 }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("skalar-subfeld als string erwartet");
+    assert!(format!("{:?}", e2).contains("feld 'a' ist kein string"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: 1, b: String::from(\"p\"), d: Deep {{ b: String::from(\"d\"), k: 0 }} }}] }}; let z: String = h2.ps[0].d.k; z.len() as i32 }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("verschachteltes skalar-subfeld als string erwartet");
+    assert!(format!("{:?}", e3).contains("feld 'd.k' ist kein string"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn tuple_target_deep_paths_rustc_parity() {
+    let src = r##"struct Deep { b: String, k: i32 }
+struct Inner { a: i32, b: String, d: Deep }
+struct Holder2 { ps: Vec<Inner> }
+struct Mid { inner: Inner, xs: Vec<i32> }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("deeptgt-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: n, b: String::from("p"), d: Deep { b: String::from("d0"), k: 1 } },
+        Inner { a: n + 1, b: String::from("z"), d: Deep { b: String::from("d1"), k: 2 } }
+    ] };
+    let mut md: Mid = Mid { inner: Inner { a: n + 2, b: String::from("m"), d: Deep { b: String::from("md"), k: 3 } }, xs: vec![1, 2, 3] };
+    let mut vs: Vec<Inner> = vec![
+        Inner { a: n + 3, b: String::from("v"), d: Deep { b: String::from("vd"), k: 4 } },
+        Inner { a: n + 4, b: String::from("w"), d: Deep { b: String::from("wd"), k: 5 } }
+    ];
+    let mut vv: Vec<Vec<i32>> = vec![vec![1, 2, 3], vec![4, 5, 6]];
+    (h2.ps[0].d.b, md.inner.a) = (format!("q{}", n), n + 10);
+    if h2.ps[0].d.b == format!("q{}", n) && md.inner.a == n + 10 { m += 1; }
+    (h2.ps[0].d.k, h2.ps[1].d.k) = (n + 20, n + 21);
+    if h2.ps[0].d.k == n + 20 && h2.ps[1].d.k == n + 21 { m += 2; }
+    (vs[0].d.b, vs[0].d.k) = (format!("s{}", n), n + 30);
+    let sv: String = vs[0].d.b.clone();
+    if sv == format!("s{}", n) && vs[0].d.k == n + 30 { m += 4; }
+    (vv[0][1], vv[1][0]) = (n + 40, n + 41);
+    if vv[0][1] == n + 40 && vv[1][0] == n + 41 { m += 8; }
+    let mut a: i32 = 1;
+    (vv[0][a as usize], a) = (n + 50, 2);
+    if vv[0][1] == n + 50 && a == 2 { m += 16; }
+    (h2.ps[0].d.b, vv[0][0]) = (format!("w{}", n), n + 60);
+    if h2.ps[0].d.b == format!("w{}", n) && vv[0][0] == n + 60 { m += 32; }
+    (h2.ps[0].d.k, h2.ps[1].d.k) = (h2.ps[1].d.k, h2.ps[0].d.k);
+    if h2.ps[0].d.k == n + 21 && h2.ps[1].d.k == n + 20 { m += 64; }
+    (h2.ps[0].d.k, _, h2.ps[1].d.k) = (n + 70, 999, n + 71);
+    if h2.ps[0].d.k == n + 70 && h2.ps[1].d.k == n + 71 { m += 128; }
+    (md.inner.d.b, md.inner.d.k) = (format!("m{}", n), n + 80);
+    if md.inner.d.b == format!("m{}", n) && md.inner.d.k == n + 80 { m += 256; }
+    (vs[0].d.b, h2.ps[1].d.b) = (format!("t{}", n), format!("u{}", n));
+    let sv2: String = vs[0].d.b.clone();
+    if sv2 == format!("t{}", n) && h2.ps[1].d.b == format!("u{}", n) { m += 512; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: 0, b: String::from("p"), d: Deep { b: String::from("d"), k: 1 } }
+    ] };
+    let mut md: Mid = Mid { inner: Inner { a: 0, b: String::from("m"), d: Deep { b: String::from("md"), k: 1 } }, xs: vec![1] };
+    (h2.ps[n as usize].d.k, md.inner.a) = (5, 6);
+    md.inner.a
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut vv: Vec<Vec<i32>> = vec![vec![1, 2, 3], vec![4, 5, 6]];
+    (vv[0][n as usize], vv[1][0]) = (7, 8);
+    vv[1][0]
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: 0, b: String::from("p"), d: Deep { b: String::from("d"), k: 1 } }
+    ] };
+    let mut md: Mid = Mid { inner: Inner { a: 0, b: String::from("m"), d: Deep { b: String::from("md"), k: 1 } }, xs: vec![1] };
+    (h2.ps[0].d.k, md.inner.a) = (boomf(n), 9);
+    md.inner.a
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupletargetdeep.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupletargetdeep.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',5],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 1023 1023 2046 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct Deep { b: String, k: i32 }\nstruct Inner { a: i32, b: String, d: Deep }\nstruct Holder2 { ps: Vec<Inner> }\nstruct Mid { inner: Inner, xs: Vec<i32> }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: 1, b: String::from(\"p\"), d: Deep {{ b: String::from(\"d\"), k: 1 }} }}] }}; let mut md: Mid = Mid {{ inner: Inner {{ a: 2, b: String::from(\"m\"), d: Deep {{ b: String::from(\"md\"), k: 3 }} }}, xs: vec![1] }}; (h2.ps[0].d.k, md.inner.a) = (n, n + 1); md.inner.a }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("immutable deep target erwartet");
+    assert!(format!("{:?}", e1).contains("nicht mutable"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: 1, b: String::from(\"p\"), d: Deep {{ b: String::from(\"d\"), k: 1 }} }}] }}; let mut md: Mid = Mid {{ inner: Inner {{ a: 2, b: String::from(\"m\"), d: Deep {{ b: String::from(\"md\"), k: 3 }} }}, xs: vec![1] }}; (h2.ps[0].d.z, md.inner.a) = (n, n + 1); md.inner.a }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("unbekanntes tiefes subfeld erwartet");
+    assert!(format!("{:?}", e2).contains("feld-ziel") && format!("{:?}", e2).contains("nicht gefunden"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut vv: Vec<Vec<i32>> = vec![vec![1, 2], vec![3, 4]]; let mut md: Mid = Mid {{ inner: Inner {{ a: 2, b: String::from(\"m\"), d: Deep {{ b: String::from(\"md\"), k: 3 }} }}, xs: vec![1] }}; (vv[0][1].x, md.inner.a) = (n, n + 1); md.inner.a }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("ziel nach doppel-index erwartet");
+    assert!(format!("{:?}", e3).contains("nicht unterstuetzt"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn tuple_target_vec_custom_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct Pair { x: i32, y: i32 }
+struct Inner { a: i32, b: String }
+struct Holder2 { ps: Vec<Inner> }
+struct HolderP { ps: Vec<Pair> }
+struct Mid { inner: Inner, xs: Vec<Inner> }
+struct Outer { mid: Mid }
+#[derive(Clone, Copy)]
+enum E { A(i32), B }
+struct HE { es: Vec<E> }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("vctgt-boomf"); }
+    k
+}
+fn mkboom(n: i32) -> Inner {
+    if n > 0 { panic!("vctgt-mkboom"); }
+    Inner { a: boomf(n), b: String::from("x") }
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut h2: Holder2 = Holder2 { ps: vec![
+        Inner { a: n, b: String::from("p0") },
+        Inner { a: n + 1, b: String::from("p1") }
+    ] };
+    let mut vs: Vec<Inner> = vec![
+        Inner { a: n + 2, b: String::from("v0") },
+        Inner { a: n + 3, b: String::from("v1") }
+    ];
+    let mut hp: HolderP = HolderP { ps: vec![Pair { x: 1, y: 2 }, Pair { x: 3, y: 4 }] };
+    let mut vp: Vec<Pair> = vec![Pair { x: 5, y: 6 }, Pair { x: 7, y: 8 }];
+    let mut ou: Outer = Outer { mid: Mid { inner: Inner { a: 0, b: String::from("i") }, xs: vec![
+        Inner { a: 5, b: String::from("x0") },
+        Inner { a: 6, b: String::from("x1") }
+    ] } };
+    let mut ve: Vec<E> = vec![E::A(n), E::B];
+    let mut he: HE = HE { es: vec![E::A(n + 1), E::B] };
+    (vs[0], vs[1]) = (Inner { a: n + 10, b: format!("q{}", n) }, Inner { a: n + 11, b: String::from("z") });
+    if vs[0].a == n + 10 && vs[0].b == format!("q{}", n) && vs[1].a == n + 11 && vs[1].b == "z" { m += 1; }
+    let x: Inner = Inner { a: n + 20, b: String::from("t") };
+    (vs[0], h2.ps[1]) = (x, Inner { a: n + 21, b: String::from("u") });
+    if vs[0].a == n + 20 && h2.ps[1].a == n + 21 && h2.ps[1].b == "u" { m += 2; }
+    let t = (Inner { a: n + 30, b: String::from("a") }, Inner { a: n + 31, b: String::from("b") });
+    (vs[0], vs[1]) = t;
+    if vs[0].a == n + 30 && vs[1].a == n + 31 { m += 4; }
+    let mut ii: i32 = 1;
+    (vs[ii as usize], ii) = (Inner { a: n + 40, b: String::from("d") }, 2);
+    if vs[1].a == n + 40 && ii == 2 { m += 8; }
+    (ou.mid.xs[0], ou.mid.xs[1]) = (Inner { a: n + 50, b: String::from("m0") }, Inner { a: n + 51, b: String::from("m1") });
+    if ou.mid.xs[0].a == n + 50 && ou.mid.xs[1].a == n + 51 { m += 16; }
+    (vp[0], vp[1]) = (vp[1], vp[0]);
+    if vp[0].x == 7 && vp[1].x == 5 { m += 32; }
+    (hp.ps[0], hp.ps[1]) = (vp[1], vp[0]);
+    if hp.ps[0].x == 5 && hp.ps[1].x == 7 { m += 64; }
+    (ve[0], ve[1]) = (E::A(n + 60), E::B);
+    let e0: E = ve[0];
+    let e1: E = ve[1];
+    if let E::A(v) = e0 { if v == n + 60 { m += 128; } }
+    if let E::B = e1 { m += 256; }
+    (ve[0], ve[1]) = (ve[1], ve[0]);
+    let e2: E = ve[0];
+    if let E::B = e2 { m += 512; }
+    (he.es[0], he.es[1]) = (E::A(n + 70), E::B);
+    let e4: E = he.es[0];
+    let e5: E = he.es[1];
+    if let E::A(v) = e4 { if v == n + 70 { m += 1024; } }
+    if let E::B = e5 { m += 2048; }
+    let mut k: i32 = 0;
+    let mut s: String = String::from("x");
+    (vs[0], ve[0], k, s) = (Inner { a: n + 80, b: String::from("k") }, E::B, n + 81, format!("s{}", n));
+    if vs[0].a == n + 80 && vs[0].b == "k" && k == n + 81 && s == format!("s{}", n) { m += 4096; }
+    (vs[0], _, h2.ps[1]) = (Inner { a: n + 90, b: String::from("w") }, 999, Inner { a: n + 91, b: String::from("q") });
+    if vs[0].a == n + 90 && h2.ps[1].a == n + 91 { m += 8192; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let mut vs: Vec<Inner> = vec![Inner { a: 1, b: String::from("a") }, Inner { a: 2, b: String::from("b") }];
+    let x: Inner = Inner { a: 3, b: String::from("c") };
+    (vs[n as usize], vs[0]) = (x, Inner { a: 4, b: String::from("d") });
+    0
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut h2: Holder2 = Holder2 { ps: vec![Inner { a: 1, b: String::from("a") }] };
+    let x: Inner = Inner { a: 3, b: String::from("c") };
+    (h2.ps[n as usize], h2.ps[0]) = (x, Inner { a: 4, b: String::from("d") });
+    0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut vs: Vec<Inner> = vec![Inner { a: 1, b: String::from("a") }, Inner { a: 2, b: String::from("b") }];
+    (vs[0], vs[1]) = (mkboom(n), Inner { a: 4, b: String::from("d") });
+    0
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupletargetveccustom.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupletargetveccustom.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',5],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "#[derive(Clone, Copy)]\nstruct Pair { x: i32, y: i32 }\nstruct Inner { a: i32, b: String }\nstruct Holder2 { ps: Vec<Inner> }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let vs: Vec<Inner> = vec![Inner {{ a: n, b: String::from(\"a\") }}]; (vs[0], vs[0]) = (Inner {{ a: 1, b: String::from(\"b\") }}, Inner {{ a: 2, b: String::from(\"c\") }}); 0 }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("immutable vec erwartet");
+    assert!(format!("{:?}", e1).contains("variable 'vs' ist nicht mutable"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: n, b: String::from(\"a\") }}] }}; (h2.ps[0], h2.ps[0]) = (Inner {{ a: 1, b: String::from(\"b\") }}, Inner {{ a: 2, b: String::from(\"c\") }}); 0 }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("immutable field vec erwartet");
+    assert!(format!("{:?}", e2).contains("variable 'h2' ist nicht mutable"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut h2: Holder2 = Holder2 {{ ps: vec![Inner {{ a: n, b: String::from(\"a\") }}] }}; (h2.zz[0], h2.ps[0]) = (Inner {{ a: 1, b: String::from(\"b\") }}, Inner {{ a: 2, b: String::from(\"c\") }}); 0 }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("unbekanntes feld erwartet");
+    assert!(format!("{:?}", e3).contains("nicht gefunden"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut vs: Vec<Inner> = vec![Inner {{ a: n, b: String::from(\"a\") }}]; (vs[0], vs[0]) = (1, 2); 0 }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("typ-mismatch erwartet");
+    assert!(format!("{:?}", e4).contains("struct-literal oder struct-variable"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn tuple_if_custom_string_rustc_parity() {
+    let src = r##"struct P { x: i32, y: String }
+struct Q { a: i32 }
+#[derive(Clone, Copy)]
+enum E { A(i32), B }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("tifstr-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p1: P = P { x: n, y: format!("p{}", n) };
+    let p2: P = P { x: n + 1, y: String::from("q") };
+    let t1 = if n > 0 { (p1, "a") } else { (p2, "b") };
+    if n > 0 {
+        if t1.1 == "a" && t1.0.x == n && t1.0.y == format!("p{}", n) { m += 1; }
+    } else {
+        if t1.1 == "b" && t1.0.x == n + 1 && t1.0.y == "q" { m += 1; }
+    }
+    let p3: P = P { x: n + 2, y: String::from("r") };
+    let p4: P = P { x: n + 3, y: format!("u{}", n) };
+    let t2 = if n > 0 { (p3, String::from("c")) } else { (p4, String::from("d")) };
+    let s2: String = t2.1;
+    if n > 0 {
+        if s2 == "c" && t2.0.x == n + 2 { m += 2; }
+    } else {
+        if s2 == "d" && t2.0.y == format!("u{}", n) { m += 2; }
+    }
+    let p5: P = P { x: n + 4, y: String::from("v") };
+    let p6: P = P { x: n + 5, y: String::from("w") };
+    let t3 = if n > 0 { ("e", p5) } else { ("f", p6) };
+    if n > 0 {
+        if t3.0 == "e" && t3.1.x == n + 4 { m += 4; }
+    } else {
+        if t3.0 == "f" && t3.1.x == n + 5 { m += 4; }
+    }
+    let p7: P = P { x: n + 6, y: String::from("x") };
+    let p8: P = P { x: n + 7, y: String::from("y") };
+    let s8a: String = String::from("g");
+    let s8b: String = format!("h{}", n);
+    let t4 = if n > 0 { (p7, s8a) } else { (p8, s8b) };
+    if n > 0 {
+        if t4.1 == "g" && t4.0.x == n + 6 { m += 8; }
+    } else {
+        if t4.1 == format!("h{}", n) && t4.0.x == n + 7 { m += 8; }
+    }
+    let p9: P = P { x: n + 8, y: String::from("z") };
+    let p10: P = P { x: n + 9, y: String::from("zz") };
+    let t5 = if n > 0 { (p9, format!("i{}", n)) } else { (p10, format!("j{}", n)) };
+    if n > 0 {
+        if t5.1 == format!("i{}", n) && t5.0.x == n + 8 { m += 16; }
+    } else {
+        if t5.1 == format!("j{}", n) && t5.0.x == n + 9 { m += 16; }
+    }
+    let p11: P = P { x: n + 10, y: String::from("k") };
+    let p12: P = P { x: n + 11, y: String::from("l") };
+    let t6 = if n > 0 { (p11, String::from("m")) } else { (p12, String::from("n")) };
+    let (p13, s6) = t6;
+    if n > 0 {
+        if s6 == "m" && p13.x == n + 10 && p13.y == "k" { m += 32; }
+    } else {
+        if s6 == "n" && p13.x == n + 11 { m += 32; }
+    }
+    let e1: E = E::A(n + 12);
+    let e2: E = E::B;
+    let t7 = if n > 0 { (e1, "o") } else { (e2, "p") };
+    if n > 0 {
+        if t7.1 == "o" && matches!(t7.0, E::A(_)) { m += 64; }
+    } else {
+        if t7.1 == "p" && matches!(t7.0, E::B) { m += 64; }
+    }
+    let p14: P = P { x: n + 13, y: String::from("aa") };
+    let p15: P = P { x: n + 14, y: String::from("bb") };
+    let t8 = if n > 0 { (p14, String::from("q"), 1) } else { (p15, String::from("r"), 2i64) };
+    if n > 0 {
+        if t8.0.x == n + 13 && t8.1 == "q" && t8.2 == 1 { m += 128; }
+    } else {
+        if t8.0.x == n + 14 && t8.1 == "r" && t8.2 == 2 { m += 128; }
+    }
+    let p16: P = P { x: n + 15, y: String::from("cc") };
+    let p17: P = P { x: n + 16, y: String::from("dd") };
+    let s9a: String = String::from("s");
+    let s9b: String = format!("t{}", n);
+    let t9 = if n > 0 { (p16, 7, s9a) } else { (p17, 8i64, s9b) };
+    if n > 0 {
+        if t9.1 == 7 && t9.2 == "s" { m += 256; }
+    } else {
+        if t9.1 == 8 && t9.2 == format!("t{}", n) { m += 256; }
+    }
+    let p18: P = P { x: n + 17, y: String::from("ee") };
+    let p19: P = P { x: n + 18, y: String::from("ff") };
+    let s10a: String = String::from("u");
+    let s10b: String = format!("v{}", n);
+    let t10 = if n > 0 { (s10a, p18) } else { (s10b, p19) };
+    let s10: String = t10.0;
+    if n > 0 {
+        if s10 == "u" && t10.1.x == n + 17 { m += 512; }
+    } else {
+        if s10 == format!("v{}", n) && t10.1.x == n + 18 { m += 512; }
+    }
+    let p20: P = P { x: n + 19, y: String::from("gg") };
+    let p21: P = P { x: n + 20, y: String::from("hh") };
+    let t11 = if n > 0 { (p20, "w".to_string()) } else { (p21, "x".to_string()) };
+    if n > 0 {
+        if t11.1 == "w" && t11.0.x == n + 19 { m += 1024; }
+    } else {
+        if t11.1 == "x" && t11.0.x == n + 20 { m += 1024; }
+    }
+    let p22: P = P { x: n + 21, y: String::from("ii") };
+    let p23: P = P { x: n + 22, y: String::from("jj") };
+    let t12 = if n > 0 { (p22, "hello") } else { (p23, "world") };
+    if n > 0 {
+        if t12.1.len() == 5 && t12.1.starts_with("he") && t12.1.ends_with("lo") && t12.1.contains("ell") { m += 2048; }
+    } else {
+        if t12.1.len() == 5 && t12.1.contains("orl") && t12.1.starts_with("wo") { m += 2048; }
+    }
+    let p24: P = P { x: n + 23, y: String::from("kk") };
+    let p25: P = P { x: n + 24, y: String::from("ll") };
+    let mut t13 = if n > 0 { (p24, String::from("y")) } else { (p25, String::from("z")) };
+    t13.1 = format!("z{}", n);
+    if n > 0 {
+        if t13.1 == format!("z{}", n) && t13.0.x == n + 23 { m += 4096; }
+    } else {
+        if t13.1 == format!("z{}", n) && t13.0.x == n + 24 { m += 4096; }
+    }
+    let p26: P = P { x: n + 25, y: format!("y{}", n) };
+    let p27: P = P { x: n + 26, y: format!("z{}", n) };
+    let t14 = if n > 0 { (p26, format!("sum{}", n)) } else { (p27, format!("sum2{}", n)) };
+    let f14: String = format!("{}:{}", t14.0.y, t14.1);
+    if n > 0 {
+        if f14 == format!("y{}:sum{}", n, n) { m += 8192; }
+    } else {
+        if f14 == format!("z{}:sum2{}", n, n) { m += 8192; }
+    }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p1: P = P { x: n, y: String::from("a") };
+    let p2: P = P { x: 0, y: String::from("b") };
+    let t = if n > 0 { (p1, "a") } else { (p2, "b") };
+    let v = vec![10, 20];
+    v[t.0.x as usize]
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let p: P = P { x: 1, y: String::from("p") };
+    let t = if n > 0 { let k: i32 = boomf(n); (p, String::from("a")) } else { (p, String::from("b")) };
+    t.1.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let p1: P = P { x: 1, y: String::from("a") };
+    let p2: P = P { x: 2, y: String::from("b") };
+    let t = if n > 0 { (p1, "a") } else { (p2, "b") };
+    if t.1 == "a" { panic!("tifstr-boom3"); }
+    t.0.x
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("tupleifstr.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("tupleifstr.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',1],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct P { x: i32, y: String }\nstruct Q { a: i32 }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p1: P = P {{ x: n, y: String::from(\"a\") }}; let p2: P = P {{ x: n + 1, y: String::from(\"b\") }}; let t = if n > 0 {{ (p1, \"a\") }} else {{ (p2, 5) }}; t.0.x }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("string-vs-i32 mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("tuple-literal"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p1: P = P {{ x: n, y: String::from(\"a\") }}; let q1: Q = Q {{ a: 1 }}; let t = if n > 0 {{ (p1, \"a\") }} else {{ (q1, \"b\") }}; t.1.len() as i32 }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("P-vs-Q mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("tuple-literal"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p1: P = P {{ x: n, y: String::from(\"a\") }}; let p2: P = P {{ x: n + 1, y: String::from(\"b\") }}; let t = if n > 0 {{ (p1, \"a\") }} else {{ (p2, \"b\") }}; let z: i32 = t.1; z }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("string-feld als i32 erwartet");
+    assert!(format!("{:?}", e3).contains("string-feld"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p1: P = P {{ x: n, y: String::from(\"a\") }}; let p2: P = P {{ x: n + 1, y: String::from(\"b\") }}; let t = if n > 0 {{ (p1, \"a\") }} else {{ (p2, \"b\") }}; let (p3, s3, z) = t; z }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("arity mismatch erwartet");
+    assert!(format!("{:?}", e4).contains("3 namen, aber 2 werte"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn c9_nested_offset_transmute_addr_rustc_parity() {
+    let src = r##"#[repr(C)]
+pub struct Inner { pub a: u8, pub b: i64 }
+#[repr(C)]
+pub struct Mid { pub x: u8, pub inr: Inner, pub z: i32 }
+#[repr(C)]
+pub struct Outer { pub tag: u64, pub mid: Mid, pub arr: u8 }
+struct PV { y: i32, z: i64 }
+fn boomf(k: i32) -> i32 {
+    if k > 0 { panic!("c9-boomf"); }
+    k
+}
+fn fcheck(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    if std::mem::offset_of!(Outer, mid) == 8 { r += 1; }
+    if std::mem::offset_of!(Outer, mid.inr) == 16 { r += 2; }
+    if std::mem::offset_of!(Outer, mid.inr.b) == 24 { r += 4; }
+    if std::mem::offset_of!(Outer, mid.z) == 32 { r += 8; }
+    if std::mem::offset_of!(Outer, arr) == 40 { r += 16; }
+    if std::mem::size_of::<Outer>() == 48 { r += 32; }
+    let x: i32 = unsafe { core::mem::transmute::<f32, i32>(1.0) };
+    if x == 0x3F80_0000 { r += 64; }
+    let y: i32 = unsafe { core::mem::transmute::<f32, i32>(-0.0) };
+    if y < 0 { r += 128; }
+    let z: i64 = unsafe { core::mem::transmute::<u64, i64>(1) };
+    if z == 1 { r += 256; }
+    let w: i32 = unsafe { core::mem::transmute::<f32, i32>(2.5f32) };
+    if w == 0x40200000 { r += 512; }
+    let mut q: i32 = n + 7;
+    let pq: *const i32 = std::ptr::addr_of!(q);
+    if unsafe { *pq } == n + 7 { r += 1024; }
+    let pm: *mut i32 = std::ptr::addr_of_mut!(q);
+    unsafe { *pm = n + 21; }
+    if q == n + 21 { r += 2048; }
+    let pn: *const i32 = core::ptr::addr_of!(n);
+    if unsafe { *pn } == n { r += 4096; }
+    let pv: PV = PV { y: n + 1, z: n as i64 + 2 };
+    let pp: *const PV = std::ptr::addr_of!(pv);
+    let px: *const i32 = std::ptr::addr_of!(x);
+    if unsafe { (*pp).y == n + 1 && *px == 0x3F80_0000 } { r += 8192; }
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    if std::mem::offset_of!(Outer, mid.inr.b) == 24 { panic!("c9-boom1"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let x: i32 = unsafe { core::mem::transmute::<f32, i32>(1.0) };
+    if x == 0x3F80_0000 { panic!("c9-boom2"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let mut q: i32 = 5;
+    let pm: *mut i32 = std::ptr::addr_of_mut!(q);
+    unsafe { *pm = 9; }
+    if q == 9 { panic!("c9-boom3"); }
+    n
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c9offtransmute.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("c9offtransmute.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',1],['boom3',1]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "#[repr(C)]\nstruct Inner { a: u8, b: i64 }\n#[repr(C)]\nstruct Outer { x: u8, inner: Inner }\nstruct PV { y: i32 }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let m: i32 = std::mem::offset_of!(Outer, inner.z); m + n * 0 }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("nested unknown field erwartet");
+    assert!(format!("{:?}", e1).contains("offset_of!: struct nicht repr(C) oder feld unbekannt"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let x: i32 = 5; let p: *const i64 = std::ptr::addr_of!(x); unsafe {{ *p as i32 }} }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("pointer-typ-mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("rohzeiger-typ passt nicht"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let q: *const i32 = std::ptr::addr_of!(n + 1); unsafe {{ *q }} }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("addr_of literal-place erwartet");
+    assert!(format!("{:?}", e3).contains("nur variablen, struct-felder, vec-/feld-indizes und element-felder unterstuetzt"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let x: i32 = unsafe {{ core::mem::transmute::<f64, i32>(1.0) }}; x + n * 0 }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("transmute-groessenfehler erwartet");
+    assert!(format!("{:?}", e4).contains("transmute: groessen 8 != 4"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn c9_addr_of_field_rustc_parity() {
+    let src = r##"struct Inner { a: i32, b: i64 }
+struct P { x: i32, y: i64, f: f64, inner: Inner }
+fn fcheck(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let mut p: P = P { x: n, y: n as i64 + 1, f: n as f64 + 0.5, inner: Inner { a: n + 2, b: n as i64 + 3 } };
+    let px: *const i32 = std::ptr::addr_of!(p.x);
+    if unsafe { *px } == n { r += 1; }
+    let py: *const i64 = std::ptr::addr_of!(p.y);
+    if unsafe { *py } == n as i64 + 1 { r += 2; }
+    let pa: *const i32 = std::ptr::addr_of!(p.inner.a);
+    if unsafe { *pa } == n + 2 { r += 4; }
+    let pmx: *mut i32 = std::ptr::addr_of_mut!(p.x);
+    unsafe { *pmx = n + 10; }
+    if p.x == n + 10 { r += 8; }
+    if unsafe { *pmx } == n + 10 { r += 16; }
+    let pma: *mut i32 = std::ptr::addr_of_mut!(p.inner.a);
+    unsafe { *pma = n + 20; }
+    if p.inner.a == n + 20 { r += 32; }
+    let pmy: *mut i64 = std::ptr::addr_of_mut!(p.y);
+    unsafe { *pmy = n as i64 + 30; }
+    if p.y == n as i64 + 30 { r += 64; }
+    let pmb: *mut i64 = std::ptr::addr_of_mut!(p.inner.b);
+    unsafe { *pmb = n as i64 + 40; }
+    if p.inner.b == n as i64 + 40 { r += 128; }
+    let qx: *const i32 = &p.x;
+    if unsafe { *qx } == n + 10 { r += 256; }
+    let mm: *mut i32 = &mut p.x as *mut i32;
+    unsafe { *mm = n + 50; }
+    if p.x == n + 50 { r += 512; }
+    let pm2: *mut i32 = std::ptr::addr_of_mut!(p.x);
+    unsafe { std::ptr::write(pm2, n + 60); }
+    if p.x == n + 60 && unsafe { *pm2 } == n + 60 { r += 1024; }
+    let q1: *mut i32 = std::ptr::addr_of_mut!(p.x);
+    let q2: *mut i32 = std::ptr::addr_of_mut!(p.inner.a);
+    unsafe { std::ptr::swap(q1, q2); }
+    if p.x == n + 20 && p.inner.a == n + 60 { r += 2048; }
+    let qf: *const f64 = std::ptr::addr_of!(p.f);
+    if unsafe { *qf } == n as f64 + 0.5 { r += 4096; }
+    let pmf: *mut f64 = std::ptr::addr_of_mut!(p.f);
+    unsafe { *pmf = n as f64 + 30.5; }
+    if p.f == n as f64 + 30.5 { r += 8192; }
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p: P = P { x: n, y: 1, f: 0.5, inner: Inner { a: 2, b: 3 } };
+    let q: *const i32 = std::ptr::addr_of!(p.x);
+    if unsafe { *q } == n { panic!("c9f-boom1"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut p: P = P { x: n, y: 1, f: 0.5, inner: Inner { a: 2, b: 3 } };
+    let q: *mut i32 = std::ptr::addr_of_mut!(p.x);
+    unsafe { *q = 9; }
+    if p.x == 9 { panic!("c9f-boom2"); }
+    n
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let p: P = P { x: n, y: 1, f: 0.5, inner: Inner { a: n, b: 3 } };
+    let q: *const i32 = std::ptr::addr_of!(p.inner.a);
+    let v = vec![10, 20, 30];
+    v[unsafe { *q } as usize]
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c9addrof.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("c9addrof.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',1],['boom2',1],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct Inner { a: i32 }\nstruct P { x: i32, name: String, inner: Inner }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let mut p: P = P {{ x: n, name: String::from(\"a\"), inner: Inner {{ a: 1 }} }}; let q: *const i32 = std::ptr::addr_of!(p.z); unsafe {{ *q }} }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("unbekanntes feld erwartet");
+    assert!(format!("{:?}", e1).contains("addr_of!: feld 'p.z' unbekannt oder nicht skalar"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = P {{ x: n, name: String::from(\"a\"), inner: Inner {{ a: 1 }} }}; let q: *const i64 = std::ptr::addr_of!(p.x); unsafe {{ *q as i32 }} }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("zeigertyp-mismatch erwartet");
+    assert!(format!("{:?}", e2).contains("rohzeiger-typ passt nicht"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = P {{ x: n, name: String::from(\"a\"), inner: Inner {{ a: 1 }} }}; let q: *const i32 = std::ptr::addr_of!(p.name); unsafe {{ *q }} }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("string-feld erwartet");
+    assert!(format!("{:?}", e3).contains("addr_of!: feld 'p.name' unbekannt oder nicht skalar"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let q: *const i32 = std::ptr::addr_of!(1 + 2); unsafe {{ *q }} }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("literal-place erwartet");
+    assert!(format!("{:?}", e4).contains("nur variablen, struct-felder, vec-/feld-indizes und element-felder unterstuetzt"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn c9_addr_of_index_rustc_parity() {
+    let src = r##"struct Inner { a: i32, arr: Vec<i64> }
+struct P { arr: Vec<i32>, fs: Vec<f64>, inner: Inner }
+fn fcheck(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let mut v: Vec<i32> = vec![10, 20, 30];
+    let q: *const i32 = std::ptr::addr_of!(v[1]);
+    if unsafe { *q } == 20 { r += 1; }
+    let m: *mut i32 = std::ptr::addr_of_mut!(v[2]);
+    unsafe { *m = n + 50; }
+    if v[2] == n + 50 && unsafe { *m } == n + 50 { r += 2; }
+    let mut p: P = P { arr: vec![n, n + 1], fs: vec![1.5, 2.5], inner: Inner { a: 1, arr: vec![5, 6] } };
+    let pa: *const i32 = std::ptr::addr_of!(p.arr[1]);
+    if unsafe { *pa } == n + 1 { r += 4; }
+    let pma: *mut i32 = std::ptr::addr_of_mut!(p.arr[0]);
+    unsafe { *pma = n + 20; }
+    if p.arr[0] == n + 20 { r += 8; }
+    let pf: *const f64 = std::ptr::addr_of!(p.fs[1]);
+    if unsafe { *pf } == 2.5 { r += 16; }
+    let pmf: *mut f64 = std::ptr::addr_of_mut!(p.fs[0]);
+    unsafe { *pmf = n as f64 + 3.5; }
+    if p.fs[0] == n as f64 + 3.5 { r += 32; }
+    let pn: *const i64 = std::ptr::addr_of!(p.inner.arr[1]);
+    if unsafe { *pn } == 6 { r += 64; }
+    let pmn: *mut i64 = std::ptr::addr_of_mut!(p.inner.arr[0]);
+    unsafe { *pmn = n as i64 + 40; }
+    if p.inner.arr[0] == n as i64 + 40 { r += 128; }
+    let mut iv: i32 = 1;
+    let q2: *mut i32 = std::ptr::addr_of_mut!(v[iv as usize]);
+    unsafe { *q2 = n + 60; }
+    if v[1] == n + 60 { r += 256; }
+    let q3: *mut i32 = std::ptr::addr_of_mut!(v[2]);
+    unsafe { std::ptr::write(q3, n + 70); }
+    if v[2] == n + 70 { r += 512; }
+    let qa: *mut i32 = std::ptr::addr_of_mut!(v[0]);
+    let qb: *mut i32 = std::ptr::addr_of_mut!(v[1]);
+    unsafe { std::ptr::swap(qa, qb); }
+    if v[0] == n + 60 && v[1] == 10 { r += 1024; }
+    let qr: *const i32 = std::ptr::addr_of!(v[0]);
+    if unsafe { std::ptr::read(qr) } == n + 60 { r += 2048; }
+    let sw1: *mut i32 = std::ptr::addr_of_mut!(p.arr[0]);
+    let sw2: *mut i32 = std::ptr::addr_of_mut!(v[0]);
+    unsafe { std::ptr::swap(sw1, sw2); }
+    if p.arr[0] == n + 60 && v[0] == n + 20 { r += 4096; }
+    let mut iv2: i32 = 2;
+    let pmd: *mut i32 = std::ptr::addr_of_mut!(v[iv2 as usize]);
+    unsafe { *pmd = n + 90; }
+    if v[2] == n + 90 && unsafe { *pmd } == n + 90 { r += 8192; }
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2, 3];
+    let q: *const i32 = std::ptr::addr_of!(v[n as usize]);
+    unsafe { *q }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v: Vec<i32> = vec![1, 2, 3];
+    let q: *mut i32 = std::ptr::addr_of_mut!(v[n as usize]);
+    unsafe { *q = 9; }
+    0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let p: P = P { arr: vec![1, 2, 3], fs: vec![1.5], inner: Inner { a: 1, arr: vec![5] } };
+    let q: *const i32 = std::ptr::addr_of!(p.arr[n as usize]);
+    unsafe { *q }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c9addrofidx.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("c9addrofidx.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',5],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct S { arr: Vec<i32> }\nstruct P { arr: Vec<i32> }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<i32> = vec![1, 2]; let q: *const i64 = std::ptr::addr_of!(v[0]); unsafe {{ *q as i32 }} }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("zeigertyp-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("rohzeiger-typ passt nicht"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<String> = vec![String::from(\"a\")]; let q: *const i32 = std::ptr::addr_of!(v[0]); unsafe {{ *q }} }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("Vec<String> erwartet");
+    assert!(format!("{:?}", e2).contains("rohzeiger-typ passt nicht"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let q: *const i32 = std::ptr::addr_of!(n + 2); unsafe {{ *q }} }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("literal-place erwartet");
+    assert!(format!("{:?}", e3).contains("nur variablen, struct-felder, vec-/feld-indizes und element-felder unterstuetzt"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: S = S {{ arr: vec![1, 2] }}; let q: *const i32 = std::ptr::addr_of!(s.zz[0]); unsafe {{ *q }} }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("unbekanntes feld erwartet");
+    assert!(format!("{:?}", e4).contains("unbekanntes feld 'zz'"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn c9_addr_of_elem_field_rustc_parity() {
+    let src = r##"#[derive(Clone, Copy)]
+struct Pair { x: i32, y: i64 }
+struct Holder { ps: Vec<Pair> }
+fn fcheck(n: i32) -> i32 {
+    let mut r: i32 = 0;
+    let mut v: Vec<Pair> = vec![Pair { x: n, y: 1 }, Pair { x: n + 1, y: 2 }];
+    let px: *const i32 = std::ptr::addr_of!(v[0].x);
+    if unsafe { *px } == n { r += 1; }
+    let py: *const i64 = std::ptr::addr_of!(v[1].y);
+    if unsafe { *py } == 2 { r += 2; }
+    let mx: *mut i32 = std::ptr::addr_of_mut!(v[1].x);
+    unsafe { *mx = n + 10; }
+    if v[1].x == n + 10 && unsafe { *mx } == n + 10 { r += 4; }
+    let my: *mut i64 = std::ptr::addr_of_mut!(v[0].y);
+    unsafe { *my = n as i64 + 20; }
+    if v[0].y == n as i64 + 20 { r += 8; }
+    let mut h: Holder = Holder { ps: vec![Pair { x: n + 30, y: 5 }, Pair { x: n + 31, y: 6 }] };
+    let hx: *const i32 = std::ptr::addr_of!(h.ps[0].x);
+    if unsafe { *hx } == n + 30 { r += 16; }
+    let hm: *mut i32 = std::ptr::addr_of_mut!(h.ps[1].x);
+    unsafe { *hm = n + 40; }
+    if h.ps[1].x == n + 40 { r += 32; }
+    let hmy: *mut i64 = std::ptr::addr_of_mut!(h.ps[0].y);
+    unsafe { *hmy = n as i64 + 50; }
+    if h.ps[0].y == n as i64 + 50 { r += 64; }
+    let mut ii: i32 = 1;
+    let dx: *mut i32 = std::ptr::addr_of_mut!(v[ii as usize].x);
+    unsafe { *dx = n + 60; }
+    if v[1].x == n + 60 { r += 128; }
+    let di: *const i64 = std::ptr::addr_of!(v[ii as usize].y);
+    if unsafe { *di } == 2 { r += 256; }
+    let w: *mut i32 = std::ptr::addr_of_mut!(v[0].x);
+    unsafe { std::ptr::write(w, n + 70); }
+    if v[0].x == n + 70 { r += 512; }
+    let a: *mut i32 = std::ptr::addr_of_mut!(v[0].x);
+    let b: *mut i32 = std::ptr::addr_of_mut!(v[1].x);
+    unsafe { std::ptr::swap(a, b); }
+    if v[0].x == n + 60 && v[1].x == n + 70 { r += 1024; }
+    let c: *mut i64 = std::ptr::addr_of_mut!(v[0].y);
+    let d: *mut i64 = std::ptr::addr_of_mut!(h.ps[1].y);
+    unsafe { std::ptr::swap(c, d); }
+    if v[0].y == 6 && h.ps[1].y == n as i64 + 20 { r += 2048; }
+    let rd: *const i32 = std::ptr::addr_of!(v[0].x);
+    if unsafe { std::ptr::read(rd) } == n + 60 { r += 4096; }
+    let q: *mut i32 = std::ptr::addr_of_mut!(h.ps[1].x);
+    unsafe { *q = n + 80; }
+    if h.ps[1].x == n + 80 && unsafe { *q } == n + 80 { r += 8192; }
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let v: Vec<Pair> = vec![Pair { x: 1, y: 2 }];
+    let q: *const i32 = std::ptr::addr_of!(v[n as usize].x);
+    unsafe { *q }
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let mut v: Vec<Pair> = vec![Pair { x: 1, y: 2 }];
+    let q: *mut i32 = std::ptr::addr_of_mut!(v[n as usize].x);
+    unsafe { *q = 9; }
+    0
+}
+#[no_mangle]
+pub extern "C" fn boom3(n: i32) -> i32 {
+    let h: Holder = Holder { ps: vec![Pair { x: 1, y: 2 }] };
+    let q: *const i32 = std::ptr::addr_of!(h.ps[n as usize].x);
+    unsafe { *q }
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("c9addrofelem.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("c9addrofelem.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',5],['boom2',5],['boom3',5]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(0),e.run(1),e.run(2),e.run2(2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16383 16383 16383 32766 3",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "#[derive(Clone, Copy)]\nstruct Pair { x: i32, y: i64 }\nstruct Holder { ps: Vec<Pair> }\nstruct S { b: String, n: i32 }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<Pair> = vec![Pair {{ x: n, y: 1 }}]; let q: *const i64 = std::ptr::addr_of!(v[0].x); unsafe {{ *q as i32 }} }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("zeigertyp-mismatch erwartet");
+    assert!(format!("{:?}", e1).contains("rohzeiger-typ passt nicht"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<Pair> = vec![Pair {{ x: n, y: 1 }}]; let q: *const i32 = std::ptr::addr_of!(v[0].z); unsafe {{ *q }} }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("unbekanntes feld erwartet");
+    assert!(format!("{:?}", e2).contains("addr_of!: feld 'z' unbekannt oder nicht skalar"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<S> = vec![S {{ b: String::from(\"a\"), n: 1 }}]; let q: *const i32 = std::ptr::addr_of!(v[0].b); unsafe {{ *q }} }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("String-feld erwartet");
+    assert!(format!("{:?}", e3).contains("addr_of!: feld 'b' unbekannt oder nicht skalar"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let h: Holder = Holder {{ ps: vec![Pair {{ x: n, y: 1 }}] }}; let q: *const i32 = std::ptr::addr_of!(h.zz[0].x); unsafe {{ *q }} }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("unbekanntes feld-vec erwartet");
+    assert!(format!("{:?}", e4).contains("addr_of!: unbekanntes feld 'zz'"), "fehlermeldung: {:?}", e4);
+    let b5 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let v: Vec<Pair> = vec![Pair {{ x: n, y: 1 }}]; let i: i64 = 0; let q: *const i32 = std::ptr::addr_of!(v[i].x); unsafe {{ *q }} }}", hdr);
+    let e5 = compiler::compile(&b5).expect_err("index-typ erwartet");
+    assert!(format!("{:?}", e5).contains("addr_of!: index ist kein i32"), "fehlermeldung: {:?}", e5);
+}
+
+#[test]
+fn struct_if_diverging_branches_rustc_parity() {
+    let src = r##"struct P { x: i32, y: i32 }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let a: P = if n > 0 { P { x: n, y: 2 } } else { return -1; };
+    if a.x == n && a.y == 2 { m += 1; }
+    let b: P = if n > 0 { P { x: n + 10, y: 3 } } else { return -2 };
+    if b.x == n + 10 && b.y == 3 { m += 2; }
+    let e: P = if n > 0 { P { x: n + 40, y: 6 } } else if n == 0 { P { x: n + 41, y: 7 } } else { return -3; };
+    if n > 0 {
+        if e.x == n + 40 && e.y == 6 { m += 4; }
+    } else {
+        if e.x == 41 && e.y == 7 { m += 4; }
+    }
+    let f: P = if n > 0 { P { x: n + 50, y: 8 } } else { let k: i32 = n * 2; if k < 0 { return -4; } return k; };
+    if n > 0 {
+        if f.x == n + 50 && f.y == 8 { m += 8; }
+    }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn div2(n: i32) -> i32 {
+    let b: P = if n > 0 { P { x: n + 10, y: 3 } } else { return -2 };
+    b.x + b.y
+}
+#[no_mangle]
+pub extern "C" fn div4(n: i32) -> i32 {
+    let f: P = if n > 0 { P { x: n + 50, y: 8 } } else { let k: i32 = n * 2; if k < 0 { return -4; } return k; };
+    f.x + f.y
+}
+#[no_mangle]
+pub extern "C" fn div5(n: i32) -> i32 {
+    let d: P = if n > 0 { return -5; } else { return -6; };
+    d.x
+}
+#[no_mangle]
+pub extern "C" fn boomp(n: i32) -> i32 {
+    let c: P = if n > 0 { P { x: n + 20, y: 4 } } else { panic!("sif2-panic"); };
+    c.x + c.y
+}
+#[no_mangle]
+pub extern "C" fn boomu(n: i32) -> i32 {
+    let d: P = if n > 0 { P { x: n + 30, y: 5 } } else { unreachable!() };
+    d.x + d.y
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structifdiv.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structifdiv.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boomp',0],['boomu',0]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(5),e.run(0),e.run2(5),e.div2(5),e.div2(-3),e.div4(5),e.div4(-3),e.div5(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "15 -1 30 18 -2 63 -4 -5 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct P { x: i32, y: i32 }\nstruct Q { z: i32 }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ }}; p.x }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("leerer else-zweig erwartet");
+    assert!(format!("{:?}", e1).contains("struct-if-zweig braucht wert"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = if n > 0 {{ P {{ x: 1, y: 2 }} }}; p.x }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("if ohne else erwartet");
+    assert!(format!("{:?}", e2).contains("if ohne else-zweig als struct-wert nicht unterstuetzt"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ Q {{ z: 3 }} }}; p.x }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("falscher struct-typ erwartet");
+    assert!(format!("{:?}", e3).contains("feld 'x' fehlt"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p: P = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ 5 }}; p.x }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("scalar-zweig erwartet");
+    assert!(format!("{:?}", e4).contains("struct-literal oder struct-variable"), "fehlermeldung: {:?}", e4);
+}
+
+#[test]
+fn method_privacy_rustc_parity() {
+    let src = r##"mod a {
+    pub struct S { pub x: i32 }
+    impl S {
+        fn hidden(&self) -> i32 { self.x + 1 }
+        fn checked(&self) -> i32 { if self.x < 0 { panic!("priv-check"); } self.x + 9 }
+        fn guarded(&self) -> i32 { if self.x > 100 { panic!("priv-guard"); } self.x + 5 }
+        pub fn open(&self) -> i32 { self.x + 2 }
+        pub(crate) fn crate_ok(&self) -> i32 { self.x + 3 }
+        pub(super) fn super_ok(&self) -> i32 { self.x + 4 }
+    }
+    pub fn mk(x: i32) -> S { S { x } }
+    pub fn checked_pub(s: S) -> i32 { s.checked() }
+    pub fn guarded_pub(s: S) -> i32 { s.guarded() }
+    pub fn inside(s: S) -> i32 { s.hidden() + s.open() + s.crate_ok() + s.super_ok() }
+    pub fn inside_qual(s: S) -> i32 { S::hidden(&s) + S::open(&s) }
+    pub mod sub {
+        use super::S;
+        pub fn sub_call(s: S) -> i32 { s.hidden() + s.open() }
+    }
+}
+#[derive(Clone, Copy)]
+pub struct P { pub x: i32 }
+impl std::ops::Add for P {
+    type Output = P;
+    fn add(self, o: P) -> P { P { x: self.x + o.x } }
+}
+mod ops {
+    use super::P;
+    pub fn combine(a: P, b: P) -> i32 { let c: P = a + b; c.x }
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let s: a::S = a::mk(n);
+    let x: i32 = a::inside(s);
+    let s2: a::S = a::mk(n);
+    let y: i32 = a::inside_qual(s2);
+    let s3: a::S = a::mk(n);
+    let z: i32 = a::sub::sub_call(s3);
+    let s4: a::S = a::mk(n);
+    let r: i32 = s4.open() + s4.crate_ok() + s4.super_ok();
+    let p1: P = P { x: n };
+    let p2: P = P { x: 3 };
+    let w: i32 = ops::combine(p1, p2);
+    x + y + z + r + w + 0 * n
+}
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { run(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 { let s: a::S = a::mk(n); a::checked_pub(s) }
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 { let s: a::S = a::mk(n); a::guarded_pub(s) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("methodpriv.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("methodpriv.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',-2],['boom2',200]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(5),e.run(0),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "88 28 176 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "mod a {\n    pub struct S { pub x: i32 }\n    impl S {\n        fn hidden(&self) -> i32 { self.x + 1 }\n        fn secret() -> i32 { 7 }\n        pub(in crate::a) fn in_a(&self) -> i32 { self.x + 2 }\n        pub fn open(&self) -> i32 { self.x + 3 }\n    }\n    pub fn mk(x: i32) -> S { S { x } }\n}\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: a::S = a::mk(n); s.hidden() }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("receiver private erwartet");
+    assert!(format!("{:?}", e1).contains("funktion 'hidden' ist privat"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: a::S = a::mk(n); a::S::hidden(&s) }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("qualified private erwartet");
+    assert!(format!("{:?}", e2).contains("funktion 'hidden' ist privat"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: a::S = a::mk(n); a::S::secret() }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("private assoc fn erwartet");
+    assert!(format!("{:?}", e3).contains("funktion 'secret' ist privat"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: a::S = a::mk(n); s.in_a() }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("pub(in a) ausserhalb erwartet");
+    assert!(format!("{:?}", e4).contains("funktion 'in_a' ist privat"), "fehlermeldung: {:?}", e4);
+    let b5 = format!("{}mod c {{ use super::a; pub fn bad(s: a::S) -> i32 {{ s.hidden() }} }}\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let s: a::S = a::mk(n); c::bad(s) }}", hdr);
+    let e5 = compiler::compile(&b5).expect_err("sibling-modul privat erwartet");
+    assert!(format!("{:?}", e5).contains("funktion 'hidden' ist privat"), "fehlermeldung: {:?}", e5);
+    let b6 = format!("{}mod a2 {{ pub(in crate::a) fn f() -> i32 {{ 1 }} }}\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ a2::f() + n * 0 }}", "mod a { pub fn mk(x: i32) -> i32 { x } }\n");
+    let e6 = compiler::compile(&b6).expect_err("pub(in fremdes modul) erwartet");
+    assert!(format!("{:?}", e6).contains("ist privat"), "fehlermeldung: {:?}", e6);
+}
+
+#[test]
+fn struct_if_unannotated_rustc_parity() {
+    let src = r##"struct Deep { b: String, k: i64 }
+struct P { x: i32, b: String, d: Deep }
+fn mkp(n: i32) -> P { P { x: n, b: format!("k{}", n), d: Deep { b: String::from("dd"), k: n as i64 } } }
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let p = if n > 0 { P { x: n, b: format!("a{}", n), d: Deep { b: String::from("d"), k: n as i64 } } } else { P { x: n + 1, b: String::from("b"), d: Deep { b: format!("e{}", n), k: 5 } } };
+    if n > 0 {
+        if p.x == n && p.b == format!("a{}", n) && p.d.b == "d" && p.d.k == n as i64 { m += 1; }
+    } else {
+        if p.x == n + 1 && p.b == "b" && p.d.b == format!("e{}", n) && p.d.k == 5 { m += 1; }
+    }
+    let mut p2 = if n > 0 { P { x: n + 10, b: String::from("x"), d: Deep { b: String::from("dx"), k: 1 } } } else { P { x: n + 20, b: String::from("y"), d: Deep { b: String::from("dy"), k: 2 } } };
+    p2.x = p2.x + 100;
+    p2.b = format!("z{}", n);
+    if n > 0 {
+        if p2.x == n + 110 && p2.b == format!("z{}", n) { m += 2; }
+    } else {
+        if p2.x == n + 120 && p2.b == format!("z{}", n) { m += 2; }
+    }
+    let mut c: i32 = 0;
+    let q = if n > 0 { c += 1; P { x: n + 30, b: String::from("q1"), d: Deep { b: String::from("q1d"), k: 3 } } } else { c += 2; P { x: n + 40, b: String::from("q2"), d: Deep { b: String::from("q2d"), k: 4 } } };
+    if n > 0 { if c == 1 && q.x == n + 30 && q.b == "q1" { m += 4; } } else { if c == 2 && q.x == n + 40 && q.b == "q2" { m += 4; } }
+    let a: P = mkp(n);
+    let b0: P = mkp(n + 1);
+    let v = if n > 0 { a } else { b0 };
+    if n > 0 { if v.x == n && v.b == format!("k{}", n) { m += 8; } } else { if v.x == n + 1 && v.b == format!("k{}", n + 1) { m += 8; } }
+    let w = if n > 0 { P { x: n + 50, b: String::from("w1"), d: Deep { b: String::from("w1d"), k: 5 } } } else if n == 0 { P { x: 77, b: String::from("w0"), d: Deep { b: String::from("w0d"), k: 6 } } } else { return -1; };
+    if n > 0 { if w.x == n + 50 && w.b == "w1" { m += 16; } } else { if w.x == 77 && w.b == "w0" && w.d.k == 6 { m += 16; } }
+    let fc = if n > 0 { mkp(n + 2) } else { mkp(n + 3) };
+    if n > 0 { if fc.x == n + 2 && fc.b == format!("k{}", n + 2) { m += 32; } } else { if fc.x == n + 3 && fc.b == format!("k{}", n + 3) { m += 32; } }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let p = if n > 0 { P { x: n, b: String::from("p"), d: Deep { b: String::from("d"), k: 1 } } } else { panic!("uif-boom1"); };
+    p.x
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let p = if n > 0 { P { x: n, b: String::from("p"), d: Deep { b: String::from("d"), k: 1 } } } else { unreachable!() };
+    p.x
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("structifunann.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("structifunann.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',0],['boom2',0]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(5),e.run(0),e.run(-3),e.run2(5),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63 -1 126 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hdr = "struct P { x: i32, y: i32 }\nstruct Q { z: i32 }\n";
+    let b1 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ Q {{ z: 3 }} }}; p.x }}", hdr);
+    let e1 = compiler::compile(&b1).expect_err("fremder struct-typ erwartet");
+    assert!(format!("{:?}", e1).contains("struct-literal"), "fehlermeldung: {:?}", e1);
+    let b2 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ P {{ x: 3 }} }}; p.x }}", hdr);
+    let e2 = compiler::compile(&b2).expect_err("fehlendes feld erwartet");
+    assert!(format!("{:?}", e2).contains("feld 'y' fehlt"), "fehlermeldung: {:?}", e2);
+    let b3 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p = if n > 0 {{ P {{ x: 1, y: 2 }} }}; p.x }}", hdr);
+    let e3 = compiler::compile(&b3).expect_err("if ohne else erwartet");
+    assert!(format!("{:?}", e3).contains("struct-literal"), "fehlermeldung: {:?}", e3);
+    let b4 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let p = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ }}; p.x }}", hdr);
+    let e4 = compiler::compile(&b4).expect_err("leerer else-zweig erwartet");
+    assert!(format!("{:?}", e4).contains("struct-literal"), "fehlermeldung: {:?}", e4);
+    let b5 = format!("{}#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 {{ let x: i32 = if n > 0 {{ P {{ x: 1, y: 2 }} }} else {{ P {{ x: 3, y: 4 }} }}; x }}", hdr);
+    let e5 = compiler::compile(&b5).expect_err("falsche annotation erwartet");
+    assert!(format!("{:?}", e5).contains("struct-literal"), "fehlermeldung: {:?}", e5);
+}
+
+#[test]
+fn string_match_guard_side_effects_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+enum E { A(i32), B(String), C }
+enum F { A(i32), B }
+fn g(v: i32) -> String { format!("g{}", v) }
+fn panicy(v: i32) -> String {
+    if v == 0 { panic!("gp-p2"); }
+    format!("p{}", v)
+}
+fn mkopt(n: i32) -> Option<E> {
+    if n > 0 { Some(E::A(n)) } else if n == 0 { Some(E::B(format!("b{}", n))) } else { None }
+}
+fn fcheck(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    let mut c1: i32 = 0;
+    let e1: E = E::A(n);
+    let r1: String = match e1 {
+        E::B(s) if { c1 += 100; true } => s.clone(),
+        E::A(v) if { c1 += 1; v == n } => format!("a{}", v),
+        E::A(v) => format!("x{}", v),
+        E::B(s) => s.clone(),
+        E::C => String::from("c"),
+    };
+    if r1 == format!("a{}", n) && c1 == 1 { m += 1; }
+    let mut c2: i32 = 0;
+    let e2: E = E::A(n);
+    let r2: String = match e2 {
+        E::A(v) if { c2 += 1; v > 100 } => String::from("hi"),
+        E::A(v) if { c2 += 2; v == n } => format!("n{}", v),
+        E::A(v) => String::from("other"),
+        E::B(s) => s.clone(),
+        E::C => String::from("c"),
+    };
+    if r2 == format!("n{}", n) && c2 == 3 { m += 2; }
+    let mut c3: i32 = 0;
+    let e3: E = E::B(format!("s{}", n));
+    let r3: String = match e3 {
+        E::A(v) if { c3 += 100; v > 0 } => String::from("a"),
+        E::B(s) if g(n).len() > 0 && s == format!("s{}", n) => { c3 += 4; format!("b{}", s) },
+        E::B(s) => s.clone(),
+        _ => String::from("z"),
+    };
+    if r3 == format!("b{}", format!("s{}", n)) && c3 == 4 { m += 4; }
+    let mut c4: i32 = 0;
+    let e4: E = E::C;
+    let r4: String = match e4 {
+        E::A(v) if { c4 += 1; v > 0 } => String::from("a"),
+        E::B(s) => s.clone(),
+        E::C if { let k: i32 = g(n).len() as i32; c4 += k; true } => format!("c{}", c4),
+        _ => String::from("z"),
+    };
+    let gl: i32 = g(n).len() as i32;
+    if r4 == format!("c{}", gl) && c4 == gl { m += 8; }
+    let mut c5: i32 = 0;
+    let o1: Option<E> = mkopt(n);
+    let r5: String = match o1 {
+        Some(E::A(v)) if { c5 += 1; v == n } => format!("s{}", v),
+        Some(E::A(v)) => String::from("oa"),
+        Some(E::B(s)) => s.clone(),
+        Some(E::C) => String::from("oc"),
+        None => String::from("none"),
+    };
+    if n > 0 && r5 == format!("s{}", n) && c5 == 1 { m += 16; }
+    if n <= 0 && r5 != format!("s{}", n) && c5 == 0 { m += 16; }
+    let mut c6: i32 = 0;
+    let r6: String = match mkopt(n + 1) {
+        Some(E::A(v)) if { c6 += 1; v == n + 1 } => format!("m{}", v),
+        Some(E::A(v)) => String::from("ma"),
+        Some(E::B(s)) if { c6 += 2; s.len() > 0 } => format!("mb{}", s),
+        Some(E::B(s)) => s.clone(),
+        Some(E::C) => String::from("mc"),
+        None => String::from("mn"),
+    };
+    if n + 1 > 0 && r6 == format!("m{}", n + 1) && c6 == 1 { m += 32; }
+    if n + 1 <= 0 && r6 == "mn" && c6 == 0 { m += 32; }
+    if n + 1 == 0 && r6 == "mbb0" && c6 == 2 { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { fcheck(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { fcheck(n) * 2 }
+#[no_mangle]
+pub extern "C" fn boom1(n: i32) -> i32 {
+    let e: E = E::A(n);
+    let r: String = match e {
+        E::A(v) if { if v == 0 { panic!("gp-boom1"); } true } => String::from("a"),
+        _ => String::from("b"),
+    };
+    r.len() as i32
+}
+#[no_mangle]
+pub extern "C" fn boom2(n: i32) -> i32 {
+    let e: E = E::A(n);
+    let r: String = match e {
+        E::A(v) if panicy(v).len() > 0 => String::from("a"),
+        _ => String::from("b"),
+    };
+    r.len() as i32
+}
+
+fn mkopt2(n: i32) -> Option<F> { if n > 0 { Some(F::A(n)) } else { Some(F::B) } }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 {
+
+    let mut c: i32 = 0;
+    let r: String = match mkopt2(n) {
+        Some(F::A(v)) if { c += 1; v > 100 } => String::from("hi"),
+        Some(F::A(v)) if { c += 2; v == n } => format!("a{}", v),
+        Some(F::A(v)) => format!("x{}", v),
+        Some(F::B) => String::from("b"),
+        None => String::from("n"),
+    };
+    let mut d: i32 = 0;
+    let r2: String = match mkopt2(n) {
+        Some(F::A(v)) if { d += 1; false } => String::from("never"),
+        Some(F::B) if { d += 2; n > 0 } => String::from("b"),
+        _ => String::from("o"),
+    };
+    (r.len() as i32) * 100 + c * 10 + d + (r2.len() as i32) * 1000
+
+}
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("strmatchguardpendside.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("strmatchguardpendside.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;let t=0;for(const [f,a] of [['boom1',0],['boom2',0]]){try{e[f](a);}catch(_){t++;}}console.log([e.run(5),e.run(0),e.run(-1),e.run(-3),e.run2(5),e.boom1(2),e.run3(5),e.run3(0),e.run3(-2),t].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 63 63 63 126 1 1231 1102 1102 2",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let r: String = match e { E::A(v) if v => String::from(\"a\"), _ => String::from(\"b\") }; r.len() as i32 }\n";
+    let e1 = compiler::compile(bad1).expect_err("nicht-bool guard erwartet");
+    assert!(format!("{:?}", e1).contains("match-guard muss bool sein"), "fehlermeldung: {:?}", e1);
+    let bad2 = "enum E { A(i32), B }\nfn mk(n: i32) -> Option<E> { Some(E::A(n)) }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let r: String = match mk(n) { Some(E::A(v)) if v => String::from(\"a\"), _ => String::from(\"b\") }; r.len() as i32 }\n";
+    let e2 = compiler::compile(bad2).expect_err("nicht-bool matchcall-guard erwartet");
+    assert!(format!("{:?}", e2).contains("match-guard muss bool sein"), "fehlermeldung: {:?}", e2);
+    let bad3 = "enum E { A(i32), B }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let e: E = E::A(n); let r: String = match e { E::A(v) if { let k = format!(\"{}\", v).len() as i32; k } => String::from(\"a\"), _ => String::from(\"b\") }; r.len() as i32 }\n";
+    let e3 = compiler::compile(bad3).expect_err("nicht-bool pending guard erwartet");
+    assert!(format!("{:?}", e3).contains("match-guard muss bool sein"), "fehlermeldung: {:?}", e3);
+}
+
+#[test]
+fn float_format_precision_high_rustc_parity() {
+    let src = r##"fn f1(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    { let a: f64 = 0.1; if format!("{:.17}", a) == "0.10000000000000001" { m += 1; } }
+    { let a: f64 = 0.1; if format!("{:.20}", a) == "0.10000000000000000555" { m += 2; } }
+    { let a: f64 = 0.1; if format!("{:.25}", a) == "0.1000000000000000055511151" { m += 4; } }
+    { let a: f64 = 0.1; if format!("{:.64}", a) == "0.1000000000000000055511151231257827021181583404541015625000000000" { m += 8; } }
+    { let a: f64 = 0.1; if format!("{:.100}", a) == "0.1000000000000000055511151231257827021181583404541015625000000000000000000000000000000000000000000000" { m += 16; } }
+    { let b: f64 = 1.0 / 3.0; if format!("{:.20}", b) == "0.33333333333333331483" { m += 32; } }
+    { let b: f64 = 1.0 / 3.0; if format!("{:.40}", b) == "0.3333333333333333148296162562473909929395" { m += 64; } }
+    { let c: f32 = 0.1; if format!("{:.17}", c) == "0.10000000149011612" { m += 128; } }
+    { let c: f32 = 0.1; if format!("{:.20}", c) == "0.10000000149011611938" { m += 256; } }
+    { let d: f32 = 1.0 / 3.0; if format!("{:.20}", d) == "0.33333334326744079590" { m += 512; } }
+    { let e: f64 = 1.0 / 262144.0; if format!("{:.17}", e) == "0.00000381469726562" { m += 1024; } }
+    { let e: f64 = 1.0 / 262144.0; if format!("{:.18}", e) == "0.000003814697265625" { m += 2048; } }
+    m + n * 0
+}
+
+fn f2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    { let e: f64 = 1.0 / 262144.0; if format!("{:.19}", e) == "0.0000038146972656250" { m += 1; } }
+    { let f: f64 = 1.5e-20; if format!("{:.20}", f) == "0.00000000000000000002" { m += 2; } }
+    { let z: f64 = -0.0; if format!("{:.20}", z) == "-0.00000000000000000000" { m += 4; } }
+    { let nz: f64 = 0.0 - 1e-30; if format!("{:.20}", nz) == "-0.00000000000000000000" { m += 8; } }
+    { let big: f64 = 12345678901234567890.0; if format!("{:.20}", big) == "12345678901234567168.00000000000000000000" { m += 16; } }
+    { let tie1: f64 = 1.0 + 1.0 / 262144.0; if format!("{:.17}", tie1) == "1.00000381469726562" { m += 32; } }
+    { let tie2: f64 = 1.0 + 3.0 / 262144.0; if format!("{:.17}", tie2) == "1.00001144409179688" { m += 64; } }
+    { let neg: f64 = 0.0 - 2.0 / 3.0; if format!("{:.20}", neg) == "-0.66666666666666662966" { m += 128; } }
+    { let a: f64 = 0.1; if format!("{:25.20}", a) == "   0.10000000000000000555" { m += 256; } }
+    { let a: f64 = 0.1; if format!("{:<25.20}", a) == "0.10000000000000000555   " { m += 512; } }
+    { let a: f64 = 0.1; if format!("{:^25.20}", a) == " 0.10000000000000000555  " { m += 1024; } }
+    { let a: f64 = 0.1; if format!("{:>25.20}", a) == "   0.10000000000000000555" { m += 2048; } }
+    m + n * 0
+}
+
+fn f3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    {  if format!("{:.17}", 1e-5) == "0.00001000000000000" { m += 1; } }
+    {  if format!("{}", 1e-5) == "0.00001" { m += 2; } }
+    {  if format!("{:?}", 1e-5) == "1e-5" { m += 4; } }
+    {  if format!("{:.20}", 123.0) == "123.00000000000000000000" { m += 8; } }
+    {  if format!("{:.20}", 0.0) == "0.00000000000000000000" { m += 16; } }
+    {  if format!("{:.17}", 0.0) == "0.00000000000000000" { m += 32; } }
+    {  if format!("{:.20}", 1.0) == "1.00000000000000000000" { m += 64; } }
+    {  if format!("{:.20}", -1.5) == "-1.50000000000000000000" { m += 128; } }
+    { let y: f32 = -0.0; if format!("{:.18}", y) == "-0.000000000000000000" { m += 256; } }
+    {  if format!("{:.20}", 1.0f32) == "1.00000000000000000000" { m += 512; } }
+    {  if format!("{:.17}", 1.5f64) == "1.50000000000000000" { m += 1024; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { f3(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floathighprec.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floathighprec.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run(3),e.run2(0),e.run2(7),e.run3(0),e.run3(-2)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "4095 4095 4095 4095 2047 2047",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let s: String = format!(\"{:.257}\", 0.1); s.len() as i32 + n * 0 }\n";
+    let e1 = compiler::compile(bad1).expect_err("praezision > 256 erwartet");
+    assert!(format!("{:?}", e1).contains("nicht unterstützt"), "fehlermeldung: {:?}", e1);
+    let bad2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let s: String = format!(\"{:.257e}\", 0.1); s.len() as i32 + n * 0 }\n";
+    let e2 = compiler::compile(bad2).expect_err("exp-praezision > 256 erwartet");
+    assert!(format!("{:?}", e2).contains("nicht unterstützt"), "fehlermeldung: {:?}", e2);
+}
+
+#[test]
+fn float_format_exp_precision_high_rustc_parity() {
+    let src = r##"fn f1(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    { let a: f64 = 1.0 / 3.0; if format!("{:.17e}", a) == "3.33333333333333315e-1" { m += 1; } }
+    { let a: f64 = 1.0 / 3.0; if format!("{:.20e}", a) == "3.33333333333333314830e-1" { m += 2; } }
+    { let a: f64 = 1.0 / 3.0; if format!("{:.30e}", a) == "3.333333333333333148296162562474e-1" { m += 4; } }
+    { let a: f64 = 1.0 / 3.0; if format!("{:.16e}", a) == "3.3333333333333331e-1" { m += 8; } }
+    { let a: f64 = 0.1; if format!("{:.20e}", a) == "1.00000000000000005551e-1" { m += 16; } }
+    { let c: f32 = 0.1; if format!("{:.20e}", c) == "1.00000001490116119385e-1" { m += 32; } }
+    { let d: f32 = 1.0 / 3.0; if format!("{:.20e}", d) == "3.33333343267440795898e-1" { m += 64; } }
+    { let a: f64 = 9.99; if format!("{:.1e}", a) == "1.0e1" { m += 128; } }
+    { let a: f64 = 9.99; if format!("{:.20e}", a) == "9.99000000000000021316e0" { m += 256; } }
+    { let a: f64 = 2.5; if format!("{:.0e}", a) == "2e0" { m += 512; } }
+    { let a: f64 = 3.5; if format!("{:.0e}", a) == "4e0" { m += 1024; } }
+    m + n * 0
+}
+
+fn f2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    { let a: f64 = 9.5; if format!("{:.0e}", a) == "1e1" { m += 1; } }
+    {  if format!("{:.20e}", 0.0) == "0.00000000000000000000e0" { m += 2; } }
+    { let a: f64 = -0.0; if format!("{:.20e}", a) == "-0.00000000000000000000e0" { m += 4; } }
+    {  if format!("{:.0e}", 0.0) == "0e0" { m += 8; } }
+    {  if format!("{:.0e}", 1.5) == "2e0" { m += 16; } }
+    {  if format!("{:.1e}", 1.5) == "1.5e0" { m += 32; } }
+    { let a: f64 = 1e-300; if format!("{:.17e}", a) == "1.00000000000000003e-300" { m += 64; } }
+    { let a: f64 = 1e300; if format!("{:.20e}", a) == "1.00000000000000005250e300" { m += 128; } }
+    { let a: f64 = 1e-5; if format!("{:.17e}", a) == "1.00000000000000008e-5" { m += 256; } }
+    { let a: f64 = -2.0 / 3.0; if format!("{:.20e}", a) == "-6.66666666666666629659e-1" { m += 512; } }
+    { let a: f64 = 0.1; if format!("{:.20E}", a) == "1.00000000000000005551E-1" { m += 1024; } }
+    m + n * 0
+}
+
+fn f3(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    { let c: f32 = 0.1; if format!("{:.20E}", c) == "1.00000001490116119385E-1" { m += 1; } }
+    { let a: f64 = 0.1; if format!("{:30.20e}", a) == "     1.00000000000000005551e-1" { m += 2; } }
+    { let a: f64 = 0.1; if format!("{:<30.20e}", a) == "1.00000000000000005551e-1     " { m += 4; } }
+    { let a: f64 = 0.1; if format!("{:^30.20e}", a) == "  1.00000000000000005551e-1   " { m += 8; } }
+    { let y: f32 = -0.0; if format!("{:.17e}", y) == "-0.00000000000000000e0" { m += 16; } }
+    { let a: f64 = 1.0 + 1.0 / 262144.0; if format!("{:.17e}", a) == "1.00000381469726562e0" { m += 32; } }
+    { let a: f64 = 1.0 + 3.0 / 262144.0; if format!("{:.17e}", a) == "1.00001144409179688e0" { m += 64; } }
+    { let a: f64 = 5e-324; if format!("{:.20e}", a) == "4.94065645841246544177e-324" { m += 128; } }
+    { let a: f64 = 1.2345678901234567; if format!("{:.16e}", a) == "1.2345678901234567e0" { m += 256; } }
+    { let a: f64 = 1.2345678901234567; if format!("{:.17e}", a) == "1.23456789012345669e0" { m += 512; } }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { f3(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("floatexpprec.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("floatexpprec.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run(3),e.run2(0),e.run2(7),e.run3(0),e.run3(-2)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "2047 2047 2047 2047 1023 1023",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let s: String = format!(\"{:.257e}\", 0.1); s.len() as i32 + n * 0 }\n";
+    let e1 = compiler::compile(bad1).expect_err("exp-praezision > 256 erwartet");
+    assert!(format!("{:?}", e1).contains("nicht unterstützt"), "fehlermeldung: {:?}", e1);
+}
+
+#[test]
+fn format_arg_expressions_and_bool_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct P { x: i32, flag: bool, f: f64 }
+
+fn f1(n: i32, b: bool, f: f64) -> i32 {
+    let p: P = P { x: n + 1, flag: b, f: f };
+    let mut m: i32 = 0;
+    if format!("{}", -n) == "-5" { m += 1; }
+    if format!("{:#x}", -n) == "0xfffffffb" { m += 2; }
+    if format!("{:+}", n) == "+5" { m += 4; }
+    if format!("{:05}", -n) == "-0005" { m += 8; }
+    if format!("{:?}", -n) == "-5" { m += 16; }
+    if format!("{}", !b) == "false" { m += 32; }
+    if format!("{:?}", !b) == "false" { m += 64; }
+    if format!("{}", n > 0) == "true" { m += 128; }
+    if format!("{:?}", n > 0) == "true" { m += 256; }
+    if format!("{}", b) == "true" { m += 512; }
+    if format!("{:5}", b) == " true" { m += 1024; }
+    if format!("{:<5}", b) == "true " { m += 2048; }
+    if format!("{:^5}", b) == "true " { m += 4096; }
+    if format!("{}", n == 1) == "false" { m += 8192; }
+    if format!("{:5}", n == 1) == "false" { m += 16384; }
+    if format!("{}", -n as i64) == "-5" { m += 32768; }
+    if format!("{:#x}", -n as i64) == "0xfffffffffffffffb" { m += 65536; }
+    if format!("{:e}", -f) == "-1.5e0" { m += 131072; }
+    if format!("{:.2}", f + 0.5) == "2.00" { m += 262144; }
+    if format!("{}", f + 0.5) == "2" { m += 524288; }
+    if format!("{}", p.x) == "6" { m += 1048576; }
+    if format!("{}", p.flag) == "true" { m += 2097152; }
+    if format!("{}", !p.flag) == "false" { m += 4194304; }
+    if format!("{:?}", p.f + 0.5) == "2.0" { m += 8388608; }
+    m + n * 0
+}
+
+fn f2(n: i32, b: bool, f: f64) -> i32 {
+    let p: P = P { x: n + 1, flag: b, f: f };
+    let mut m: i32 = 0;
+    if format!("{}", -n) == "2" { m += 1; }
+    if format!("{:+}", -n) == "+2" { m += 2; }
+    if format!("{:#x}", -n) == "0x2" { m += 4; }
+    if format!("{}", !b) == "true" { m += 8; }
+    if format!("{}", n > 0) == "false" { m += 16; }
+    if format!("{:?}", n <= 0) == "true" { m += 32; }
+    if format!("{:5}", b) == "false" { m += 64; }
+    if format!("{}", b) == "false" { m += 128; }
+    if format!("{}", -f) == "0.5" { m += 256; }
+    if format!("{:.2}", -f) == "0.50" { m += 512; }
+    if format!("{}", p.x) == "-1" { m += 1024; }
+    if format!("{:?}", p.flag) == "false" { m += 2048; }
+    if format!("{}", !p.flag) == "true" { m += 4096; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(5, true, 1.5) + n * 0 }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(-2, false, -0.5) + n * 0 }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fmtarg.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fmtarg.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "16776191 8191",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "#[no_mangle]\npub extern \"C\" fn run() -> i32 { let s: String = format!(\"{:x}\", true); s.len() as i32 }\n";
+    let e1 = compiler::compile(bad1).expect_err("bool mit x-spec muss abgelehnt werden");
+    assert!(format!("{:?}", e1).contains("nur für i32-argumente"), "fehlermeldung: {:?}", e1);
+}
+
+#[test]
+fn format_arg_index_call_method_rustc_parity() {
+    let src = r##"#[derive(Clone)]
+struct S { n: i32, f: f64, b: bool, xs: Vec<i32>, fs: Vec<f64> }
+impl S {
+    fn geti(&self) -> i32 { self.n }
+    fn getf(&self) -> f64 { self.f }
+    fn getb(&self) -> bool { self.b }
+}
+fn g(n: i32) -> i32 { n + 1 }
+fn gf(n: i32) -> f64 { n as f64 + 0.5 }
+fn gb(n: i32) -> bool { n > 0 }
+
+fn f1(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20];
+    let vf: Vec<f64> = vec![1.5, 2.25];
+    let vb: Vec<bool> = vec![true, false];
+    let st: String = String::from("abc");
+    let s: S = S { n: n, f: 1.5, b: true, xs: vec![7, 8], fs: vec![1.5, 2.25] };
+    let mut m: i32 = 0;
+    if format!("{}", v[1]) == "20" { m += 1; }
+    if format!("{:#x}", v[1]) == "0x14" { m += 2; }
+    if format!("{:.2}", vf[1]) == "2.25" { m += 4; }
+    if format!("{}", vf[0]) == "1.5" { m += 8; }
+    if format!("{:?}", vf[1]) == "2.25" { m += 16; }
+    if format!("{}", vb[1]) == "false" { m += 32; }
+    if format!("{:5}", vb[0]) == " true" { m += 64; }
+    if format!("{}", g(n)) == "6" { m += 128; }
+    if format!("{:.2}", gf(n)) == "5.50" { m += 256; }
+    if format!("{}", gf(n)) == "5.5" { m += 512; }
+    if format!("{:?}", gf(n)) == "5.5" { m += 1024; }
+    if format!("{}", gb(n)) == "true" { m += 2048; }
+    if format!("{:?}", gb(-2)) == "false" { m += 4096; }
+    if format!("{:#x}", s.geti()) == "0x5" { m += 8192; }
+    if format!("{:.2}", s.getf()) == "1.50" { m += 16384; }
+    if format!("{}", s.getf()) == "1.5" { m += 32768; }
+    if format!("{}", s.getb()) == "true" { m += 65536; }
+    if format!("{:?}", s.getb()) == "true" { m += 131072; }
+    if format!("{}", s.xs[1]) == "8" { m += 262144; }
+    if format!("{:.2}", s.fs[1]) == "2.25" { m += 524288; }
+    if format!("{}", s.fs[0]) == "1.5" { m += 1048576; }
+    if format!("{}", st.is_empty()) == "false" { m += 2097152; }
+    if format!("{}", st.contains("b")) == "true" { m += 4194304; }
+    if format!("{}", s.f > 0.0) == "true" { m += 8388608; }
+    if format!("{:?}", s.f > 1.0) == "true" { m += 16777216; }
+    m + n * 0
+}
+
+fn f2(n: i32) -> i32 {
+    let v: Vec<i32> = vec![10, 20];
+    let vf: Vec<f64> = vec![1.5, 2.25];
+    let vb: Vec<bool> = vec![true, false];
+    let st: String = String::from("abc");
+    let s: S = S { n: n, f: -0.5, b: false, xs: vec![7, 8], fs: vec![1.5, 2.25] };
+    let mut m: i32 = 0;
+    if format!("{}", v[0]) == "10" { m += 1; }
+    if format!("{:.2}", vf[0]) == "1.50" { m += 2; }
+    if format!("{:?}", vf[0]) == "1.5" { m += 4; }
+    if format!("{}", vb[0]) == "true" { m += 8; }
+    if format!("{}", g(n)) == "-1" { m += 16; }
+    if format!("{:.2}", gf(n)) == "-1.50" { m += 32; }
+    if format!("{}", gf(n)) == "-1.5" { m += 64; }
+    if format!("{}", gb(n)) == "false" { m += 128; }
+    if format!("{:?}", gb(n)) == "false" { m += 256; }
+    if format!("{}", s.geti()) == "-2" { m += 512; }
+    if format!("{:.2}", s.getf()) == "-0.50" { m += 1024; }
+    if format!("{}", s.getf()) == "-0.5" { m += 2048; }
+    if format!("{}", s.getb()) == "false" { m += 4096; }
+    if format!("{:?}", s.getb()) == "false" { m += 8192; }
+    if format!("{}", s.xs[0]) == "7" { m += 16384; }
+    if format!("{:.2}", s.fs[0]) == "1.50" { m += 32768; }
+    if format!("{}", st.is_empty()) == "false" { m += 65536; }
+    if format!("{}", st.contains("z")) == "false" { m += 131072; }
+    if format!("{}", s.f > 0.0) == "false" { m += 262144; }
+    if format!("{:?}", s.f > 1.0) == "false" { m += 524288; }
+    m + n * 0
+}
+
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(5) + n * 0 }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(-2) + n * 0 }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fmtarg2.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fmtarg2.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "33554367 1048575",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "#[no_mangle]\npub extern \"C\" fn run() -> i32 { let s: String = format!(\"{:x}\", 1.5); s.len() as i32 }\n";
+    let e1 = compiler::compile(bad1).expect_err("float mit x-spec muss abgelehnt werden");
+    assert!(format!("{:?}", e1).contains("nur für i32-argumente"), "fehlermeldung: {:?}", e1);
+}
+
+#[test]
+fn float_format_sign_zero_rustc_parity() {
+    let src = r##"fn show(s: &String) -> i32 {
+    let b: Vec<u8> = s.as_bytes().to_vec();
+    let mut r: i32 = b.len() as i32;
+    let mut i: usize = 0;
+    while i < b.len() { r += (b[i] as i32) * 100; i += 1; }
+    r
+}
+fn f1(n: i32) -> i32 {
+    let x: f64 = 1.5;
+    let y: f64 = -1.5;
+    let z: f64 = 0.0;
+    let w: f64 = -0.0;
+    let q: f32 = 2.5;
+    let mut r: i32 = 0;
+    r += show(&format!("{:+}", x));
+    r += show(&format!("{:+}", y));
+    r += show(&format!("{:+}", z));
+    r += show(&format!("{:+}", w));
+    r += show(&format!("{:+}", q));
+    r += show(&format!("{:08.2}", x));
+    r += show(&format!("{:08.2}", y));
+    r += show(&format!("{:08.2}", w));
+    r += show(&format!("{:+08.2}", x));
+    r += show(&format!("{:+08.2}", y));
+    r += show(&format!("{:+10.2}", x));
+    r += show(&format!("{:+10.2}", y));
+    r + n * 0
+}
+fn f2(n: i32) -> i32 {
+    let x: f64 = 1.5;
+    let y: f64 = -1.5;
+    let a: f64 = 1.0 / 3.0;
+    let q: f32 = -2.25;
+    let mut r: i32 = 0;
+    r += show(&format!("{:010.2}", y));
+    r += show(&format!("{:<010.2}", y));
+    r += show(&format!("{:^010.2}", y));
+    r += show(&format!("{:08e}", x));
+    r += show(&format!("{:+e}", x));
+    r += show(&format!("{:+08.2e}", x));
+    r += show(&format!("{:+08.2e}", y));
+    r += show(&format!("{:+020.20}", a));
+    r += show(&format!("{:+025.20e}", a));
+    r += show(&format!("{:+09.3}", q));
+    r += show(&format!("{:+06.2}", q as f64));
+    r + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("fspec_sz.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("fspec_sz.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "348076 634424",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn debug_width_align_rustc_parity() {
+    let src = r##"fn f1(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if format!("{:8?}", 5) == "       5" { m += 1; }
+    if format!("{:<8?}", 5) == "5       " { m += 2; }
+    if format!("{:>8?}", 5) == "       5" { m += 4; }
+    if format!("{:^8?}", 5) == "   5    " { m += 8; }
+    if format!("{:*^8?}", 5) == "***5****" { m += 16; }
+    if format!("{:+?}", 5) == "+5" { m += 32; }
+    if format!("{:+8?}", 5) == "      +5" { m += 64; }
+    if format!("{:08?}", -5) == "-0000005" { m += 128; }
+    if format!("{:+08?}", 5) == "+0000005" { m += 256; }
+    if format!("{:#8?}", 5) == "       5" { m += 512; }
+    if format!("{:#08?}", 5) == "00000005" { m += 1024; }
+    if format!("{:08.2?}", -5) == "-0000005" { m += 2048; }
+    if format!("{:_>8?}", 5) == "_______5" { m += 4096; }
+    if format!("{:8?}", true) == "true    " { m += 8192; }
+    if format!("{:08?}", true) == "true    " { m += 16384; }
+    if format!("{:+?}", true) == "true" { m += 32768; }
+    if format!("{:.2?}", true) == "tr" { m += 65536; }
+    if format!("{:#?}", true) == "true" { m += 131072; }
+    if format!("{:#8?}", true) == "true    " { m += 262144; }
+    if format!("{:>8?}", true) == "    true" { m += 524288; }
+    m + n * 0
+}
+fn f2(n: i32) -> i32 {
+    let mut m: i32 = 0;
+    if format!("{}", 0.0) == "0" { m += 0; }
+    if format!("{:8?}", 1.5) == "     1.5" { m += 1; }
+    if format!("{:+?}", 1.5) == "+1.5" { m += 2; }
+    if format!("{:+?}", -1.5) == "-1.5" { m += 4; }
+    if format!("{:+?}", 0.0) == "+0.0" { m += 8; }
+    if format!("{:08?}", 1.5) == "000001.5" { m += 16; }
+    if format!("{:08.2?}", 1.5) == "00001.50" { m += 32; }
+    if format!("{:08.2?}", -1.5) == "-0001.50" { m += 64; }
+    if format!("{:+08.2?}", 1.5) == "+0001.50" { m += 128; }
+    if format!("{:.0?}", 1.5) == "2" { m += 256; }
+    if format!("{:.0?}", 2.5) == "2" { m += 512; }
+    if format!("{:.2?}", 1.23456) == "1.23" { m += 1024; }
+    if format!("{:8.2?}", 1.23456) == "    1.23" { m += 2048; }
+    if format!("{:#?}", 1.5) == "1.5" { m += 4096; }
+    if format!("{:#8?}", 1.5) == "     1.5" { m += 8192; }
+    if format!("{:8?}", "ab") == "\"ab\"" { m += 16384; }
+    if format!("{:<8?}", "ab") == "\"ab\"" { m += 32768; }
+    if format!("{:.2?}", "abcdef") == "\"abcdef\"" { m += 65536; }
+    if format!("{:8.2?}", 123456) == "  123456" { m += 131072; }
+    if format!("{:.2?}", 12345) == "12345" { m += 262144; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dbgwidth.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dbgwidth.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1048575 524287",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad1 = "#[derive(Debug)]\nstruct P { x: i32 }\n#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let p: P = P { x: n }; let o: Option<P> = Some(p); let s: String = format!(\"{:8?}\", o); s.len() as i32 }\n";
+    let e1 = compiler::compile(bad1).expect_err("option<derive>-breite muss abgelehnt werden");
+    assert!(format!("{:?}", e1).contains("Debug-format-spec"), "fehlermeldung: {:?}", e1);
+    let bad2 = "#[no_mangle]\npub extern \"C\" fn run(n: i32) -> i32 { let s: String = format!(\"{:x?}\", n); s.len() as i32 }\n";
+    let e2 = compiler::compile(bad2).expect_err("x? muss abgelehnt werden");
+    assert!(format!("{:?}", e2).contains("nicht unterstützt"), "fehlermeldung: {:?}", e2);
+}
+
+#[test]
+fn unicode_string_precision_rustc_parity() {
+    let src = r##"use std::fmt;
+struct S {
+    s: String,
+}
+impl fmt::Display for S {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.s)
+    }
+}
+fn f1(n: i32) -> i32 {
+    let s: String = String::from("äöü");
+    let t: String = String::from("aäböc");
+    let u: i32 = format!("{:.2}", s).len() as i32;
+    let mut m: i32 = 0;
+    if format!("{:.1}", s) == "ä" { m += 1; }
+    if format!("{:.2}", s) == "äö" { m += 2; }
+    if format!("{:.4}", s) == "äöü" { m += 4; }
+    if format!("{:8.2}", s) == "äö      " { m += 8; }
+    if format!("{:>8.2}", s) == "      äö" { m += 16; }
+    if format!("{:^8.2}", s) == "   äö   " { m += 32; }
+    if format!("{:.0}", s) == "" { m += 64; }
+    if format!("{:4.0}", s) == "    " { m += 128; }
+    if format!("{:.3}", t) == "aäb" { m += 256; }
+    if u == 4 { m += 512; }
+    m + n * 0
+}
+fn f2(n: i32) -> i32 {
+    let s: String = String::from("äöü");
+    let x: S = S { s: s };
+    let mut m: i32 = 0;
+    if format!("{:.1}", x) == "ä" { m += 1; }
+    if format!("{:.2}", x) == "äö" { m += 2; }
+    if format!("{:8.2}", x) == "äö      " { m += 4; }
+    if format!("{:>8.2}", x) == "      äö" { m += 8; }
+    if format!("{:.0}", x) == "" { m += 16; }
+    if format!("{:4.0}", x) == "    " { m += 32; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("unicode_prec.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("unicode_prec.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "1023 63",
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+
+#[test]
+fn debug_width_propagation_rustc_parity() {
+    let src = r##"use std::fmt;
+#[derive(Debug)]
+struct P { x: i32, s: String, f: f64, b: bool }
+#[derive(Debug)]
+enum E { A, B(i32), C { y: i32, s: String } }
+#[derive(Debug)]
+struct Inner { a: i32, s: String }
+#[derive(Debug)]
+struct Outer { p: Inner, v: Vec<i32>, o: Option<i32> }
+struct W { s: String }
+impl fmt::Debug for W {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.s)
+    }
+}
+fn f1(n: i32) -> i32 {
+    let p: P = P { x: 5, s: String::from("ab"), f: 1.5, b: true };
+    let mut m: i32 = 0;
+    if format!("{:8?}", p) == "P { x:        5, s: \"ab\", f:      1.5, b: true     }" { m += 1; }
+    if format!("{:+8?}", p) == "P { x:       +5, s: \"ab\", f:     +1.5, b: true     }" { m += 2; }
+    if format!("{:08?}", p) == "P { x: 00000005, s: \"ab\", f: 000001.5, b: true     }" { m += 4; }
+    if format!("{:.2?}", p) == "P { x: 5, s: \"ab\", f: 1.50, b: tr }" { m += 8; }
+    if format!("{:8.2?}", p) == "P { x:        5, s: \"ab\", f:     1.50, b: tr       }" { m += 16; }
+    if format!("{:#8?}", p) == "P {\n    x:        5,\n    s: \"ab\",\n    f:      1.5,\n    b: true    ,\n}" { m += 32; }
+    m + n * 0
+}
+fn f2(n: i32) -> i32 {
+    let ea: E = E::A;
+    let eb: E = E::B(7);
+    let ec: E = E::C { y: 7, s: String::from("z") };
+    let mut m: i32 = 0;
+    if format!("{:8?}", ea) == "A" { m += 1; }
+    if format!("{:8?}", eb) == "B(       7)" { m += 2; }
+    if format!("{:8?}", ec) == "C { y:        7, s: \"z\" }" { m += 4; }
+    if format!("{:#8?}", eb) == "B(\n           7,\n)" { m += 8; }
+    if format!("{:#8?}", ec) == "C {\n    y:        7,\n    s: \"z\",\n}" { m += 16; }
+    m + n * 0
+}
+fn f3(n: i32) -> i32 {
+    let v: Vec<i32> = vec![1, 2];
+    let vs: Vec<String> = vec![String::from("a"), String::from("b")];
+    let o: Option<i32> = Some(5);
+    let mut m: i32 = 0;
+    if format!("{:8?}", v) == "[       1,        2]" { m += 1; }
+    if format!("{:+8?}", v) == "[      +1,       +2]" { m += 2; }
+    if format!("{:#8?}", v) == "[\n           1,\n           2,\n]" { m += 4; }
+    if format!("{:8?}", vs) == "[\"a\", \"b\"]" { m += 8; }
+    if format!("{:8?}", o) == "Some(       5)" { m += 16; }
+    if format!("{:#8?}", o) == "Some(\n           5,\n)" { m += 32; }
+    m + n * 0
+}
+fn f4(n: i32) -> i32 {
+    let i: Inner = Inner { a: 3, s: String::from("q") };
+    let o: Outer = Outer { p: i, v: vec![1, 2], o: Some(5) };
+    let vp: Vec<Inner> = vec![Inner { a: 4, s: String::from("w") }];
+    let w: W = W { s: String::from("ab") };
+    let os: Option<String> = Some(String::from("xy"));
+    let mut m: i32 = 0;
+    if format!("{:8?}", o) == "Outer { p: Inner { a:        3, s: \"q\" }, v: [       1,        2], o: Some(       5) }" { m += 1; }
+    if format!("{:8?}", vp) == "[Inner { a:        4, s: \"w\" }]" { m += 2; }
+    if format!("{:8?}", w) == "ab      " { m += 4; }
+    if format!("{:8?}", os) == "Some(\"xy\")" { m += 8; }
+    m + n * 0
+}
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 { f1(n) }
+#[no_mangle]
+pub extern "C" fn run2(n: i32) -> i32 { f2(n) }
+#[no_mangle]
+pub extern "C" fn run3(n: i32) -> i32 { f3(n) }
+#[no_mangle]
+pub extern "C" fn run4(n: i32) -> i32 { f4(n) }
+"##;
+    let wasm = compiler::compile(src).expect("compilen");
+    let dir = std::env::temp_dir().join("wasmrustwasm_regressions");
+    std::fs::create_dir_all(&dir).expect("tmp");
+    let wp = dir.join("dbgprop.wasm");
+    std::fs::write(&wp, &wasm).expect("write wasm");
+    let js = dir.join("dbgprop.cjs");
+    let script = "const fs=require('fs');const b=fs.readFileSync(process.argv[2]);WebAssembly.instantiate(b,{}).then(r=>{const e=r.instance.exports;console.log([e.run(0),e.run2(0),e.run3(0),e.run4(0)].join(' '));});";
+    std::fs::write(&js, script).expect("write js");
+    let out = std::process::Command::new("node")
+        .arg(js.to_str().unwrap())
+        .arg(wp.to_str().unwrap())
+        .output()
+        .expect("node");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "63 31 63 15",
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );

@@ -789,11 +789,13 @@ fn selfhost_fixpoint() {
     ];
     let mut src = read(parts);
     src.push_str(BOOTSTRAP_ENTRY);
+    let tn: Instant = Instant::now();
     let handle = std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)
         .spawn(move || compiler::compile(&src))
         .expect("thread");
     let compiler1 = handle.join().expect("join").expect("compiler1");
+    let native_ms: u128 = tn.elapsed().as_millis();
     let v1 = validate(&compiler1);
     assert_eq!(v1, "valid", "compiler1 invalid: {v1}");
     let dir = std::env::temp_dir().join("wasmrustwasm_selfhost");
@@ -824,14 +826,37 @@ fn selfhost_fixpoint() {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let ms: u128 = t0.elapsed().as_millis();
+    let mut guest1_ms: u128 = 0;
+    let mut guest2_ms: u128 = 0;
+    let mut wasm_mem_mib: u128 = 0;
+    let mut max_rss_mib: u128 = 0;
+    for tok in stdout.split_whitespace() {
+        if let Some(v) = tok.strip_prefix("guest1_ms=") {
+            guest1_ms = v.parse::<u128>().unwrap_or(0);
+        }
+        if let Some(v) = tok.strip_prefix("guest2_ms=") {
+            guest2_ms = v.parse::<u128>().unwrap_or(0);
+        }
+        if let Some(v) = tok.strip_prefix("wasm_mem_mib=") {
+            wasm_mem_mib = v.parse::<u128>().unwrap_or(0);
+        }
+        if let Some(v) = tok.strip_prefix("max_rss_mib=") {
+            max_rss_mib = v.parse::<u128>().unwrap_or(0);
+        }
+    }
     let compat_dir = root.join("compat");
     fs::create_dir_all(&compat_dir).expect("compat dir");
     let report = format!(
-        "{{\n  \"schema\": 1,\n  \"kind\": \"selfhost-fixpoint\",\n  \"generated_unix\": {},\n  \"c1_bytes\": {},\n  \"c2_bytes\": {},\n  \"equal\": true,\n  \"duration_ms\": {}\n}}\n",
+        "{{\n  \"schema\": 1,\n  \"kind\": \"selfhost-fixpoint\",\n  \"generated_unix\": {},\n  \"c1_bytes\": {},\n  \"c2_bytes\": {},\n  \"equal\": true,\n  \"duration_ms\": {},\n  \"native_ms\": {},\n  \"guest1_ms\": {},\n  \"guest2_ms\": {},\n  \"wasm_mem_mib\": {},\n  \"max_rss_mib\": {}\n}}\n",
         secs,
         compiler1.len(),
         c2_len,
-        ms
+        ms,
+        native_ms,
+        guest1_ms,
+        guest2_ms,
+        wasm_mem_mib,
+        max_rss_mib
     );
     fs::write(compat_dir.join("fixpoint.json"), report).expect("fixpoint json");
     println!("fixpoint: {}", stdout.trim());

@@ -3409,6 +3409,20 @@ fn expand_macros(toks: Vec<TokPos>) -> Result<Vec<TokPos>, ParseError> {
     Ok(cur)
 }
 
+fn toks_has_ident(toks: &Vec<TokPos>, name: &str) -> bool {
+    let mut i: usize = 0;
+    while i < toks.len() {
+        let tp: TokPos = toks[i].clone();
+        if let Tok::Ident(n) = &tp.tok {
+            if n == name {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn tok_is_ident_t(t: &Tok, s: &str) -> bool {
     if let Tok::Ident(n) = t {
         return n == s;
@@ -4018,6 +4032,44 @@ fn norm_future_types(toks: Vec<TokPos>) -> Vec<TokPos> {
     out
 }
 
+fn parser_is_discard_method(m: &str) -> bool {
+    m == "pop"
+        || m == "pop_back"
+        || m == "pop_front"
+        || m == "peek"
+        || m == "front"
+        || m == "back"
+        || m == "first"
+        || m == "last"
+        || m == "clear"
+        || m == "push"
+        || m == "push_str"
+        || m == "push_back"
+        || m == "push_front"
+        || m == "truncate"
+        || m == "insert"
+        || m == "insert_str"
+        || m == "remove"
+        || m == "retain"
+        || m == "replace_range"
+        || m == "make_ascii_uppercase"
+        || m == "make_ascii_lowercase"
+        || m == "append"
+        || m == "extend"
+        || m == "extend_from_slice"
+        || m == "sort"
+        || m == "sort_by"
+        || m == "sort_by_key"
+        || m == "sort_unstable"
+        || m == "reverse"
+        || m == "dedup"
+        || m == "swap"
+        || m == "swap_remove"
+        || m == "fill"
+        || m == "resize"
+        || m == "set_extension"
+}
+
 fn one_char_string(v: i64) -> String {
     let mut out: String = String::new();
     out.push((v as u8) as char);
@@ -4252,6 +4304,9 @@ fn synth_tret_struct(
     p: &mut Parser,
     elems: &Vec<Ty>,
     strs: &Vec<bool>,
+    isvec: &Vec<bool>,
+    vecelem: &Vec<Ty>,
+    vecname: &Vec<String>,
 ) -> String {
     let mut key: String = String::from("@tret(");
     let mut i: usize = 0;
@@ -4259,7 +4314,20 @@ fn synth_tret_struct(
         if i > 0 {
             key.push(',');
         }
-        if strs[i] {
+        let mut isv: bool = false;
+        if i < isvec.len() && isvec[i] {
+            isv = true;
+        }
+        if isv {
+            key.push_str("Vec<");
+            if !vecname[i].is_empty() {
+                key.push_str(&vecname[i]);
+            } else {
+                let ve_i: Ty = vecelem[i];
+                key.push_str(Ty::name(ve_i));
+            }
+            key.push('>');
+        } else if strs[i] {
             key.push_str("String");
         } else {
             let t0: Ty = elems[i];
@@ -4290,18 +4358,32 @@ fn synth_tret_struct(
         while j < elems.len() {
             let fname: String = format!("f{}", j);
             fnm.push(fname.clone());
-            if strs[j] {
+            let mut isvj: bool = false;
+            if j < isvec.len() && isvec[j] {
+                isvj = true;
+            }
+            if isvj {
+                fields.push((fname, Ty::I32));
+                fc.push(None);
+                fty.push(Ty::I32);
+                let ve_j: Ty = vecelem[j];
+                fvec.push(ve_j);
+                let vn_j: String = vecname[j].clone();
+                fvecn.push(vn_j);
+            } else if strs[j] {
                 fields.push((fname, Ty::I32));
                 fc.push(Some(String::from("String")));
                 fty.push(Ty::Str);
+                fvec.push(Ty::Unit);
+                fvecn.push(String::new());
             } else {
                 let t0: Ty = elems[j];
                 fields.push((fname, t0));
                 fc.push(None);
                 fty.push(t0);
+                fvec.push(Ty::Unit);
+                fvecn.push(String::new());
             }
-            fvec.push(Ty::Unit);
-            fvecn.push(String::new());
             fopt.push(Ty::Unit);
             foptn.push(String::new());
             j += 1;
@@ -5430,6 +5512,17 @@ impl Parser {
                     while ni < names.len() {
                         let n0: String = names[ni].clone();
                         self.ab_push_unique(locals, n0);
+                        ni += 1;
+                    }
+                }
+                Stmt::AssignTuple { names, value } => {
+                    self.ab_free_expr(&value, locals, vars, writes);
+                    let mut ni: usize = 0;
+                    while ni < names.len() {
+                        let n0: String = names[ni].clone();
+                        if n0 != "_" {
+                            self.ab_write(&n0, locals, writes);
+                        }
                         ni += 1;
                     }
                 }
@@ -7142,8 +7235,8 @@ impl Parser {
 }
 
 fn src_bytes_str(s: &str) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
     let sb = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(sb.len());
     let mut i: usize = 0;
     while i < sb.len() {
         out.push(sb[i]);
@@ -7926,12 +8019,16 @@ fn expand_src_text_macros(src: &str) -> Result<String, String> {
         any_tm = true;
     }
     if !any_tm {
-        return Ok(src.to_string());
+        return Ok(String::new());
     }
-    let mut cur: String = src.to_string();
-    let mut round: usize = 0;
+    let ns0: String = expand_src_pass(src)?;
+    if ns0 == "" {
+        return Ok(String::new());
+    }
+    let mut cur: String = ns0;
+    let mut round: usize = 1;
     while round < 16 {
-        let ns: String = expand_src_pass(&cur)?;
+        let ns: String = expand_src_pass(cur.as_str())?;
         if ns == "" {
             break;
         }
@@ -8597,14 +8694,19 @@ fn parse_expand_err(msg: String, src: &str) -> ParseError {
 pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
     let msrc0: String = inline_mod_expand(src, "", 0)
         .map_err(|msg: String| parse_expand_err(msg, src))?;
-    let msrc: String = if msrc0.is_empty() {
-        src.to_string()
+    let msrc_ref: &str = if msrc0.is_empty() {
+        src
     } else {
-        msrc0
+        msrc0.as_str()
     };
-    let esrc: String = expand_src_text_macros(msrc.as_str())
-        .map_err(|msg: String| parse_expand_err(msg, msrc.as_str()))?;
-    let lxr: LexOut = lex_with_flag(esrc.as_str()).map_err(|e: LexError| ParseError {
+    let esrc0: String = expand_src_text_macros(msrc_ref)
+        .map_err(|msg: String| parse_expand_err(msg, msrc_ref))?;
+    let esrc_ref: &str = if esrc0.is_empty() {
+        msrc_ref
+    } else {
+        esrc0.as_str()
+    };
+    let lxr: LexOut = lex_with_flag(esrc_ref).map_err(|e: LexError| ParseError {
         msg: e.msg,
         line: e.line,
         col: e.col,
@@ -8635,15 +8737,15 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         });
     }
     let fut_marker: String = format!("{}{}", "Future", "<");
-    if src.contains(&fut_marker) {
+    if src.contains(&fut_marker) && toks_has_ident(&toks, "Future") {
         toks = norm_future_types(toks);
     }
     let self_marker: String = format!("{}{}", "Self", "::");
-    if src.contains(&self_marker) {
+    if src.contains(&self_marker) && toks_has_ident(&toks, "Self") {
         toks = norm_assoc_types(toks);
     }
     let dyn_marker: String = format!("{}{}", "dy", "n ");
-    if src.contains(&dyn_marker) {
+    if src.contains(&dyn_marker) && toks_has_ident(&toks, "dyn") {
         toks = norm_dyn_params(toks);
     }
     let ecap: usize = src.len() / 36 + 256;
@@ -8707,6 +8809,7 @@ pub fn parse(src: &str) -> Result<AstProgram, ParseError> {
         repr_aligns: Vec::new(),
         repr_fnames: Vec::new(),
         repr_foffs: Vec::new(),
+        repr_fty: Vec::new(),
         var_struct_keys: Vec::new(),
         var_struct_vals: Vec::new(),
         in_unsafe: false,
@@ -9734,6 +9837,7 @@ struct Parser {
     repr_aligns: Vec<i64>,
     repr_fnames: Vec<String>,
     repr_foffs: Vec<i64>,
+    repr_fty: Vec<String>,
     var_struct_keys: Vec<String>,
     var_struct_vals: Vec<String>,
     in_unsafe: bool,
@@ -11054,6 +11158,19 @@ impl Parser {
                         let fk: String = format!("{}\u{1}{}", name, fnm0);
                         self.repr_fnames.push(fk);
                         self.repr_foffs.push(0);
+                        let mut ftyu: String = String::new();
+                        if fj < field_custom.len() {
+                            let fcu: Option<String> = field_custom[fj].clone();
+                            if let Some(cnu) = fcu {
+                                ftyu = cnu;
+                            }
+                        }
+                        if ftyu.is_empty() {
+                            let fp0 = fields[fj].clone();
+                            let ftv: Ty = fp0.1;
+                            ftyu = Ty::name(ftv).to_string();
+                        }
+                        self.repr_fty.push(ftyu);
                         fj += 1;
                     }
                 } else {
@@ -11084,6 +11201,19 @@ impl Parser {
                     let fk: String = format!("{}\u{1}{}", name, fnm0);
                     self.repr_fnames.push(fk);
                     self.repr_foffs.push(offs[fj]);
+                    let mut ftyn: String = String::new();
+                    if fj < field_custom.len() {
+                        let fcn: Option<String> = field_custom[fj].clone();
+                        if let Some(cnn) = fcn {
+                            ftyn = cnn;
+                        }
+                    }
+                    if ftyn.is_empty() {
+                        let fp1 = fields[fj].clone();
+                        let ftv2: Ty = fp1.1;
+                        ftyn = Ty::name(ftv2).to_string();
+                    }
+                    self.repr_fty.push(ftyn);
                     fj += 1;
                 }
                 }
@@ -11726,6 +11856,10 @@ impl Parser {
                 continue;
             }
             let mut f = self.parse_fn()?;
+            if !tr_name.is_empty() {
+                f.vis_pub = true;
+                f.vis_scope = String::from("pub");
+            }
             if f.has_self {
                 let self_mut = f.self_mut;
                 let p0: Param = Param {
@@ -11962,6 +12096,8 @@ impl Parser {
                     continue;
                 }
                 let mut tf: FuncDecl = tm0.clone();
+                tf.vis_pub = true;
+                tf.vis_scope = String::from("pub");
                 tf.name = format!("{}::{}", pend.tname, short.clone());
                 let mut np2: Vec<Param> = Vec::new();
                 let mut pi2: usize = 0;
@@ -12410,6 +12546,20 @@ impl Parser {
         Ok(payload_ty_of(e))
     }
 
+    fn parse_tuple_let_ann(&mut self) -> Result<String, ParseError> {
+        let mut ty_ann: String = String::new();
+        if self.eat_punct(Punct::Colon) {
+            if self.is_punct(Punct::LParen) {
+                ty_ann = self.parse_tuple_type_struct()?;
+            } else {
+                return Err(self.err_here(
+                    "tuple-muster-annotation braucht tuple-typ '(T1, T2)'",
+                ));
+            }
+        }
+        Ok(ty_ann)
+    }
+
     fn parse_tuple_type_struct(&mut self) -> Result<String, ParseError> {
         self.expect_punct(Punct::LParen, "'(' im tuple-typ")?;
         if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "dyn") {
@@ -12429,19 +12579,63 @@ impl Parser {
         }
         let mut elems: Vec<Ty> = Vec::new();
         let mut strs: Vec<bool> = Vec::new();
+        let mut isvec: Vec<bool> = Vec::new();
+        let mut vecelem: Vec<Ty> = Vec::new();
+        let mut vecname: Vec<String> = Vec::new();
         if !self.is_punct(Punct::RParen) {
             loop {
-                let is_str0: bool = matches!(
+                let is_v0: bool = matches!(
                     self.tok_at(self.pos),
-                    Some(Tok::Ident(n)) if n == "String" || n == "str"
-                );
-                let pt: Ty = self.parse_ty()?;
-                let mut is_s: bool = is_str0;
-                if pt == Ty::Str {
-                    is_s = true;
+                    Some(Tok::Ident(n)) if vec_like_name(&n)
+                ) && self.peek_punct(1) == Some(Punct::Lt);
+                let mut is_sl0: bool = false;
+                if !is_v0 {
+                    let save_p: usize = self.pos;
+                    if self.is_punct(Punct::Amp) {
+                        self.bump();
+                        self.eat_kw(Kw::Mut);
+                        if self.is_punct(Punct::LBracket) {
+                            is_sl0 = true;
+                        } else {
+                            self.pos = save_p;
+                        }
+                    }
                 }
-                elems.push(pt);
-                strs.push(is_s);
+                if is_v0 {
+                    self.bump();
+                    self.expect_punct(Punct::Lt, "'<' im Vec-typ")?;
+                    let (ve, vn) = self.parse_vec_elem2()?;
+                    self.expect_punct(Punct::Gt, "'>' im Vec-typ")?;
+                    elems.push(Ty::I32);
+                    strs.push(false);
+                    isvec.push(true);
+                    vecelem.push(ve);
+                    vecname.push(vn);
+                } else if is_sl0 {
+                    self.bump();
+                    let (se, sn) = self.parse_vec_elem2()?;
+                    self.expect_punct(Punct::RBracket, "']' im slice-typ")?;
+                    elems.push(Ty::I32);
+                    strs.push(false);
+                    isvec.push(true);
+                    vecelem.push(se);
+                    vecname.push(sn);
+                } else {
+                    let is_str0: bool = matches!(
+                        self.tok_at(self.pos),
+                        Some(Tok::Ident(n)) if n == "String" || n == "str"
+                    );
+                    let pt: Ty = self.parse_ty()?;
+                    let mut is_s: bool = is_str0;
+                    if pt == Ty::Str {
+                        is_s = true;
+                    }
+                    elems.push(pt);
+                    strs.push(is_s);
+                    isvec.push(false);
+                    vecelem.push(Ty::Unit);
+                    vecname.push(String::new());
+                }
                 if self.eat_punct(Punct::Comma) {
                     if self.is_punct(Punct::RParen) {
                         break;
@@ -12452,7 +12646,7 @@ impl Parser {
             }
         }
         self.expect_punct(Punct::RParen, "')' im tuple-typ")?;
-        Ok(synth_tret_struct(self, &elems, &strs))
+        Ok(synth_tret_struct(self, &elems, &strs, &isvec, &vecelem, &vecname))
     }
 
     fn parse_payload_element(&mut self) -> Result<PEntry, ParseError> {
@@ -13112,7 +13306,10 @@ impl Parser {
                 }
                 self.expect_punct(Punct::RParen, "')'")?;
                 if has_str {
-                    let key: String = synth_tret_struct(self, &tys, &strs);
+                    let ev: Vec<bool> = Vec::new();
+                    let ee: Vec<Ty> = Vec::new();
+                    let en: Vec<String> = Vec::new();
+                    let key: String = synth_tret_struct(self, &tys, &strs, &ev, &ee, &en);
                     return Ok((
                         Ty::Unit,
                         key,
@@ -15899,6 +16096,106 @@ impl Parser {
         Ok(e)
     }
 
+    fn tuple_assign_ahead(&self) -> bool {
+        if !self.is_punct(Punct::LParen) {
+            return false;
+        }
+        let mut i: usize = self.pos;
+        let mut depth: i32 = 0;
+        let mut saw_comma: bool = false;
+        let mut closed: bool = false;
+        while i < self.toks.len() {
+            let mut handled: bool = false;
+            if matches!(self.tok_at(i), Some(Tok::Punct(Punct::LParen))) {
+                depth += 1;
+                i += 1;
+                handled = true;
+            }
+            if !handled {
+                if matches!(self.tok_at(i), Some(Tok::Punct(Punct::RParen))) {
+                    depth -= 1;
+                    i += 1;
+                    handled = true;
+                    if depth == 0 {
+                        closed = true;
+                        break;
+                    }
+                }
+            }
+            if !handled {
+                if depth == 1 && matches!(self.tok_at(i), Some(Tok::Punct(Punct::Comma))) {
+                    saw_comma = true;
+                }
+            }
+            i += 1;
+        }
+        if !closed || !saw_comma {
+            return false;
+        }
+        matches!(self.tok_at(i), Some(Tok::Punct(Punct::Assign)))
+    }
+
+    fn parse_tuple_assign_stmt(&mut self) -> Result<Stmt, ParseError> {
+        self.expect_punct(Punct::LParen, "'(' im tuple-ziel")?;
+        let mut names: Vec<String> = Vec::new();
+        loop {
+            if self.is_punct(Punct::RParen) {
+                break;
+            }
+            let nm: String = self.ident()?;
+            let mut segs: Vec<String> = Vec::new();
+            let mut more_seg: bool = true;
+            while more_seg {
+                if self.is_punct(Punct::Dot) {
+                    self.bump();
+                    let field: String = self.ident()?;
+                    let mut sg: String = String::from("f:");
+                    sg.push_str(&field);
+                    segs.push(sg);
+                } else if self.is_punct(Punct::LBracket) {
+                    self.bump();
+                    let idx0: Expr = self.parse_expr()?;
+                    let idx: u32 = self.px(idx0);
+                    self.expect_punct(Punct::RBracket, "']' im tuple-ziel")?;
+                    let mut sg: String = String::from("i:");
+                    sg.push_str(&format!("{}", idx));
+                    segs.push(sg);
+                } else {
+                    more_seg = false;
+                }
+            }
+            if segs.is_empty() {
+                names.push(nm);
+            } else {
+                let mut enc: String = String::from("\u{1}tp:");
+                enc.push_str(&nm);
+                let mut si: usize = 0;
+                while si < segs.len() {
+                    enc.push('\u{2}');
+                    let sg: String = segs[si].clone();
+                    enc.push_str(&sg);
+                    si += 1;
+                }
+                names.push(enc);
+            }
+            if self.eat_punct(Punct::Comma) {
+                if self.is_punct(Punct::RParen) {
+                    break;
+                }
+                continue;
+            }
+            break;
+        }
+        self.expect_punct(Punct::RParen, "')' im tuple-ziel")?;
+        self.expect_punct(Punct::Assign, "'=' nach tuple-ziel")?;
+        let value: Expr = self.parse_rhs_deref()?;
+        self.expect_punct(Punct::Semicolon, "';' nach tuple-zuweisung")?;
+        Ok(Stmt::AssignTuple {
+            names,
+            value: Box::new(value),
+        })
+    }
+
     fn parse_stmt(&mut self, allow_tail: bool) -> Result<Stmt, ParseError> {
         let mut keep_stmt: bool = true;
         while matches!(self.tok_at(self.pos), Some(Tok::Attr(_))) {
@@ -16069,6 +16366,11 @@ impl Parser {
                     }
                 }
                 self.expect_punct(Punct::RParen, "')'")?;
+                let ann_s: String = self.parse_tuple_let_ann()?;
+                let mut ty_ann: Option<String> = None;
+                if !ann_s.is_empty() {
+                    ty_ann = Some(ann_s);
+                }
                 self.expect_punct(Punct::Assign, "'=' nach tuple-muster")?;
                 let init0 = self.parse_expr()?;
                 let init = self.deref_marker_unwrap(init0);
@@ -16077,9 +16379,41 @@ impl Parser {
                     names,
                     mutable: any_mut,
                     init: Box::new(init),
+                    ty_ann,
                 });
             }
             let name = self.ident()?;
+            if name == "_" && self.is_punct(Punct::Assign) {
+                self.bump();
+                let w0: Expr = self.parse_expr()?;
+                self.expect_punct(Punct::Semicolon, "';' nach let")?;
+                let mut is_wd: bool = false;
+                if let Expr::MethodCall { method, .. } = &w0 {
+                    if parser_is_discard_method(method) {
+                        is_wd = true;
+                    }
+                }
+                if let Expr::FieldMethodCall { method, .. } = &w0 {
+                    if parser_is_discard_method(method) {
+                        is_wd = true;
+                    }
+                }
+                if is_wd {
+                    return Ok(Stmt::Expr { expr: Box::new(w0) });
+                }
+                return Ok(Stmt::Let {
+                    name,
+                    mutable,
+                    ty: None,
+                    ty_name: None,
+                    vec_elem: None,
+                    vec_name: String::new(),
+                    opt_elem: None,
+                    opt_name: String::new(),
+                    init: Box::new(w0),
+                    init_has: true,
+                });
+            }
             let mut ty: Option<Ty> = None;
             let mut ty_name: Option<String> = None;
             let mut vec_elem: Option<Ty> = None;
@@ -16849,7 +17183,7 @@ impl Parser {
                 return self.parse_slice_match_stmt();
             }
             if self.match_call_ahead() {
-                let e = self.parse_match_call_expr()?;
+                let e = self.parse_match_call_expr(true)?;
                 if self.eat_punct(Punct::Semicolon) {
                     return Ok(Stmt::Expr { expr: Box::new(e) });
                 }
@@ -16961,6 +17295,9 @@ impl Parser {
             let _ = wild;
             self.eat_punct(Punct::Semicolon);
             return Ok(Stmt::Match { scrutinee, field, arms });
+        }
+        if self.tuple_assign_ahead() {
+            return self.parse_tuple_assign_stmt();
         }
         let started_if = self.is_kw(Kw::If);
         let started_blk = self.is_kw(Kw::Unsafe);
@@ -17459,6 +17796,7 @@ impl Parser {
         if method == "split"
             || method == "rsplit"
             || method == "split_terminator"
+            || method == "rsplit_terminator"
             || method == "matches"
             || method == "find"
             || method == "rfind"
@@ -17531,11 +17869,16 @@ impl Parser {
                 let mut cvar: String = String::new();
                 let mut have_c: bool = false;
                 let io: Expr = inner.clone();
+                let mut cfv: String = String::new();
+                let mut cff: String = String::new();
                 if let Expr::Cast { expr: cid, .. } = io {
                     let ca: Expr = self.exprs[cid as usize].clone();
                     if let Expr::Var(v0) = &ca {
                         cvar = v0.clone();
                         have_c = true;
+                    } else if let Expr::FieldGet { var, field } = &ca {
+                        cfv = var.clone();
+                        cff = field.clone();
                     }
                 }
                 if have_c {
@@ -17546,6 +17889,18 @@ impl Parser {
                     return Ok(Expr::MethodCall {
                         var: cvar,
                         method: method0,
+                        args: Vec::new(),
+                    });
+                }
+                if !cfv.is_empty() && !cff.is_empty() {
+                    let method1: String = if is_mut_ref {
+                        format!("\u{1}addrFm:{}:{}", cfv, cff)
+                    } else {
+                        format!("\u{1}addrF:{}:{}", cfv, cff)
+                    };
+                    return Ok(Expr::MethodCall {
+                        var: cfv,
+                        method: method1,
                         args: Vec::new(),
                     });
                 }
@@ -18011,8 +18366,22 @@ impl Parser {
                 }
                 continue;
             }
-            if self.is_punct(Punct::Dot)
-                && matches!(self.tok_at(self.pos + 1), Some(Tok::Ident(_)))
+            let mut dot_fld_ok: bool = false;
+            if self.is_punct(Punct::Dot) {
+                if matches!(self.tok_at(self.pos + 1), Some(Tok::Ident(_))) {
+                    dot_fld_ok = true;
+                }
+                if matches!(self.tok_at(self.pos + 1), Some(Tok::Int(_, _))) {
+                    let mut is_var_p: bool = false;
+                    if let Expr::Var(_) = &primary {
+                        is_var_p = true;
+                    }
+                    if !is_var_p {
+                        dot_fld_ok = true;
+                    }
+                }
+            }
+            if dot_fld_ok
                 && !matches!(
                     self.tok_at(self.pos + 2),
                     Some(Tok::Punct(Punct::LParen))
@@ -18061,6 +18430,52 @@ impl Parser {
                     };
                     continue;
                 }
+                let mut assign_next: bool = false;
+                if let Some(Tok::Punct(pn)) = self.tok_at(self.pos + 2) {
+                    if pn == Punct::Assign
+                        || pn == Punct::PlusEq
+                        || pn == Punct::MinusEq
+                        || pn == Punct::StarEq
+                        || pn == Punct::SlashEq
+                        || pn == Punct::PercentEq
+                        || pn == Punct::AmpEq
+                        || pn == Punct::PipeEq
+                        || pn == Punct::CaretEq
+                        || pn == Punct::ShlEq
+                        || pn == Punct::ShrEq
+                    {
+                        assign_next = true;
+                    }
+                }
+                if assign_next {
+                    break;
+                }
+                self.bump();
+                let fname: String = self.field_name()?;
+                let tmp: String = format!("\u{1}fc{}", self.pos);
+                let let_stmt: Stmt = Stmt::Let {
+                    name: tmp.clone(),
+                    mutable: false,
+                    ty: None,
+                    ty_name: None,
+                    vec_elem: None,
+                    vec_name: String::new(),
+                    opt_elem: None,
+                    opt_name: String::new(),
+                    init: Box::new(primary),
+                    init_has: true,
+                };
+                let tail_stmt: Stmt = Stmt::Tail {
+                    expr: Box::new(Expr::FieldGet {
+                        var: tmp,
+                        field: fname,
+                    }),
+                };
+                let mut body: Vec<Stmt> = Vec::new();
+                body.push(let_stmt);
+                body.push(tail_stmt);
+                primary = Expr::Block { body };
+                continue;
             }
             break;
         }
@@ -18231,7 +18646,7 @@ impl Parser {
                 if self.slice_match_ahead() {
                     self.parse_slice_match_expr()
                 } else if self.match_call_ahead() {
-                    self.parse_match_call_expr()
+                    self.parse_match_call_expr(false)
                 } else if self.int_match_ahead() || self.int_match_call_ahead() {
                     self.parse_int_match_expr()
                 } else if self.str_match_ahead() {
@@ -18551,18 +18966,51 @@ impl Parser {
         self.expect_punct(Punct::LParen, "'(' nach offset_of!")?;
         let sn: String = self.ident()?;
         self.expect_punct(Punct::Comma, "',' in offset_of!")?;
-        let fnm: String = self.ident()?;
-        self.expect_punct(Punct::RParen, "')' nach offset_of!")?;
-        let key: String = format!("{}\u{1}{}", sn, fnm);
-        let mut off: i64 = -1;
-        let mut i: usize = 0;
-        while i < self.repr_fnames.len() {
-            if self.repr_fnames[i] == key {
-                off = self.repr_foffs[i];
+        let mut segs: Vec<String> = Vec::new();
+        loop {
+            let seg0: String = self.ident()?;
+            segs.push(seg0);
+            if self.eat_punct(Punct::Dot) {
+                continue;
             }
-            i += 1;
+            break;
         }
-        if off < 0 {
+        self.expect_punct(Punct::RParen, "')' nach offset_of!")?;
+        let mut cur: String = sn;
+        let mut off: i64 = 0;
+        let mut ok: bool = true;
+        let mut si: usize = 0;
+        while si < segs.len() {
+            let seg: String = segs[si].clone();
+            let key: String = format!("{}\u{1}{}", cur, seg);
+            let mut idx: i32 = -1;
+            let mut i: usize = 0;
+            while i < self.repr_fnames.len() {
+                if self.repr_fnames[i] == key {
+                    idx = i as i32;
+                }
+                i += 1;
+            }
+            if idx < 0 {
+                ok = false;
+                break;
+            }
+            let iu: usize = idx as usize;
+            off += self.repr_foffs[iu];
+            if si + 1 < segs.len() {
+                let mut nxt: String = String::new();
+                if iu < self.repr_fty.len() {
+                    nxt = self.repr_fty[iu].clone();
+                }
+                if nxt.is_empty() {
+                    ok = false;
+                    break;
+                }
+                cur = nxt;
+            }
+            si += 1;
+        }
+        if !ok {
             return Err(self.err_here(
                 "offset_of!: struct nicht repr(C) oder feld unbekannt",
             ));
@@ -18657,6 +19105,193 @@ impl Parser {
         Ok(false)
     }
 
+    fn parse_addr_of_macro(&mut self, is_mut: bool) -> Result<Expr, ParseError> {
+        self.bump();
+        self.expect_punct(Punct::LParen, "'(' nach addr_of!")?;
+        let place: Expr = self.parse_expr()?;
+        self.expect_punct(Punct::RParen, "')' nach addr_of!")?;
+        let mut pv: String = String::new();
+        if let Expr::Var(v) = &place {
+            pv = v.clone();
+        }
+        if !pv.is_empty() {
+            let meth: String = if is_mut {
+                format!("\u{1}addrMa:{}", pv)
+            } else {
+                format!("\u{1}addrA:{}", pv)
+            };
+            return Ok(Expr::MethodCall {
+                var: pv,
+                method: meth,
+                args: Vec::new(),
+            });
+        }
+        let mut fvar: String = String::new();
+        let mut ffld: String = String::new();
+        if let Expr::FieldGet { var, field } = &place {
+            fvar = var.clone();
+            ffld = field.clone();
+        }
+        if !fvar.is_empty() && !ffld.is_empty() {
+            let meth2: String = if is_mut {
+                format!("\u{1}addrFm:{}:{}", fvar, ffld)
+            } else {
+                format!("\u{1}addrF:{}:{}", fvar, ffld)
+            };
+            return Ok(Expr::MethodCall {
+                var: fvar,
+                method: meth2,
+                args: Vec::new(),
+            });
+        }
+        let mut ivar: String = String::new();
+        let mut iidx: u32 = 0;
+        if let Expr::Index { var, idx } = &place {
+            ivar = var.clone();
+            iidx = *idx;
+        }
+        if !ivar.is_empty() {
+            let meth3: String = if is_mut {
+                format!("\u{1}addrIm:{}:{}", ivar, iidx)
+            } else {
+                format!("\u{1}addrI:{}:{}", ivar, iidx)
+            };
+            return Ok(Expr::MethodCall {
+                var: ivar,
+                method: meth3,
+                args: Vec::new(),
+            });
+        }
+        let mut fivar: String = String::new();
+        let mut fifld: String = String::new();
+        let mut fiidx: u32 = 0;
+        if let Expr::FieldIndex { var, field, idx } = &place {
+            fivar = var.clone();
+            fifld = field.clone();
+            fiidx = *idx;
+        }
+        if !fivar.is_empty() && !fifld.is_empty() {
+            let meth4: String = if is_mut {
+                format!("\u{1}addrIFm:{}:{}:{}", fivar, fifld, fiidx)
+            } else {
+                format!("\u{1}addrIF:{}:{}:{}", fivar, fifld, fiidx)
+            };
+            return Ok(Expr::MethodCall {
+                var: fivar,
+                method: meth4,
+                args: Vec::new(),
+            });
+        }
+        let mut evar: String = String::new();
+        let mut efld: String = String::new();
+        let mut eidx: u32 = 0;
+        if let Expr::ElemField { var, idx, field } = &place {
+            evar = var.clone();
+            eidx = *idx;
+            efld = field.clone();
+        }
+        if !evar.is_empty() && !efld.is_empty() {
+            let meth5: String = if is_mut {
+                format!("\u{1}addrEFm:{}:{}:{}", evar, efld, eidx)
+            } else {
+                format!("\u{1}addrEF:{}:{}:{}", evar, efld, eidx)
+            };
+            return Ok(Expr::MethodCall {
+                var: evar,
+                method: meth5,
+                args: Vec::new(),
+            });
+        }
+        let mut dvar: String = String::new();
+        let mut dfld: String = String::new();
+        let mut didx: u32 = 0;
+        let mut dsub: String = String::new();
+        if let Expr::FieldElemField { var, field, idx, subfield } = &place {
+            dvar = var.clone();
+            dfld = field.clone();
+            didx = *idx;
+            dsub = subfield.clone();
+        }
+        if !dvar.is_empty() && !dfld.is_empty() && !dsub.is_empty() {
+            let meth6: String = if is_mut {
+                format!("\u{1}addrFFm:{}:{}:{}:{}", dvar, dfld, didx, dsub)
+            } else {
+                format!("\u{1}addrFF:{}:{}:{}:{}", dvar, dfld, didx, dsub)
+            };
+            return Ok(Expr::MethodCall {
+                var: dvar,
+                method: meth6,
+                args: Vec::new(),
+            });
+        }
+        Err(self.err_here(
+            "addr_of!/addr_of_mut!: derzeit nur variablen, struct-felder, vec-/feld-indizes und element-felder unterstuetzt",
+        ))
+    }
+
+    fn first_generic_ty_name(&self) -> String {
+        let mut out: String = String::new();
+        let mut depth: i32 = 0;
+        let mut i: usize = self.pos;
+        let lim: usize = self.pos + 32;
+        while i < self.toks.len() && i < lim {
+            let t0: TokPos = self.toks[i].clone();
+            match t0.tok {
+                Tok::Ident(n) => {
+                    if depth == 0 {
+                        out = n.clone();
+                    }
+                }
+                Tok::Punct(Punct::Lt) => depth += 1,
+                Tok::Punct(Punct::Gt) => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                }
+                Tok::Punct(Punct::Comma) => {
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                Tok::Punct(Punct::PathSep) => {}
+                Tok::Punct(Punct::Amp) => {}
+                _ => {}
+            }
+            i += 1;
+        }
+        out
+    }
+
+    fn suffix_literal_expr(&mut self, e: Expr, ty: Ty) -> Expr {
+        let mut out: Expr = e.clone();
+        if let Expr::IntLit { value, suffix } = &e {
+            if *suffix == Ty::Unit {
+                out = Expr::IntLit {
+                    value: *value,
+                    suffix: ty,
+                };
+            }
+        } else if let Expr::FloatLit { value, suffix } = &e {
+            if *suffix == Ty::Unit {
+                out = Expr::FloatLit {
+                    value: *value,
+                    suffix: ty,
+                };
+            }
+        } else if let Expr::Unary { op, expr } = &e {
+            let inner: Expr = self.exprs[*expr as usize].clone();
+            let ni: Expr = self.suffix_literal_expr(inner, ty);
+            let nid: u32 = self.px(ni);
+            let op0: UnOp = *op;
+            out = Expr::Unary {
+                op: op0,
+                expr: nid,
+            };
+        }
+        out
+    }
+
     fn parse_primary_ident(
         &mut self,
         name: String,
@@ -18672,6 +19307,9 @@ impl Parser {
                 value: off,
                 suffix: Ty::Unit,
             });
+        }
+        if (name == "addr_of" || name == "addr_of_mut") && self.is_punct(Punct::Not) {
+            return self.parse_addr_of_macro(name == "addr_of_mut");
         }
         let entry_pos: usize = self.pos;
         if name == "async" {
@@ -19114,9 +19752,14 @@ impl Parser {
             });
         }
         let mut tf_name: String = String::new();
+        let mut tf_src_ty: Ty = Ty::Unit;
         if self.is_punct(Punct::PathSep) && self.peek_punct(1) == Some(Punct::Lt) {
             self.bump();
             self.bump();
+            let tf_first: String = self.first_generic_ty_name();
+            if let Some(tfi) = parse_type_name(&tf_first) {
+                tf_src_ty = tfi;
+            }
             let mut cvals: Vec<i64> = Vec::new();
             let mut is_int: bool = false;
             if let Some(Tok::Int(v, _)) = self.tok_at(self.pos) {
@@ -19253,6 +19896,11 @@ impl Parser {
                     }
                 }
             }
+            if (name == "transmute" || cname == "transmute") && tf_src_ty != Ty::Unit && args.len() == 1 {
+                let a0m: Expr = args[0].clone();
+                let a1m: Expr = self.suffix_literal_expr(a0m, tf_src_ty);
+                args[0] = a1m;
+            }
             return Ok(Expr::Call {
                 name: cname,
                 args,
@@ -19260,10 +19908,15 @@ impl Parser {
         }
         if self.is_punct(Punct::PathSep) {
             let mut segs: Vec<String> = vec![name.clone()];
+            let mut path_src_ty: Ty = Ty::Unit;
             while self.is_punct(Punct::PathSep) {
                 self.bump();
                 if self.is_punct(Punct::Lt) {
                     self.bump();
+                    let tf_first2: String = self.first_generic_ty_name();
+                    if let Some(tfi2) = parse_type_name(&tf_first2) {
+                        path_src_ty = tfi2;
+                    }
                     self.skip_generic_args()?;
                     break;
                 }
@@ -19300,6 +19953,9 @@ impl Parser {
                     value: off,
                     suffix: Ty::Unit,
                 });
+            }
+            if (last_p == "addr_of" || last_p == "addr_of_mut") && self.is_punct(Punct::Not) {
+                return self.parse_addr_of_macro(last_p == "addr_of_mut");
             }
             let mut struct_variant = false;
             if segs.len() >= 2 {
@@ -19429,6 +20085,11 @@ impl Parser {
                 self.expect_punct(Punct::RParen, "')'")?;
             }
             let last = segs.last().cloned().unwrap_or_default();
+            if last == "transmute" && path_src_ty != Ty::Unit && args.len() == 1 {
+                let a0p: Expr = args[0].clone();
+                let a1p: Expr = self.suffix_literal_expr(a0p, path_src_ty);
+                args[0] = a1p;
+            }
             if has_args && args.len() == 1 && (last == "size_of_val" || last == "align_of_val") {
                 let mut vn: String = String::new();
                 let a0v: Expr = args[0].clone();
@@ -19524,7 +20185,10 @@ impl Parser {
             }
             if segs.len() == 2 {
                 let call_name = format!("{}::{}", segs[0], segs[1]);
-                if call_name == "Duration::ZERO" {
+                if call_name == "Duration::ZERO"
+                    || call_name == "Duration::MAX"
+                    || call_name == "SystemTime::UNIX_EPOCH"
+                {
                     return Ok(Expr::Call {
                         name: call_name,
                         args,
@@ -20244,6 +20908,48 @@ impl Parser {
         self.expect_punct(Punct::LParen, "'(' nach matches!")?;
         let inner = self.parse_expr()?;
         self.expect_punct(Punct::Comma, "',' in matches!")?;
+        let mut res_pat: String = String::new();
+        if let Some(Tok::Ident(n)) = self.tok_at(self.pos) {
+            if (n == "Ok" || n == "Err") && self.peek_punct(1) == Some(Punct::LParen) {
+                res_pat = n.clone();
+            }
+        }
+        if !res_pat.is_empty() {
+            self.bump();
+            self.expect_punct(Punct::LParen, "'(' nach Ok/Err")?;
+            let mut bind: String = String::from("_");
+            if matches!(self.tok_at(self.pos), Some(Tok::Ident(_))) {
+                bind = self.ident()?;
+            }
+            self.expect_punct(Punct::RParen, "')' nach Ok/Err")?;
+            let mut guard: Option<Expr> = None;
+            if self.eat_kw(Kw::If) {
+                guard = Some(self.parse_expr()?);
+            }
+            self.expect_punct(Punct::RParen, "')' nach matches!")?;
+            let pat: MatchPat = if res_pat == "Ok" {
+                MatchPat::ResOk(bind)
+            } else {
+                MatchPat::ResErr(bind)
+            };
+            let arm: MatchCallArm = MatchCallArm {
+                pat,
+                guard,
+                body: Vec::new(),
+                val: Some(Expr::BoolLit(true)),
+            };
+            let wild = one_mcall(MatchCallArm {
+                pat: MatchPat::Wild,
+                guard: None,
+                body: Vec::new(),
+                val: Some(Expr::BoolLit(false)),
+            });
+            return Ok(Expr::MatchCall {
+                init: self.px(inner),
+                arms: one_mcall(arm),
+                wild,
+            });
+        }
         if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "Some")
             && self.peek_punct(1) == Some(Punct::LParen)
             && matches!(
@@ -21188,6 +21894,151 @@ impl Parser {
     }
 
     #[allow(unused_assignments)]
+    fn rewrite_split_once_iflet(
+        &mut self,
+        var: &str,
+        field: &str,
+        is_field: bool,
+        method: &str,
+        args: &Vec<Expr>,
+        binds: &Vec<String>,
+        then_body: Vec<Stmt>,
+        else_body: Vec<Stmt>,
+    ) -> Result<Stmt, ParseError> {
+        let mut sep: Expr = args[0].clone();
+        let mut sep_len: Expr = Expr::Unreachable;
+        let mut cvi: i64 = 0;
+        let mut cvi_ok: bool = false;
+        let sep0: Expr = sep.clone();
+        match sep0 {
+            Expr::IntLit { value: cv, .. } => {
+                cvi = cv;
+                cvi_ok = true;
+            }
+            _ => {}
+        }
+        if cvi_ok && cvi >= 0 && cvi < 128 {
+            sep = Expr::StrLit {
+                value: one_char_string(cvi),
+            };
+            sep_len = Expr::IntLit {
+                value: 1,
+                suffix: Ty::Unit,
+            };
+        }
+        match &sep {
+            Expr::StrLit { value } => {
+                sep_len = Expr::IntLit {
+                    value: value.len() as i64,
+                    suffix: Ty::Unit,
+                };
+            }
+            Expr::Var(sv) => {
+                sep_len = Expr::MethodCall {
+                    var: sv.clone(),
+                    method: String::from("len"),
+                    args: Vec::new(),
+                };
+            }
+            _ => {
+                return Err(self.err_here(
+                    "split_once/rsplit_once: trenner muss string-literal oder -variable sein",
+                ))
+            }
+        }
+        let idx_name = format!("\u{1}so{}", self.pos);
+        let zero = self.px(Expr::IntLit {
+            value: 0,
+            suffix: Ty::Unit,
+        });
+        let i1 = self.px(Expr::Var(idx_name.clone()));
+        let mut recv_e: Expr = Expr::Var(var.to_string());
+        if is_field {
+            recv_e = Expr::FieldGet {
+                var: var.to_string(),
+                field: field.to_string(),
+            };
+        }
+        let recv_a = self.px(recv_e.clone());
+        let a_init = Expr::StrSlice {
+            recv: recv_a,
+            start: zero,
+            end: i1,
+        };
+        let i2 = self.px(Expr::Var(idx_name.clone()));
+        let sl = self.px(sep_len);
+        let bstart = self.px(Expr::Binary {
+            op: BinOp::Add,
+            lhs: i2,
+            rhs: sl,
+        });
+        let recv_b = self.px(recv_e);
+        let b_init = Expr::StrSlice {
+            recv: recv_b,
+            start: bstart,
+            end: NO_EXPR,
+        };
+        let mut body2: Vec<Stmt> = Vec::new();
+        body2.push(Stmt::Let {
+            name: binds[0].clone(),
+            mutable: false,
+            ty: Some(Ty::Str),
+            ty_name: None,
+            vec_elem: None,
+            vec_name: String::new(),
+            opt_elem: None,
+            opt_name: String::new(),
+            init: Box::new(a_init),
+            init_has: true,
+        });
+        body2.push(Stmt::Let {
+            name: binds[1].clone(),
+            mutable: false,
+            ty: Some(Ty::Str),
+            ty_name: None,
+            vec_elem: None,
+            vec_name: String::new(),
+            opt_elem: None,
+            opt_name: String::new(),
+            init: Box::new(b_init),
+            init_has: true,
+        });
+        for s0 in then_body.into_iter() {
+            body2.push(s0);
+        }
+        let find_name: String = if method == "rsplit_once" {
+            String::from("rfind")
+        } else {
+            String::from("find")
+        };
+        let mut find_expr: Expr = Expr::Unreachable;
+        if is_field {
+            find_expr = Expr::FieldMethodCall {
+                var: var.to_string(),
+                field: field.to_string(),
+                method: find_name,
+                args: vec![sep.clone()],
+            };
+        } else {
+            find_expr = Expr::MethodCall {
+                var: var.to_string(),
+                method: find_name,
+                args: vec![sep.clone()],
+            };
+        }
+        Ok(Stmt::IfLet {
+            expr: Box::new(find_expr),
+            variant: String::from("Some"),
+            tuple: false,
+            inner_variant: None,
+            tuple_vars: Vec::new(),
+            binds: vec![idx_name],
+            then_body: body2,
+            else_body,
+        })
+    }
+
+    #[allow(unused_assignments)]
     fn parse_if_let(&mut self) -> Result<Stmt, ParseError> {
         self.eat_kw(Kw::If);
         self.expect_kw(Kw::Let, "'let' nach 'if'")?;
@@ -21315,6 +22166,20 @@ impl Parser {
         self.expect_punct(Punct::Assign, "'=' im 'if let'")?;
         let scrut0 = self.parse_expr()?;
         let scrut_expr = self.deref_marker_unwrap(scrut0);
+        let mut scrut_match: Expr = scrut_expr.clone();
+        loop {
+            let mut un0: bool = false;
+            if let Expr::Chain { recv, method, args } = &scrut_match {
+                if (method == "cloned" || method == "copied") && args.is_empty() {
+                    let inner0: Expr = self.ast_of(*recv);
+                    scrut_match = inner0;
+                    un0 = true;
+                }
+            }
+            if !un0 {
+                break;
+            }
+        }
         let mut then_body = self.parse_block_tail(true)?;
         let mut else_body: Vec<Stmt> = Vec::new();
         if self.eat_kw(Kw::Else) {
@@ -21334,122 +22199,32 @@ impl Parser {
         }
         if tuple {
             if tuple_vars.is_empty() && binds.len() == 2 {
-                if let Expr::MethodCall { var, method, args } = &scrut_expr {
+                if let Expr::MethodCall { var, method, args } = &scrut_match {
                     if (method == "split_once" || method == "rsplit_once") && args.len() == 1 {
-                        let mut sep: Expr = args[0].clone();
-                        let mut sep_len: Expr = Expr::Unreachable;
-                        let mut cvi: i64 = 0;
-                        let mut cvi_ok: bool = false;
-                        let sep0: Expr = sep.clone();
-                        match sep0 {
-                            Expr::IntLit { value: cv, .. } => {
-                                cvi = cv;
-                                cvi_ok = true;
-                            }
-                            _ => {}
-                        }
-                        if cvi_ok && cvi >= 0 && cvi < 128 {
-                            sep = Expr::StrLit {
-                                value: one_char_string(cvi),
-                            };
-                            sep_len = Expr::IntLit {
-                                value: 1,
-                                suffix: Ty::Unit,
-                            };
-                        }
-                        match &sep {
-                            Expr::StrLit { value } => {
-                                sep_len = Expr::IntLit {
-                                    value: value.len() as i64,
-                                    suffix: Ty::Unit,
-                                };
-                            }
-                            Expr::Var(sv) => {
-                                sep_len = Expr::MethodCall {
-                                    var: sv.clone(),
-                                    method: String::from("len"),
-                                    args: Vec::new(),
-                                };
-                            }
-                            _ => {
-                                return Err(self.err_here(
-                                    "split_once/rsplit_once: trenner muss string-literal oder -variable sein",
-                                ))
-                            }
-                        }
-                        let idx_name = format!("\u{1}so{}", self.pos);
-                        let zero = self.px(Expr::IntLit {
-                            value: 0,
-                            suffix: Ty::Unit,
-                        });
-                        let i1 = self.px(Expr::Var(idx_name.clone()));
-                        let recv_a = self.px(Expr::Var(var.clone()));
-                        let a_init = Expr::StrSlice {
-                            recv: recv_a,
-                            start: zero,
-                            end: i1,
-                        };
-                        let i2 = self.px(Expr::Var(idx_name.clone()));
-                        let sl = self.px(sep_len);
-                        let bstart = self.px(Expr::Binary {
-                            op: BinOp::Add,
-                            lhs: i2,
-                            rhs: sl,
-                        });
-                        let recv_b = self.px(Expr::Var(var.clone()));
-                        let b_init = Expr::StrSlice {
-                            recv: recv_b,
-                            start: bstart,
-                            end: NO_EXPR,
-                        };
-                        let mut body2: Vec<Stmt> = Vec::new();
-                        body2.push(Stmt::Let {
-                            name: binds[0].clone(),
-                            mutable: false,
-                            ty: Some(Ty::Str),
-                            ty_name: None,
-                            vec_elem: None,
-                            vec_name: String::new(),
-                            opt_elem: None,
-                            opt_name: String::new(),
-                            init: Box::new(a_init),
-                            init_has: true,
-                        });
-                        body2.push(Stmt::Let {
-                            name: binds[1].clone(),
-                            mutable: false,
-                            ty: Some(Ty::Str),
-                            ty_name: None,
-                            vec_elem: None,
-                            vec_name: String::new(),
-                            opt_elem: None,
-                            opt_name: String::new(),
-                            init: Box::new(b_init),
-                            init_has: true,
-                        });
-                        for s0 in then_body.into_iter() {
-                            body2.push(s0);
-                        }
-                        let find_name: String = if method == "rsplit_once" {
-                            String::from("rfind")
-                        } else {
-                            String::from("find")
-                        };
-                        let find_expr = Expr::MethodCall {
-                            var: var.clone(),
-                            method: find_name,
-                            args: vec![sep],
-                        };
-                        return Ok(Stmt::IfLet {
-                            expr: Box::new(find_expr),
-                            variant: String::from("Some"),
-                            tuple: false,
-                            inner_variant: None,
-                            tuple_vars: Vec::new(),
-                            binds: vec![idx_name],
-                            then_body: body2,
+                        return self.rewrite_split_once_iflet(
+                            var,
+                            "",
+                            false,
+                            method,
+                            args,
+                            &binds,
+                            then_body,
                             else_body,
-                        });
+                        );
+                    }
+                }
+                if let Expr::FieldMethodCall { var, field, method, args } = &scrut_match {
+                    if (method == "split_once" || method == "rsplit_once") && args.len() == 1 {
+                        return self.rewrite_split_once_iflet(
+                            var,
+                            field,
+                            true,
+                            method,
+                            args,
+                            &binds,
+                            then_body,
+                            else_body,
+                        );
                     }
                 }
             }
@@ -21620,6 +22395,11 @@ impl Parser {
         if self.int_match_call_ahead() {
             return false;
         }
+        if matches!(self.tok_at(self.pos), Some(Tok::Ident(n)) if n == "None")
+            && matches!(self.tok_at(self.pos + 1), Some(Tok::Punct(Punct::LBrace)))
+        {
+            return true;
+        }
         let mut i = self.pos;
         if !matches!(self.tok_at(i), Some(Tok::Ident(_))) {
             return false;
@@ -21739,7 +22519,267 @@ impl Parser {
         Ok(MatchPat::SomeLit(self.px(slv)))
     }
 
-    fn parse_match_call_expr(&mut self) -> Result<Expr, ParseError> {
+    fn mcall_arms_to_marm(
+        &mut self,
+        arms: &Vec<MatchCallArm>,
+        wild: &Vec<MatchCallArm>,
+    ) -> Result<(Vec<MArm>, Vec<MArm>), ParseError> {
+        let mut out: Vec<MArm> = Vec::new();
+        let mut wout: Vec<MArm> = Vec::new();
+        let mut i: usize = 0;
+        while i < arms.len() {
+            let arm: MatchCallArm = arms[i].clone();
+            i += 1;
+            let mut ma: MArm = MArm {
+                at_bind: String::new(),
+                variant: String::new(),
+                inner: None,
+                binds: Vec::new(),
+                guard: arm.guard.clone(),
+                body: arm.body.clone(),
+                val: arm.val.clone(),
+            };
+            match &arm.pat {
+                crate::ast::MatchPat::Wild => {
+                    wout.push(MArm {
+                        at_bind: String::new(),
+                        variant: String::new(),
+                        inner: None,
+                        binds: Vec::new(),
+                        guard: arm.guard.clone(),
+                        body: arm.body.clone(),
+                        val: arm.val.clone(),
+                    });
+                    continue;
+                }
+                crate::ast::MatchPat::NonePat => {
+                    ma.variant = String::from("None");
+                }
+                crate::ast::MatchPat::SomeBind(x) => {
+                    ma.variant = String::from("Some");
+                    ma.binds.push(x.clone());
+                }
+                crate::ast::MatchPat::SomeEnum { variant, binds } => {
+                    ma.variant = String::from("Some");
+                    ma.inner = Some(variant.clone());
+                    ma.binds = binds.clone();
+                }
+                crate::ast::MatchPat::SomeLit(id) => {
+                    let lit: Expr = self.ast_of(*id);
+                    let synth: String = format!("\u{1}olp{}", self.synth_name);
+                    self.synth_name = format!("{}x", self.synth_name);
+                    let lhs_id: u32 = self.px(Expr::Var(synth.clone()));
+                    let rhs_id: u32 = self.px(lit);
+                    let cid: u32 = self.px(Expr::Binary {
+                        op: BinOp::Eq,
+                        lhs: lhs_id,
+                        rhs: rhs_id,
+                    });
+                    let mut gid: u32 = cid;
+                    if let Some(og) = &arm.guard {
+                        let ogc: Expr = og.clone();
+                        let og_id: u32 = self.px(ogc);
+                        gid = self.px(Expr::Binary {
+                            op: BinOp::And,
+                            lhs: cid,
+                            rhs: og_id,
+                        });
+                    }
+                    ma.variant = String::from("Some");
+                    ma.binds.push(synth);
+                    ma.guard = Some(self.ast_of(gid));
+                }
+                crate::ast::MatchPat::SomeEnumNested { .. } => {
+                    return Err(self.err_here(
+                        "literal Option-scrutinee: verschachteltes Some(..)-muster nicht unterstuetzt",
+                    ));
+                }
+                crate::ast::MatchPat::ResOk(_) | crate::ast::MatchPat::ResErr(_) => {
+                    return Err(self.err_here(
+                        "literal Option-scrutinee: Ok/Err-muster nicht unterstuetzt",
+                    ));
+                }
+            }
+            out.push(ma);
+        }
+        let mut wi: usize = 0;
+        while wi < wild.len() {
+            let arm: MatchCallArm = wild[wi].clone();
+            wi += 1;
+            wout.push(MArm {
+                at_bind: String::new(),
+                variant: String::new(),
+                inner: None,
+                binds: Vec::new(),
+                guard: arm.guard.clone(),
+                body: arm.body.clone(),
+                val: arm.val.clone(),
+            });
+        }
+        Ok((out, wout))
+    }
+
+    fn none_arm_expr(&mut self, arm: &MatchCallArm) -> Expr {
+        let mut b: Vec<Stmt> = arm.body.clone();
+        if let Some(v) = &arm.val {
+            b.push(Stmt::Tail { expr: Box::new(v.clone()) });
+        }
+        Expr::Block { body: b }
+    }
+
+    fn build_none_selected(
+        &mut self,
+        cands: &Vec<MatchCallArm>,
+    ) -> Result<Expr, ParseError> {
+        let mut acc: Option<Expr> = None;
+        let mut i: usize = cands.len();
+        while i > 0 {
+            i -= 1;
+            let arm: MatchCallArm = cands[i].clone();
+            if arm.guard.is_none() {
+                acc = Some(self.none_arm_expr(&arm));
+                continue;
+            }
+            let mut tb: Vec<Stmt> = arm.body.clone();
+            if let Some(v) = &arm.val {
+                tb.push(Stmt::Tail { expr: Box::new(v.clone()) });
+            }
+            let aex: Expr = match acc {
+                Some(a0) => a0,
+                None => Expr::Unreachable,
+            };
+            let mut eb: Vec<Stmt> = Vec::new();
+            eb.push(Stmt::Tail { expr: Box::new(aex) });
+            let mut gg: Expr = Expr::BoolLit(true);
+            if let Some(g0) = &arm.guard {
+                let gc: Expr = g0.clone();
+                gg = gc;
+            }
+            let cid: u32 = self.px(gg);
+            acc = Some(Expr::If {
+                cond: cid,
+                then_block: tb,
+                else_block: eb,
+                else_has: true,
+            });
+        }
+        match acc {
+            Some(x) => Ok(x),
+            None => Err(self.err_here("match None: None- oder _-arm fehlt")),
+        }
+    }
+
+    fn desugar_mcall_optlit(
+        &mut self,
+        init_id: u32,
+        arms: Vec<MatchCallArm>,
+        wild: Vec<MatchCallArm>,
+        as_stmt: bool,
+    ) -> Result<Expr, ParseError> {
+        let init_e: Expr = self.ast_of(init_id);
+        if let Expr::OptLit { some, .. } = &init_e {
+            if !*some {
+                let mut cands: Vec<MatchCallArm> = Vec::new();
+                let mut ci: usize = 0;
+                while ci < arms.len() {
+                    let a0: MatchCallArm = arms[ci].clone();
+                    if matches!(a0.pat, MatchPat::NonePat) || matches!(a0.pat, MatchPat::Wild) {
+                        cands.push(a0);
+                    }
+                    ci += 1;
+                }
+                let mut cw: usize = 0;
+                while cw < wild.len() {
+                    let a0: MatchCallArm = wild[cw].clone();
+                    if matches!(a0.pat, MatchPat::NonePat) || matches!(a0.pat, MatchPat::Wild) {
+                        cands.push(a0);
+                    }
+                    cw += 1;
+                }
+                return self.build_none_selected(&cands);
+            }
+            let (ma, mw) = self.mcall_arms_to_marm(&arms, &wild)?;
+            let tmp: String = format!("\u{1}ol{}", self.synth_name);
+            self.synth_name = format!("{}x", self.synth_name);
+            let letst: Stmt = Stmt::Let {
+                name: tmp.clone(),
+                mutable: false,
+                ty: None,
+                ty_name: None,
+                vec_elem: None,
+                vec_name: String::new(),
+                opt_elem: None,
+                opt_name: String::new(),
+                init: Box::new(init_e),
+                init_has: true,
+            };
+            if as_stmt {
+                let mut s_arms: Vec<Arm> = Vec::new();
+                let mut ai: usize = 0;
+                while ai < ma.len() {
+                    let m0: MArm = ma[ai].clone();
+                    let mut body: Vec<Stmt> = m0.body.clone();
+                    if let Some(v0) = &m0.val {
+                        body.push(Stmt::Tail { expr: Box::new(v0.clone()) });
+                    }
+                    let mut var0: Option<String> = None;
+                    if !m0.variant.is_empty() {
+                        var0 = Some(m0.variant.clone());
+                    }
+                    s_arms.push(Arm {
+                        variant: var0,
+                        inner: m0.inner.clone(),
+                        at_bind: m0.at_bind.clone(),
+                        binds: m0.binds.clone(),
+                        guard: m0.guard.clone(),
+                        body,
+                    });
+                    ai += 1;
+                }
+                let mut wi: usize = 0;
+                while wi < mw.len() {
+                    let m0: MArm = mw[wi].clone();
+                    let mut body: Vec<Stmt> = m0.body.clone();
+                    if let Some(v0) = &m0.val {
+                        body.push(Stmt::Tail { expr: Box::new(v0.clone()) });
+                    }
+                    s_arms.push(Arm {
+                        variant: None,
+                        inner: None,
+                        at_bind: String::new(),
+                        binds: Vec::new(),
+                        guard: m0.guard.clone(),
+                        body,
+                    });
+                    wi += 1;
+                }
+                let mst: Stmt = Stmt::Match {
+                    scrutinee: tmp,
+                    field: None,
+                    arms: s_arms,
+                };
+                return Ok(Expr::Block {
+                    body: vec![letst, mst],
+                });
+            }
+            let me: Expr = Expr::MatchE {
+                scrutinee: tmp,
+                field: None,
+                arms: ma,
+                wild: mw,
+            };
+            return Ok(Expr::Block {
+                body: vec![letst, Stmt::Tail { expr: Box::new(me) }],
+            });
+        }
+        Ok(Expr::MatchCall {
+            init: init_id,
+            arms,
+            wild,
+        })
+    }
+
+    fn parse_match_call_expr(&mut self, as_stmt: bool) -> Result<Expr, ParseError> {
         let init0 = self.parse_expr()?;
         let init = self.deref_marker_unwrap(init0);
         self.expect_punct(Punct::LBrace, "'{' nach match-scrutinee")?;
@@ -21787,11 +22827,8 @@ impl Parser {
             }
             self.eat_punct(Punct::Comma);
         }
-        Ok(Expr::MatchCall {
-            init: self.px(init),
-            arms,
-            wild,
-        })
+        let init_id: u32 = self.px(init);
+        self.desugar_mcall_optlit(init_id, arms, wild, as_stmt)
     }
 
     fn arm_attr_start(&self, mut i: usize) -> usize {
@@ -22835,6 +23872,48 @@ impl Parser {
         })
     }
 
+    fn some_inner_ahead(&self) -> bool {
+        if !self.is_punct(Punct::LParen) {
+            return false;
+        }
+        if !matches!(self.tok_at(self.pos + 1), Some(Tok::Ident(_))) {
+            return false;
+        }
+        if self.peek_punct(2) != Some(Punct::PathSep) {
+            return false;
+        }
+        true
+    }
+
+    fn parse_some_inner_alt(&mut self) -> Result<MatchAlt, ParseError> {
+        self.expect_punct(Punct::LParen, "'(' nach Some")?;
+        let mut segs: Vec<String> = Vec::new();
+        segs.push(self.ident()?);
+        while self.is_punct(Punct::PathSep) {
+            self.bump();
+            segs.push(self.ident()?);
+        }
+        if segs.len() < 2 {
+            return Err(self.err_here("inneres enum-muster braucht 'Enum::Variante'"));
+        }
+        let variant: String = segs[segs.len() - 1].clone();
+        let mut binds: Vec<String> = Vec::new();
+        if self.is_punct(Punct::LParen) {
+            binds = self.parse_binds()?;
+        }
+        if self.is_punct(Punct::LBrace) {
+            return Err(self.err_here(
+                "struct-variante im Some(...)-muster nicht unterstützt",
+            ));
+        }
+        self.expect_punct(Punct::RParen, "')' nach Some(...)-muster")?;
+        Ok(MatchAlt {
+            variant: String::from("Some"),
+            inner: Some(variant),
+            binds,
+        })
+    }
+
     fn parse_match_common(
         &mut self,
     ) -> Result<(String, Option<String>, Vec<MatchArmGroup>), ParseError> {
@@ -22887,6 +23966,10 @@ impl Parser {
             let mut whole_bind: Option<String> = None;
             if pname == "_" {
                 binds = self.parse_binds()?;
+            } else if pname == "Some" && self.some_inner_ahead() {
+                let alt0 = self.parse_some_inner_alt()?;
+                binds = alt0.binds.clone();
+                alts.push(alt0);
             } else if pname == "Some"
                 || pname == "None"
                 || pname == "Ok"
@@ -23108,6 +24191,7 @@ impl Parser {
                 names: nb,
                 mutable: false,
                 init: Box::new(Expr::Var(synth.clone())),
+                ty_ann: None,
             });
             self.pending_tuple_binds = pre;
             self.expect_punct(Punct::Assign, "'=' im 'if let'")?;
@@ -23136,21 +24220,20 @@ impl Parser {
             self.pending_tuple_binds = Vec::new();
             full_body.extend(pb);
             full_body.extend(tbody);
-            return Ok(Expr::MatchCall {
-                init: self.px(init),
-                arms: vec![MatchCallArm {
-                    pat: MatchPat::SomeBind(synth),
-                    guard: None,
-                    body: full_body,
-                    val: tval,
-                }],
-                wild: one_mcall(MatchCallArm {
-                    pat: MatchPat::Wild,
-                    guard: None,
-                    body: ebody,
-                    val: eval,
-                }),
+            let init_id: u32 = self.px(init);
+            let arms_v: Vec<MatchCallArm> = vec![MatchCallArm {
+                pat: MatchPat::SomeBind(synth),
+                guard: None,
+                body: full_body,
+                val: tval,
+            }];
+            let wild_v: Vec<MatchCallArm> = one_mcall(MatchCallArm {
+                pat: MatchPat::Wild,
+                guard: None,
+                body: ebody,
+                val: eval,
             });
+            return self.desugar_mcall_optlit(init_id, arms_v, wild_v, false);
         }
         let pat = self.if_let_pat_after_some()?;
         self.expect_punct(Punct::RParen, "')' nach Some")?;
@@ -23175,21 +24258,20 @@ impl Parser {
                 take_arm_tail(&mut ebody, &mut eval);
             }
         }
-        Ok(Expr::MatchCall {
-            init: self.px(init),
-            arms: vec![MatchCallArm {
-                pat,
-                guard: None,
-                body: tbody,
-                val: tval,
-            }],
-            wild: one_mcall(MatchCallArm {
-                pat: MatchPat::Wild,
-                guard: None,
-                body: ebody,
-                val: eval,
-            }),
-        })
+        let init_id: u32 = self.px(init);
+        let arms_v: Vec<MatchCallArm> = vec![MatchCallArm {
+            pat,
+            guard: None,
+            body: tbody,
+            val: tval,
+        }];
+        let wild_v: Vec<MatchCallArm> = one_mcall(MatchCallArm {
+            pat: MatchPat::Wild,
+            guard: None,
+            body: ebody,
+            val: eval,
+        });
+        self.desugar_mcall_optlit(init_id, arms_v, wild_v, false)
     }
 
     fn parse_if_expr(&mut self) -> Result<Expr, ParseError> {

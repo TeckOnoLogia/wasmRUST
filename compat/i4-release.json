@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "i4-release-verify",
-  "generated": "2026-12-11T19:38:58.581Z",
+  "generated": "2026-12-18T20:51:13.634Z",
   "dir": "release",
   "checks": {
     "datei_manifest.json": true,
@@ -11,7 +11,7 @@
     "datei_ATTESTATION.json": true,
     "datei_LICENSE": true,
     "sha256sums": true,
-    "version_stimmig": true,
+    "version_stimmig": false,
     "sbom_pakete": true,
     "attestation_unsigniert": true,
     "attestation_bindet_checksums": true,
@@ -25,6 +25,8 @@
     "cross_artifacts": true,
     "ci_workflows": true
   },
-  "problems": [],
-  "ok": true
+  "problems": [
+    "versions differ from VERSION"
+  ],
+  "ok": false
 }
