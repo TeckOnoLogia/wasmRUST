@@ -47,6 +47,25 @@ fn take_arm_tail(b: &mut Vec<Stmt>, val: &mut Option<Expr>) {
     }
 }
 
+fn inspect_wrap_true(ob: Expr) -> Expr {
+    let mut stmts: Vec<Stmt> = Vec::new();
+    if let Expr::Block { body: bs } = &ob {
+        stmts = bs.clone();
+    } else {
+        stmts.push(Stmt::Expr { expr: Box::new(ob) });
+    }
+    if stmts.len() > 0 {
+        let mut te: Expr = Expr::Unreachable;
+        let has_t: bool = split_last_tail(&stmts, &mut te);
+        if has_t {
+            stmts.truncate(stmts.len() - 1);
+            stmts.push(Stmt::Expr { expr: Box::new(te) });
+        }
+    }
+    stmts.push(Stmt::Tail { expr: Box::new(Expr::BoolLit(true)) });
+    Expr::Block { body: stmts }
+}
+
 fn drop_last(b: &mut Vec<Stmt>) {
     let n: usize = b.len();
     if n == 0 {
@@ -14777,6 +14796,7 @@ impl Parser {
         ok
     }
 
+    #[allow(unused_assignments)]
     fn parse_hm_tail(&mut self, ordered: bool) -> Result<String, ParseError> {
         let mut mapname: String = String::from("HashMap");
         if ordered {
@@ -14787,11 +14807,20 @@ impl Parser {
         if k.is_empty() {
             return Err(self.err_here("map-key erwartet"));
         }
-        if k != "String" && k != "str" {
-            return Err(self.err_here("map-key nur 'String'"));
+        let mut ktag: String = String::new();
+        if k == "String" || k == "str" {
+            ktag = String::new();
+        } else if k == "i32" || k == "u32" || k == "usize" || k == "isize" {
+            ktag = String::from("k32_");
+        } else if k == "i64" || k == "u64" {
+            ktag = String::from("k64_");
+        } else if k == "bool" {
+            ktag = String::from("kb_");
+        } else {
+            return Err(self.err_here("map-key nur 'String', i32/i64 oder bool"));
         }
         self.bump();
-        let cmsg: String = format!("',' in {mapname}<String, V>");
+        let cmsg: String = format!("',' in {mapname}<K, V>");
         self.expect_punct(Punct::Comma, &cmsg)?;
         let v: String = self.peek_ident();
         if v.is_empty() {
@@ -14799,11 +14828,11 @@ impl Parser {
         }
         let vname = hm_value_name(&v);
         self.bump();
-        let gmsg: String = format!("'>' in {mapname}<String, V>");
+        let gmsg: String = format!("'>' in {mapname}<K, V>");
         self.expect_punct(Punct::Gt, &gmsg)?;
-        let mut hn: String = format!("__hm_{vname}");
+        let mut hn: String = format!("__hm_{ktag}{vname}");
         if ordered {
-            hn = format!("__bt_{vname}");
+            hn = format!("__bt_{ktag}{vname}");
         }
         self.push_hm_entry(hn.clone());
         Ok(hn)
@@ -14862,22 +14891,45 @@ impl Parser {
         });
     }
 
+    #[allow(unused_assignments)]
     fn parse_hs_tail(&mut self, ordered: bool) -> Result<String, ParseError> {
+        let mut setname: String = String::from("HashSet");
+        if ordered {
+            setname = String::from("BTreeSet");
+        }
         self.expect_punct(Punct::Lt, "'<'")?;
         let k: String = self.peek_ident();
         if k.is_empty() {
             return Err(self.err_here("set-element erwartet"));
         }
-        if k != "String" && k != "str" {
-            return Err(self.err_here("set-element nur 'String'"));
+        let mut ktag: String = String::new();
+        let mut kty: Ty = Ty::Unit;
+        if k == "String" || k == "str" {
+            kty = Ty::Str;
+        } else if k == "i32" || k == "u32" || k == "usize" || k == "isize" {
+            ktag = String::from("i32");
+            kty = Ty::I32;
+        } else if k == "i64" || k == "u64" {
+            ktag = String::from("i64");
+            kty = Ty::I64;
+        } else if k == "bool" {
+            ktag = String::from("bool");
+            kty = Ty::Bool;
+        } else {
+            return Err(self.err_here("set-element nur 'String', i32/i64 oder bool"));
         }
         self.bump();
-        self.expect_punct(Punct::Gt, "'>' in HashSet<String>")?;
+        let gmsg: String = format!("'>' in {setname}<K>");
+        self.expect_punct(Punct::Gt, &gmsg)?;
         let mut hn: String = String::from("__hs");
         if ordered {
             hn = String::from("__bs");
         }
-        self.push_hs_entry(hn.clone());
+        if !ktag.is_empty() {
+            hn.push('_');
+            hn.push_str(&ktag);
+        }
+        self.push_hs_entry(hn.clone(), kty);
         Ok(hn)
     }
 
@@ -14908,7 +14960,7 @@ impl Parser {
         self.parse_hs_tail(name == "BTreeSet")
     }
 
-    fn push_hs_entry(&mut self, ename: String) {
+    fn push_hs_entry(&mut self, ename: String, kty: Ty) {
         if self
             .synth_structs
             .iter()
@@ -14924,7 +14976,7 @@ impl Parser {
             field_arr: vec![String::new()],
             field_names: Vec::new(),
             field_tys: Vec::new(),
-            fields: vec![("__k".to_string(), Ty::Str)],
+            fields: vec![("__k".to_string(), kty)],
             field_custom: vec![None],
             field_custom_flat: vec![String::new()],
             field_vec: vec![Ty::Unit],
@@ -14943,14 +14995,26 @@ impl Parser {
             if !is_hm || nf != 1 {
                 continue;
             }
-            let vpart: String = name[5..].to_string();
+            let mut rest: String = name[5..].to_string();
+            let mut kty: Ty = Ty::Str;
+            if rest.starts_with("k32_") {
+                kty = Ty::I32;
+                rest = rest[4..].to_string();
+            } else if rest.starts_with("k64_") {
+                kty = Ty::I64;
+                rest = rest[4..].to_string();
+            } else if rest.starts_with("kb_") {
+                kty = Ty::Bool;
+                rest = rest[3..].to_string();
+            }
+            let vpart: String = rest;
             let mut fields: Vec<(String, Ty)> = Vec::new();
             let mut field_custom: Vec<Option<String>> = Vec::new();
             let mut field_vec: Vec<Ty> = Vec::new();
             let mut field_vec_name: Vec<String> = Vec::new();
             let mut field_opt_elem: Vec<Ty> = Vec::new();
             let mut field_opt_name: Vec<String> = Vec::new();
-            fields.push(("__k".to_string(), Ty::Str));
+            fields.push(("__k".to_string(), kty));
             field_custom.push(None);
             field_vec.push(Ty::Unit);
             field_vec_name.push(String::new());
@@ -18283,6 +18347,9 @@ impl Parser {
             if dot_meth {
                 self.bump();
                 let mut method = self.ident()?;
+                if method == "split_ascii_whitespace" {
+                    method = String::from("split_whitespace");
+                }
                 if method == "parse"
                     && self.is_punct(Punct::PathSep)
                     && self.peek_punct(1) == Some(Punct::Lt)
@@ -18358,6 +18425,19 @@ impl Parser {
                 }
                 if !collapsed {
                     self.map_char_pattern_args(&method, &mut args);
+                    if method == "inspect" && args.len() == 1 {
+                        let a0: Expr = args[0].clone();
+                        if let Expr::Closure { params, tuple, body } = &a0 {
+                            let params2: Vec<String> = params.clone();
+                            let tuple2: bool = *tuple;
+                            let body2: u32 = *body;
+                            let ob: Expr = self.ast_of(body2);
+                            let nb: Expr = inspect_wrap_true(ob);
+                            let nbid: u32 = self.px(nb);
+                            args = vec![Expr::Closure { params: params2, tuple: tuple2, body: nbid }];
+                            method = String::from("filter");
+                        }
+                    }
                     primary = Expr::Chain {
                         recv: self.px(primary),
                         method,
@@ -20194,6 +20274,30 @@ impl Parser {
                         args,
                     });
                 }
+                if has_args && call_name == "Duration::try_from_secs_f64" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_try_secs_f64"),
+                        args,
+                    });
+                }
+                if has_args && call_name == "Duration::try_from_secs_f32" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_try_secs_f32"),
+                        args,
+                    });
+                }
+                if has_args && call_name == "Duration::from_secs_f64" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_from_secs_f64"),
+                        args,
+                    });
+                }
+                if has_args && call_name == "Duration::from_secs_f32" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_from_secs_f32"),
+                        args,
+                    });
+                }
                 let known_method = self.methods.iter().any(|n| *n == call_name);
                 let known_enum = self.enum_names.iter().any(|n| *n == segs[0]);
                 if known_method || (!known_enum && has_args) {
@@ -20270,6 +20374,30 @@ impl Parser {
                     {
                         full = rest;
                     }
+                }
+                if full == "Duration::try_from_secs_f64" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_try_secs_f64"),
+                        args,
+                    });
+                }
+                if full == "Duration::try_from_secs_f32" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_try_secs_f32"),
+                        args,
+                    });
+                }
+                if full == "Duration::from_secs_f64" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_from_secs_f64"),
+                        args,
+                    });
+                }
+                if full == "Duration::from_secs_f32" {
+                    return Ok(Expr::Call {
+                        name: String::from("__wrs_dur_from_secs_f32"),
+                        args,
+                    });
                 }
                 if full == "fs::canonicalize" {
                     self.saw_canonicalize = true;
@@ -20431,6 +20559,9 @@ impl Parser {
                     }
                 }
                 self.expect_punct(Punct::RParen, "')'")?;
+                if field == "split_ascii_whitespace" {
+                    field = String::from("split_whitespace");
+                }
                 self.map_char_pattern_args(&field, &mut args);
                 if field == "components" && args.is_empty() {
                     args.push(Expr::StrLit { value: String::from("/") });
@@ -20439,6 +20570,19 @@ impl Parser {
                         method: String::from("split"),
                         args,
                     });
+                }
+                if field == "inspect" && args.len() == 1 {
+                    let a0: Expr = args[0].clone();
+                    if let Expr::Closure { params, tuple, body } = &a0 {
+                        let params2: Vec<String> = params.clone();
+                        let tuple2: bool = *tuple;
+                        let body2: u32 = *body;
+                        let ob: Expr = self.ast_of(body2);
+                        let nb: Expr = inspect_wrap_true(ob);
+                        let nbid: u32 = self.px(nb);
+                        args = vec![Expr::Closure { params: params2, tuple: tuple2, body: nbid }];
+                        field = String::from("filter");
+                    }
                 }
                 return Ok(Expr::MethodCall {
                     var: name.clone(),
@@ -20481,6 +20625,9 @@ impl Parser {
                         }
                     }
                     self.expect_punct(Punct::RParen, "')'")?;
+                    if nxt == "split_ascii_whitespace" {
+                        nxt = String::from("split_whitespace");
+                    }
                     return Ok(Expr::FieldMethodCall {
                         var: recv,
                         field: last,
@@ -22371,6 +22518,40 @@ impl Parser {
                 ))
             }
             other => {
+                if do_translate {
+                    let tmp = format!("\u{1}ib{}", self.pos);
+                    let let_stmt: Stmt = Stmt::Let {
+                        name: tmp.clone(),
+                        mutable: false,
+                        ty: None,
+                        ty_name: None,
+                        vec_elem: None,
+                        vec_name: String::new(),
+                        opt_elem: None,
+                        opt_name: String::new(),
+                        init: Box::new(other),
+                        init_has: true,
+                    };
+                    let marm = mk_match_arm(
+                        vname.clone(),
+                        binds.clone(),
+                        then_body,
+                        opt_expr(then_has, then_v),
+                    );
+                    let wm = mk_match_arm(
+                        String::new(),
+                        Vec::new(),
+                        else_body,
+                        opt_expr(else_has, else_v),
+                    );
+                    let me = mk_match_e(tmp, None, marm, wm);
+                    let mut blk: Vec<Stmt> = Vec::new();
+                    blk.push(let_stmt);
+                    blk.push(Stmt::Tail { expr: Box::new(me) });
+                    return Ok(Stmt::Tail {
+                        expr: Box::new(Expr::Block { body: blk }),
+                    });
+                }
                 if then_has {
                     then_body.push(Stmt::Tail { expr: Box::new(then_v) });
                 }
@@ -23843,11 +24024,12 @@ impl Parser {
                 self.ident()?;
                 self.expect_punct(Punct::PathSep, "'::' im match-muster")?;
                 let inner = self.ident()?;
+                let ibinds: Vec<String> = self.parse_binds()?;
                 self.expect_punct(Punct::RParen, "')' nach innerem muster")?;
                 return Ok(MatchAlt {
                     variant,
                     inner: Some(inner),
-                    binds: Vec::new(),
+                    binds: ibinds,
                 });
             }
             let binds = self.parse_binds()?;

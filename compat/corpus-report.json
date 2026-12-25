@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18T20:47:27Z",
+  "generated": "2026-12-25T20:51:02Z",
   "total": { "programs": 469, "pass": 469, "fail": 0 },
   "t0_sprache":   { "programs": 297, "pass": 297, "fail": 0 },
   "t1_std":       { "programs": 98, "pass": 98, "fail": 0 },

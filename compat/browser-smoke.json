@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "kind": "browser-smoke",
-  "generated": "2026-12-18T21:07:40.965Z",
+  "generated": "2026-12-25T21:20:44.748Z",
   "browser": {
     "bin": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "cdp": "Chrome/159.0.8154.108",
+    "cdp": "Chrome/159.0.8154.113",
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
   },
   "sample": {
@@ -17,15 +17,15 @@
   },
   "compiler": {
     "path": "./dist/compiler.wasm",
-    "bytes": 24988943,
-    "gzipBytes": 3875761,
+    "bytes": 27830644,
+    "gzipBytes": 4309633,
     "budgetGzipBytes": 16777216,
     "ok": true
   },
   "build": {
     "wasmBytes": 659,
-    "buildMs": 1638.1999999997206,
-    "compileMs": 1501.7000000001863,
+    "buildMs": 1818.2999999998137,
+    "compileMs": 1668.6000000000931,
     "budgetMs": 5000,
     "ok": true,
     "progressPhases": [
@@ -75,7 +75,7 @@
     "downloadName": "editor-result.wasm",
     "hasBlobUrl": true,
     "editorBytes": 68,
-    "buildMs": 954.9000000003725
+    "buildMs": 1003.0999999996275
   },
   "upload": {
     "ok": true,
@@ -116,7 +116,7 @@
     "skipped": false,
     "inputBytes": 2328,
     "wasmBytes": 2894,
-    "compileMs": 804.9000000003725,
+    "compileMs": 881.3999999999069,
     "initialBytes": 67108864,
     "peakBytes": 67108864,
     "run5": 2161,
@@ -134,7 +134,7 @@
     "ok": true,
     "status": "done",
     "run5": 11,
-    "compileMs": 2.8999999999068677,
+    "compileMs": 3.5,
     "initialBytes": 67108864,
     "peakBytes": 67108864,
     "wasmBytes": 484,
@@ -163,8 +163,8 @@
     "ok": true,
     "status": "done",
     "run5": 11,
-    "compiler": "http://127.0.0.1:49742/dist/compiler.wasm (23.8 MB)",
-    "runner": "http://127.0.0.1:49742/dist/wasmrust.js",
+    "compiler": "http://127.0.0.1:49815/dist/compiler.wasm (26.5 MB)",
+    "runner": "http://127.0.0.1:49815/dist/wasmrust.js",
     "extrasOk": true,
     "error": null
   },
@@ -172,8 +172,8 @@
     "ok": true,
     "status": "done",
     "run5": 11,
-    "compiler": "http://127.0.0.1:49743/repo/dist/compiler.wasm (23.8 MB)",
-    "runner": "http://127.0.0.1:49743/repo/dist/wasmrust.js",
+    "compiler": "http://127.0.0.1:49816/repo/dist/compiler.wasm (26.5 MB)",
+    "runner": "http://127.0.0.1:49816/repo/dist/wasmrust.js",
     "extrasOk": true,
     "error": null
   },

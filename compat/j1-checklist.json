@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j1-checklist",
-  "generated": "2026-12-18T20:50:50.837Z",
+  "generated": "2026-12-25T20:54:14.456Z",
   "release": "1.100.0",
   "goal_synced": true,
   "suites": {
@@ -19,7 +19,7 @@
     "iterators": 22,
     "patterns": 11,
     "rc_cell": 9,
-    "regressions": 786,
+    "regressions": 893,
     "rust100_compare": 1,
     "self_translation": 3,
     "selfhost": 10,
@@ -31,8 +31,8 @@
     "e2e": 56
   },
   "mapping": {
-    "compiler_tests": 1156,
-    "compiler_passed": 1145,
+    "compiler_tests": 1263,
+    "compiler_passed": 1252,
     "compiler_ignored": 11,
     "language_suites": [
       "iterators",
@@ -47,7 +47,7 @@
       "generics",
       "rc_cell"
     ],
-    "language_tests": 1103,
+    "language_tests": 1210,
     "infrastructure_tests": 53,
     "unmapped_compiler_tests": 0
   },

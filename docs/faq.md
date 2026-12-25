@@ -8,10 +8,10 @@ production path). It can compile itself (fixpoint).
 
 ## Is this already 1.0?
 
-No. The current state is an **Early Preview** (v2.909). T0/T1 are
+No. The current state is an **Early Preview** (v3.014). T0/T1 are
 production-usable; T2/T3 and native signing are being expanded. The
 goal.md metric is at **51.8% "done" / 75.9% weighted** (as of
-v2.909); this is deliberately counted conservatively (whole work packages).
+v3.014); this is deliberately counted conservatively (whole work packages).
 (`goal.md` is internal and not part of this public snapshot.)
 
 ## When is the next public snapshot?

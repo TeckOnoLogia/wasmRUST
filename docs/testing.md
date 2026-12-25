@@ -186,10 +186,10 @@ checks `c2 == c3`:
 cargo +1.100.0 test -p compiler --test selfhost selfhost_fixpoint -- --ignored --nocapture
 ```
 
-As of v2.909: fixpoint **24,988,267 B / 74.1 s** in the release profile
-(c2==c3; c1 24,988,943); selfhost `whole` **24,983,286 B**; guest
-**974/1293 MiB** (reserve ~755 MiB). The dist artifact is
-**24,988,943 B** (SHA `f953a87c…`). The fixpoint is the strongest
+As of v3.014: fixpoint **27,829,960 B / 81.9 s** in the release profile
+(c2==c3; c1 27,830,644); selfhost `whole` **27,824,987 B**; guest
+**228/1098/1444 MiB** (reserve ~604 MiB). The dist artifact is
+**27,830,644 B** (SHA `1d5d8482…`). The fixpoint is the strongest
 proof that the compiler masters its own subset.
 
 ## Browser smoke

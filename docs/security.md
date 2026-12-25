@@ -1,6 +1,6 @@
 # Security and reporting
 
-**As of:** v2.909 (2026-12-18) · **Status:** Early Preview
+**As of:** v3.014 (2026-12-18) · **Status:** Early Preview
 
 wasmRUST is a compiler for a defined Rust subset. This document describes the
 security status, the reporting process, and the intentionally accepted limits.

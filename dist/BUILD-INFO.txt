@@ -1,9 +1,9 @@
-version=2.909
-snapshot=2026-12-18
+version=3.014
+snapshot=2026-12-25
 compiler_wasm=compiler.wasm
-compiler_wasm_sha256=f953a87cb16fe0d01b80214d21602c81ec5721f9ef92bff1dddb558fbcb6d8ba
-compiler_wasm_bytes=24988943
+compiler_wasm_sha256=1d5d848225e525c6955fa24a7660c3587dbc0d2b4e7684d642b6137d29007619
+compiler_wasm_bytes=27830644
 runner=wasmrust.js
 runner_sha256=480470ef90818b87f7759fe96c774de8c7817c9b283bb5d18586424bab89466e
-source_newest=2026-12-18 21:36:53
-generated=2026-12-18T22:07:29
+source_newest=2026-12-25 19:36:51
+generated=2026-12-25T22:20:31

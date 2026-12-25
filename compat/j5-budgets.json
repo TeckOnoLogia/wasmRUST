@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "kind": "j5-budgets",
-  "generated": "2026-12-18T20:51:01.068Z",
+  "generated": "2026-12-25T20:54:24.331Z",
   "corpus": 454,
   "checks": {
     "corpus_compile_ms": {
-      "value": 9945,
+      "value": 9580,
       "budget": 60000,
       "ok": true
     },
@@ -26,7 +26,7 @@
       "ok": true
     },
     "guest_peak_mib": {
-      "value": 1293,
+      "value": 1444,
       "budget": 2048,
       "ok": true,
       "source": "compat/arena-stage.json"

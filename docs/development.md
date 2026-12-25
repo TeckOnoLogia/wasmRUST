@@ -173,9 +173,9 @@ A change is done when:
 - `target/wasmrustwasm/compiler.wasm` is rebuilt and `dist/` is updated,
 - no warnings, no PII, no internal notes in public staging.
 
-## Current state (v2.909)
+## Current state (v3.014)
 
-- 1145 tests (gate), rust100+apps **454/454** (405 rust100 + 49 apps),
+- 1252 tests (gate), rust100+apps **454/454** (405 rust100 + 49 apps),
   CLI E2E **56/56**, corpus **469/469** (t0 297, t1 98, t2 59, t3 15),
   compile-fail 157.
 - Apps runner **50/50** (49 corpus apps + internal regression `app_matrix_nested`
@@ -184,6 +184,3979 @@ A change is done when:
   0 FINDING / 6 INFO** (strict green).
 - Prep **294 expected** (269/5/20); T3 vendor **114 cases** (114 green,
   0 open); J2 std **159/159** (4 open).
+- **Named results of Option<Struct>/Option<Enum>::map_or/map_or_else (v3.014):**
+  `let q: Q = o.map_or(Q{..}, |p| Q{..})` and `let q = o.map_or_else(|| Q{..}, |p|
+  Q{..})` now work for struct and enum results in annotated and unannotated lets.
+  Defaults may be literals, variables, clones or blocks with pre-statements
+  (eager for `map_or`, lazy only in the else branch for `map_or_else`); closure
+  block bodies with pre-statements, inline field access
+  (`o.map_or(Q{..}, |p| Q{..}).a`), match closures with enum/struct literals and
+  identity/clone (`|x| x`, `|x| x.clone()`, cross-type variable), `Option<Enum>`
+  results from `Option<Struct>`/`Option<Enum>` as well as chains
+  (`o.clone().map_or(..)`, `o.filter(..).map_or(..)`,
+  `o.iter().find(..).map_or(..)`, `mkp(n).map_or(..)`,
+  `mkp(n).clone().map_or(..)`) are supported. Examples: f1 `2409`/`4064`/`1416`
+  (n=0/5/-3), f2 `261`/`491`/`133`, f3 `1095`/`920`/`1011`, f4 `72`/`87`/`77`,
+  f5 `354`/`639`/`183`. Implementation: new helper `opt_expr_named_typename`
+  (473) determines the named result type (StructLit/EnumLit/Var/Clone/Block
+  tail/If branches/MatchE arms+wild); `try_let_map_or_named` (222) synthesizes an
+  annotated let for unannotated lets; `opt_map_or_named_init` (598) materializes
+  default and closure via `named_value_slots` with `env_mark`/`env_restore` and
+  pending isolation in `Void(If(tag==1))`. Hooks: `check_let_tyname` 2,065 ->
+  2,117 (+52, struct/enum branch), `check_let_unnannotated` 4,156 -> 4,161 (+5),
+  `opt_ad_src_ok` 97 -> 102 (+5, `clone`/`to_owned` transparent for call-root
+  chains). Regression `option_map_or_named_result_rustc_parity` = `2409 261 1095
+  72 354 4064 491 920 87 639 1416 133 1011 77 183` (for each `n=0/5/-3`; f1
+  `Option<P>` `map_or`/`map_or_else` `Q`: Some/None, default var/clone, block
+  default + closure block, eager/lazy counters incl. closure laziness, inline
+  fields; f2 `Option<E>`/`Option<ES>` enum/struct results with match closures,
+  String payload, identity/clone/default enum; f3 chains
+  `clone`/`filter`/`find`/`mkp`/`mkp.clone` with Some/None paths; f4 String-field
+  struct `S` defaults/closure/inline; f5 `Option<Struct>`->enum and
+  `Option<Enum>`->struct match closures). Limits: method call directly on an
+  inline field, `.clone()` on named values outside adapter closures/lets, deeper
+  pattern nesting, option fields and `&mut` receivers remain outside. 1252 tests,
+  release fixpoint `c2 == c3` 27,829,960 B (c1 27,830,644; **81.9 s**; native
+  2,827 ms, guest1 38,288 ms, guest2 40,382 ms), selfhost `whole` 27,824,987 B,
+  guest **228/1098/1,444 MiB** (peak 1,444 MiB, reserve 604 MiB), browser big ok
+  (Chrome 159, gz 4.11 MB, compiler 26.5 MB), J5 454 / 9,580 ms / 1,444 MiB,
+  J1 1319 tests / 24 suites, dashboard 1263 tests (1252/11), audit 240/240
+  (653 skipped), dist 27,830,644 B (SHA `1d5d8482…`), gate `--extended` ALL
+  GREEN.
+- **Option<Struct>/Option<Enum> adapter rest (v3.013):**
+  struct/enum lets from Option adapter chains now work without a type annotation:
+  `let q = o.clone().unwrap();`, `let q = o.map(|p| P{..}).unwrap();`,
+  `let q = o.filter(..).unwrap();`, `let q = o.filter(..).map(|p| Q{..}).unwrap();`,
+  `let zq = z.map(|p| p).map(|p| Q{..});`, `let oq = o.clone().map(|p| p);` as
+  well as inline field access through the `.field` desugaring
+  (`o.map(|p| P{..}).unwrap().x`, `o.clone().unwrap().x`,
+  `o.filter(..).map(|p| Q{..}).unwrap().a`). Examples: f1 `282`/`1062`/`-186`
+  (n=0/5/-3), f2 `111`/`171`/`85`, f3 `251`/`626`/`80`, f4
+  `1111158`/`1111173`/`1111149`, f5 `1500`/`1560`/`1464`. Named value bodies
+  in `map`/`and_then` now work: `o.map(|p| p)`, `o.map(|p| p.clone())`,
+  cross-type variables (`o.map(|p| qv)` with `Q`), block tails with
+  pre-statements (`|p| { let t = ...; p }`), `o.and_then(|p| if ... { Some(p) }
+  else { None })`, `Option<Enum>` identity/clone/cross-type as well as
+  `Option<Struct>` with String fields (`so.clone().map(|s| s)`, `|s| s.clone()`).
+  Implementation: new helper `opt_ad_probe_named_sfx` (72) probes the result type
+  of a custom-root adapter chain with rollback (pending/env/slots/locals) and
+  `check_let_unnannotated` (4,094 -> 4,156, +62) synthesizes a typed let;
+  `try_let_option` (601 unchanged) additionally accepts custom-root adapter
+  chains; `opt_named_value_kind_name` (59) determines the named type of
+  variables/clones and `option_custom_closure_make` (1,620 -> 1,678, +58)
+  materializes the values via `named_value_slots` + `opt_custom_lit_some_res`.
+  Regression `opt_adapter_rest_unannot_unwrap_named_rustc_parity` = `282 111 251
+  1111158 1500 1062 171 626 1111173 1560 -186 85 80 1111149 1464` (for each
+  `n=0/5/-3`; f1 P clone/map/filter/identity/clone-identity/cross-type/block/
+  and_then/inline; f2 `Option<E>` identity/match/filter/cross-type +
+  `Option<ES>` String payload clone/identity/filter; f3 String-field struct
+  unannotated lets/inline; f4 counters/laziness in `filter`/`map`/identity +
+  `is_none`; f5 intermediate `Option<Q>` lets/`unwrap_or` defaults/None
+  chains/identity). Limits: method call directly on an inline field
+  (`so.clone().unwrap().name.len()`), named results of `map_or`/`map_or_else`
+  (struct/enum), `.clone()` on named values outside adapter closures/lets,
+  deeper pattern nesting, option fields and `&mut` receivers remain outside.
+  1251 tests, release fixpoint `c2 == c3` 27,741,804 B (c1 27,742,488; **81.0 s**;
+  native 2,824 ms, guest1 37,568 ms, guest2 40,288 ms), selfhost `whole`
+  27,736,831 B, guest **228/1095/1,441 MiB** (peak 1,441 MiB, reserve 607 MiB),
+  browser big ok (Chrome 159, gz 4.10 MB, compiler 26.5 MB), J5 454 / 8,053 ms /
+  1,441 MiB, J1 1318 tests / 24 suites, dashboard 1262 tests (1251/11), audit
+  240/240 (652 skipped), dist 27,742,488 B (SHA `8b1e767c…`), gate `--extended`
+  ALL GREEN.
+- **D4 time rest: Duration::default, SystemTime elapsed/duration_since Result terminals and Result-local ok/err (v3.012):**
+  `SystemTime::now().elapsed()` chains now support `.unwrap_or(dur)` (eager:
+  the default expression is evaluated), `.unwrap_or_else(|_e| ...)` (lazy: the
+  closure body is only typechecked, never executed) and `.expect(msg)`;
+  `t.duration_since(x).ok()`/`.err()` and `t.elapsed().ok()`/`.err()` return
+  `Option<i64>` (`__opt_i64`) in annotated/unannotated lets (`let o:
+  Option<Duration> = ...`) and inline in chains (`...ok().is_some()`,
+  `.ok().is_none()`, `.err().is_some()`, `.ok().unwrap_or_default()`,
+  `.ok().unwrap_or_else(...)`, `.ok().is_some_and(...)`,
+  `.ok().unwrap_or_default().as_secs()`); `@res(i64,i32)` locals from
+  `duration_since`, `elapsed` or user `Result` functions support `.ok()`/`.err()`
+  for scalar payloads. `Duration::default()` returns `Duration::ZERO`. Examples:
+  f1 `2147`/`2197` (n=0/5), f2 `1115`/`1115`, f3 `75510`/`83510`, f4 `385`/`435`,
+  f5 `32207`/`37757`. Implementation: `duration_call` (467 -> 469, +2) for
+  `Duration::default`; new helper `elapsed_chain_terminal` (352) for the elapsed
+  chain terminals; `stime_result_kind` (110) detects `SystemTime`
+  `elapsed()`/`duration_since()` results, `stime_result_ok_err_make` (404) and
+  `res_local_ok_err_make` (208) materialize the `Option<i64>` temporaries
+  (`__opt_i64`), `time_okerr_chain_call` (136) wires inline `ok()`/`err()` chains
+  via a synthetic env variable into the existing option terminal logic,
+  `okerr_src_temp` (92) collects let detection for `try_let_option` (588 -> 601,
+  +13) and `check_let_opt` (3,923 -> 3,954, +31). `infer_chain` 14,709 -> 14,749
+  (+40) only through the two hook calls. Regression
+  `duration_default_and_time_result_terminals_rustc_parity` = `2147 1115 75510
+  385 32207 2197 1115 83510 435 37757` (for each `n=0/5`; f1
+  `Duration::default` + `duration_since` ok/err unannotated/annotated + inline
+  chains; f2 `elapsed` `unwrap_or` eager counter/`unwrap_or_else` lazy
+  counter/`expect`/`unwrap`/`ok`/`err`; f3 `@res` locals ok/err for
+  `duration_since`/`elapsed`/user `Result` `g`; f4 inline chains + receiver
+  expressions; f5 option methods `map_or_else`/`unwrap_or_default`/
+  `unwrap_or_else`/`is_some_and` on ok result). Limits: `.err()` payload as
+  `SystemTimeError` (`.duration()` on an option error binding),
+  `Result::unwrap_or_default`, `Default::default()` for `Duration` and further
+  time APIs remain outside. 1250 tests, release fixpoint `c2 == c3` 27,715,193 B
+  (c1 27,715,877; **88.1 s**; native 2,825 ms, guest1 43,035 ms, guest2 42,023
+  ms), selfhost `whole` 27,710,220 B, guest **227/1095/1,440 MiB** (peak
+  1,440 MiB, reserve 608 MiB), browser big ok (Chrome 159, gz 4.10 MB, compiler
+  26.4 MB), J5 454 / 8,047 ms / 1,440 MiB, J1 1317 tests / 24 suites, dashboard
+  1261 tests (1250/11), audit 240/240 (651 skipped), dist 27,715,877 B (SHA
+  `ede61559…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() find_map with named struct/enum results (v3.011):**
+  `Option<Struct>`/`Option<Enum>::iter()` chains now support `find_map` with a
+  named `Option<Struct>`/`Option<Enum>` result (incl. String fields/payloads),
+  with adapters before it (`filter`, `map`, `filter_map`, `take`, `skip`, `rev`,
+  `copied`, `cloned`, `step_by`, `take_while`, `skip_while`), `if`/`match`/block
+  closure bodies, `Some(Q{...})`/`Some(E::...)`/`Some(p.clone())`/`Some(mkq(...))`/
+  `Some(qv)`/`Some(qv.clone())`, `Option` variable branches, `None` root, type
+  changes P→Q via `map`/`filter_map` as well as inline consumption via lets,
+  `if let Some` (statement/tail), `.unwrap()`, `.map_or()` and `Option<Q>`
+  function tails. Examples: f1 `100`/`5377`/`100`/`11857` (n=0/5/-7/25), f2
+  `21`/`205`/`-49`/`785`, f3 `122`/`518`/`145`/`1756`, f4 `167`/`202`/`146`/`262`,
+  f5 `349`/`1920`/`276`/`5153`. Implementation: new helper
+  `opt_named_find_map_target_id` (72) determines the `Option<Named>` closure
+  target via `opt_named_infer_stage_type("filter_map", ...)`;
+  `opt_iter_named_term_typename` (150 -> 153, +3) accepts `find_map` with 1
+  closure as terminal and returns the target type after the adapters. New helper
+  `opt_iter_named_find_map_block` (357) binds the item parameter, prepares block
+  bodies, materializes the closure via `opt_named_option_materialize`
+  (if/block/match/Some literals/variable branches/None), allocates result
+  tag/slots (initially None) and runs the closure guarded at `tag_slot == 1`
+  (lazy, only when the item survives all adapters). `opt_iter_named_term_temp`
+  (1,107 -> 1,164, +57) evaluates the `find_map` terminal after the adapters.
+  `opt_named_var_kind_name` (26) + `opt_named_map_body_matches` (231 -> 240, +9)
+  recognize named value variables/clones in `Some(...)` (e.g. `Some(qv)`,
+  `Some(qv.clone())`); `check_tail_fntail` (519 -> 579, +60) allows named terminal
+  chains directly as an `Option<Named>` function tail. Regression
+  `option_iter_named_find_map_rustc_parity` = `100 21 122 167 349 5377 205 518
+  202 1920 100 -49 145 146 276 11857 785 1756 262 5153` (for each
+  `n=0/5/-7/25`; f1 P with `if`/block/`map`/`filter_map`/`take`/`skip`/`rev`/
+  `copied`/`step_by`/`take_while`/`skip_while`, `Some(Q)`/`p.clone()`/`mkq`/
+  `Some(qv)`, None root, P→Q and Q→P; f2 enum E→Q/P→E/E→E with `match` and
+  `filter`; f3 String-field struct S→SQ, `cloned`, `Option<SQ>` variable branches,
+  enum String payload ES; f4 counter/laziness in `filter`/`find_map`/`take(0)`/
+  `skip(1)`; f5 enum String payload root, `map` adapter, inline `if let`,
+  `unwrap`, `map_or`, tail `if let`, `Option<Q>` return `tail_find`). Limits:
+  `find_map` with pure String result on named chains, `Vec` element `find_map`
+  with named result, named results of `map_or`/`map_or_else` (struct/enum),
+  deeper pattern nesting, option fields and `&mut` receivers remain outside. 1249
+  tests, release fixpoint `c2 == c3` 27,630,553 B (c1 27,631,237; **89.3 s**;
+  native 2,835 ms, guest1 37,823 ms, guest2 48,267 ms), selfhost `whole`
+  27,625,580 B, guest **227/1092/1,436 MiB** (peak 1,436 MiB, reserve 612 MiB),
+  browser big ok (Chrome 159, gz 4.09 MB, compiler 26.4 MB), J5 454 / 8,379 ms /
+  1,436 MiB, J1 1316 tests / 24 suites, dashboard 1260 tests (1249/11), audit
+  240/240 (650 skipped), dist 27,631,237 B (SHA `f1c65a87…`), gate `--extended`
+  ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() terminals consumed inline with map_or/map_or_else (v3.010):**
+  named option chains from `find`/`next`/`last`/`min`/`max` (including adapters
+  and `.copied()`/`.cloned()`) now accept `map_or(eager_default, |p| ...)` and
+  `map_or_else(|| lazy_default, |p| ...)` directly with scalar
+  (`i32`/`i64`/`f32`/`f64`/`bool`) or `String` results, block bodies,
+  captures/counters, `Option<Struct>`/`Option<Enum>` payloads incl. `match`,
+  `None` roots as well as `if` condition, function tail/return, `format!`
+  argument, String comparison/assignment and `Option<Enum>` String payloads.
+  Examples: f1 `2020`/`165210`/`2020`/`601010` (n=0/5/-7/25), f2
+  `-340`/`1610`/`-1180`/`7410`, f3 `1380`/`1880`/`1460`/`3010`, f4
+  `12190`/`13540`/`11280`/`16340`, f5 `24`/`24`/`34`/`34`. Implementation:
+  `opt_named_iter_term_consume` (103 -> 163, +60) materializes the named chain
+  via `opt_iter_named_term_env` and forwards `map_or`/`map_or_else` as a
+  synthetic `MethodCall` on the named option temp variable to the existing
+  `option_custom_map_or_make` path (scalar results, eager default for `map_or`,
+  lazy default/closure for `map_or_else`, block bodies, captures). For String
+  results `opt_str_map_or_src_ok` (33 -> 36, +3) also recognizes named chains,
+  `opt_str_map_or_slots` (962 -> 998, +36) materializes the chain via
+  `opt_iter_named_term_env` and calls the same custom option path,
+  `str_assign_uses_slots` (109 -> 134, +25) recognizes `Chain`
+  `map_or`/`map_or_else` for String assignments. Regression
+  `option_iter_named_term_map_or_rustc_parity` = `2020 -340 1380 12190 24 165210
+  1610 1880 13540 24 2020 -1180 1460 11280 34 601010 7410 3010 16340 34` (for
+  each `n=0/5/-7/25`; f1 P scalar i32/i64/bool/f64, eager/lazy, `if` condition,
+  `max`/`min` copied, `filter`/`find`, tail; f2 enum `find`/`map`/`filter`+`match`
+  in `map_or`/`map_or_else`; f3 String-field struct `map_or`/`map_or_else`,
+  `format!` argument, String comparison, counter, String tail; f4
+  counter/laziness in `filter`/`find`/`map_or`/`map_or_else`/`next`; f5 enum
+  String payload in `find`+`cloned`+`map_or`/`map_or_else` with `match`). Limits:
+  named results of `map_or`/`map_or_else` (struct/enum) as well as named
+  `find_map`, deeper pattern nesting, option fields and `&mut` receivers remain
+  outside. 1248 tests, release fixpoint `c2 == c3` 27,591,874 B (c1 27,592,558;
+  **84.6 s**; native 2,757 ms, guest1 41,151 ms, guest2 40,260 ms), selfhost
+  `whole` 27,586,901 B, guest **227/1091/1,435 MiB** (peak 1,435 MiB, reserve
+  613 MiB), browser big ok (Chrome 159, gz 4.09 MB, compiler 26.3 MB), J5 454 /
+  8,194 ms / 1,435 MiB, J1 1315 tests / 24 suites, dashboard 1259 tests
+  (1248/11), audit 240/240 (649 skipped), dist 27,592,558 B (SHA `54930fef…`),
+  gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() terminals as tail-value if-let expressions (v3.009):**
+  `if let Some(p) = o.iter().find(..) { ... } else { ... }` now works directly
+  as a function tail (without `return`/assignment), including `else if let
+  Some(q) = ...` chains, block bodies with local statements, String-field
+  structs with `.cloned()`, enum payloads with `match`, `None` roots/wildcard
+  bindings and counters/laziness. Examples: f1 `-7`/`13`/`-7`/`53`
+  (n=0/5/-7/25), f2 `65`/`17`/`51`/`37`, f3 `1919`/`1979`/`1919`/`9079`, f4
+  `-189`/`1081`/`-189`/`3081`. `Parser::parse_if_let` (2,196 -> 2,519, +323)
+  translates in the `other` branch for tail-value branches (`do_translate`) the
+  `if let Some(...) = <named chain>` into `Stmt::Tail { Expr::Block { body:
+  [Stmt::Let tmp = <chain>, Stmt::Tail(Expr::MatchE tmp ...)] } }` via the
+  existing `mk_match_arm`/`mk_match_e`/`opt_expr` helpers. The chain is
+  therefore materialized as a normal named option let and consumed by the
+  existing `MatchE` path; typecheck logic is unchanged. Regression
+  `option_iter_named_term_tail_iflet_rustc_parity` = `-7 65 1919 -189 13 17 1979
+  1081 -7 51 1919 -189 53 37 9079 3081` (for each `n=0/5/-7/25`; f1 tail `if
+  let Some` with `else if let` chain on None root; f2 `filter`+`next(copied)`
+  and `map`+`find`; f3 String-field struct `cloned`, enum `find` copied with
+  `match`, None path with wildcard binding; f4 counter/laziness in
+  `filter`/`find` and tail branch). Limits: named `map_or`/`map_or_else`, named
+  `find_map`, deeper pattern nesting, option fields and `&mut` receivers remain
+  outside. 1247 tests, release fixpoint `c2 == c3` 27,580,632 B (c1 27,581,316;
+  **76.4 s**; native 2,787 ms, guest1 36,270 ms, guest2 36,911 ms), selfhost
+  `whole` 27,575,659 B, guest **227/1090/1,434 MiB** (peak 1,434 MiB, reserve
+  614 MiB), browser big ok (Chrome 159, gz 4.09 MB, compiler 26.3 MB), J5 454 /
+  7,784 ms / 1,434 MiB, J1 1314 tests / 24 suites, dashboard 1258 tests
+  (1247/11), audit 240/240 (648 skipped), dist 27,581,316 B (SHA `42216319…`),
+  gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() terminals consumed inline (if-let, unwrap/expect/unwrap_or[_else], bool predicates) (v3.008):**
+  named option chains from `find`/`next`/`last`/`min`/`max` (including adapters
+  and `.copied()`/`.cloned()`) now work directly in `if let Some(p) = ...`
+  (statements, `return` branches, assignments), in `let p =
+  ...unwrap()/expect(...)/unwrap_or(...)/unwrap_or_else(...)` (annotated and
+  unannotated, incl. String/enum payloads, `.unwrap().x`) and in
+  `is_some`/`is_none`/`is_some_and`/`is_none_or` (also on `None`/`min`/`max`
+  chains) with correct laziness/counter semantics. Examples: f1
+  `1078`/`1450`/`679`/`2690` (n=0/5/-7/25), f2 `283`/`383`/`283`/`383`, f3
+  `1272`/`2843`/`-226`/`10554`, f4 `90`/`166`/`83`/`186`. New helper
+  `opt_iter_named_term_env` (110) materializes named option chains via
+  `opt_iter_named_term_temp` into fresh contiguous `__opt_<T>` slots and defines
+  a synthetic env variable. `opt_chain_term_prep` (259, +15) uses this for
+  `unwrap`/`expect`/`unwrap_or`/`unwrap_or_default`/`unwrap_or_else` chains;
+  `opt_unwrap_else_struct_vals`/`_enum_vals` (each 220, +3) isolate outer pending
+  statements from closure-body preparation. New helper
+  `opt_named_iter_term_consume` (103) handles `is_some`/`is_none` and
+  `is_some_and`/`is_none_or` via `opt_pred_slots` on named chains and is hooked
+  into `opt_ad_terminal_chain` (225, +4) so `infer_chain` stays unchanged.
+  `check_let_unnannotated` (4,094, +81) recognizes chain
+  `unwrap`/`expect`/`unwrap_or[_default|_else]` on named chains and synthesizes a
+  typed let; `check_stmt_iflet_optlit` (641, +270) translates `if let Some(p) =
+  <named chain>` into a synthetic named option let plus match. Regression
+  `option_iter_named_term_inline_rustc_parity` = `1078 283 1272 90 1450 383 2843
+  166 679 283 -226 83 2690 383 10554 186` (for each `n=0/5/-7/25`; f1 `if let
+  Some` with `return`/assignment, copied `next`, `unwrap`/`expect`/`unwrap_or`/
+  `unwrap_or_else`, direct `.unwrap().x`, lazy counter; f2
+  `is_some`/`is_none`/`is_some_and`/`is_none_or` also on None/`min`; f3
+  String-field struct `cloned` `unwrap`/`unwrap_or_else`, enum `find` copied
+  `if let`, map+find `unwrap_or`/lazy; f4 counter/laziness in `if let`/filter/
+  find/`is_some_and`/`is_none_or`/`unwrap_or_else`). Limits: pure tail-value `if
+  let` expressions (`if let Some(p) = <named chain> { expr } else { expr }`
+  directly as function tail without `return`/assignment) remain outside; named
+  `map_or`/`map_or_else`, named `find_map`, deeper pattern nesting, option fields
+  and `&mut` receivers remain outside. 1246 tests, release fixpoint `c2 == c3`
+  27,576,095 B (c1 27,576,779; **81.4 s**; native 2,785 ms, guest1 41,018 ms,
+  guest2 37,267 ms), selfhost `whole` 27,571,122 B, guest **226/1090/1,434 MiB**
+  (peak 1,434 MiB, reserve 614 MiB), browser big ok (Chrome 159, gz 4.08 MB,
+  compiler 26.3 MB), J5 454 / 7,943 ms / 1,434 MiB, J1 1313 tests / 24 suites,
+  dashboard 1257 tests (1246/11), audit 240/240 (647 skipped), dist 27,576,779 B
+  (SHA `46879345…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() terminals and adapters without scalar conversion (v3.007):**
+  `find`, `next`, `last`, `min`, `max` and adapters before them (`filter`, `map`,
+  `filter_map`, `take`, `skip`, `rev`, `copied`, `cloned`, `step_by`,
+  `take_while`, `skip_while`) now work on `Option<Struct>`/`Option<Enum>` roots
+  without scalar conversion and return `Option<Named>`, annotated and
+  unannotated; also `.copied()`/`.cloned()` wrappers after the terminal, `find`
+  with enum `match`, `Option<Q>` variables in `filter_map`, P→Q/P→E/P→S
+  mappings, laziness/counters, None root and `take(0)`/`skip` ordering are
+  covered. Examples: f1 `2887`/`26541`/`-7256`/`92101`/`501851`
+  (n=0/5/-7/25/150), f2 `248`/`1183`/`129`/`4323`/`23948`, f3
+  `512`/`945`/`270`/`2252`/`10384`, f4 `111296`/`111331`/`111296`/`111371`/`111620`.
+  New helper `opt_iter_named_term_typename` (150) recognizes `find`/`next`/
+  `last`/`min`/`max` chains on `Option<Struct>`/`Option<Enum>` including
+  adapters, `.copied()`/`.cloned()` wrappers and the parser collapse form
+  `.first()`/`.last()`; `opt_iter_named_term_temp` (1,107) materializes
+  tag/payload temp slots, evaluates `take`/`skip`/`step_by` arguments eagerly
+  (`step_by(0)` traps), copies the root payload guarded at tag==1, runs the
+  stages with `opt_iter_named_map_guard` and the existing named blocks
+  `opt_iter_named_map_block`/`opt_iter_named_filter_map_block` (target type via
+  `opt_named_stage_target_id`/`opt_named_target_meta`) and wraps the `find`
+  terminal closure lazily under tag==1. Hook in `check_let_opt` (3,923, +39)
+  copies tag/payload into annotated named option lets, `check_let_unnannotated`
+  (4,013, +55) recognizes the chain types and synthesizes named option lets.
+  Regression `option_iter_named_term_rustc_parity` = `2887 248 512 111296 26541
+  1183 945 111331 -7256 129 270 111296 92101 4323 2252 111371 501851 23948 10384
+  111620` (for each `n=0/5/-7/25/150`; f1 P→Q `map`/block/call,
+  `filter`/`find`/`filter_map` `Option<Q>` variables, `min`/`max` copied, `find`
+  copied; f2 enum `find`/`filter`+`find`+`map` match/P→E `map`/`filter_map`/
+  `Option<E>` variables, None root; f3 String-field struct
+  `find`/`filter`/`next`/`last`/`map`/`filter_map`/`take_while`/`skip_while`/
+  `rev`/`step_by`/`cloned`, `take(0)`; f4 counter/laziness `filter`+`find`, None,
+  `map`+`take(0)` both orders, `map`+`skip`/`skip`+`map`, `filter_map` branch
+  counter, `take_while`/`skip_while`). Limits: direct inline consumption of the
+  chain (`o.iter().find(..).unwrap().x` or `if let Some(p) = o.iter().find(..)`)
+  remains outside (bind to a named option local first); `min`/`max` on named
+  elements require `Ord` derives in the rustc oracle (no trait check in the
+  subset); named `filter_map` closure targets must be named types; named
+  `find_map` results, `inner`/deeper pattern nesting, option fields and `&mut`
+  receivers remain outside. 1245 tests, release fixpoint `c2 == c3` 27,533,364 B
+  (c1 27,534,048; **72.7 s**; native 2,839 ms, guest1 35,279 ms, guest2
+  34,310 ms), selfhost `whole` 27,528,391 B, guest **226/1089/1,432 MiB** (peak
+  1,432 MiB, reserve 616 MiB), browser big ok (Chrome 159, gz 4.08 MB, compiler
+  26.3 MB), J5 454 / 7,351 ms / 1,432 MiB, J1 1312 tests / 24 suites, dashboard
+  1256 tests (1245/11), audit 240/240 (646 skipped), dist 27,534,048 B (SHA
+  `f53f9945…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with bindings in inner nested match patterns in map/filter_map (v3.006):**
+  inner bindings in nested enum patterns now work in `map`/`filter_map` match
+  bodies: `Out::W(In::Y(x))`, `Out::W(In::S { v, w })`, `(..)`/`{ .. }`
+  (payload ignored), guards on inner bindings (`Out::W(In::Y(x)) if *x > 2`),
+  combination with `@` binding (`n0 @ Out::W(In::Y(x))`), `filter_map` with
+  `Some`/`None`/`Option<Out>` variables, `filter`+`map`, `take(0)` and
+  counter/laziness. Examples: f1 `127`/`151`/`171`/`191`/`95` (n=0/3/5/7/-2), f2
+  `32`/`61`/`77`/`93`/`0`, f3 `96`/`126`/`142`/`158`/`96`. Parser
+  `parse_match_alt` (108, +12) now accepts `parse_binds()` after the inner
+  variant name in the nested branch, so `Outer::W(In::Y(x))`,
+  `Outer::W(In::S { v, w })` and `(..)`/`{ .. }` (empty binding, payload
+  ignored) are parsed; the typecheck logic prepared in v3.005 binds inner
+  payloads via `str_match_binds_define(base + inner_off, pei, iivv,
+  &arm.binds, ...)` and unbinds them after guard/arm. `Parser::parse_match_alt`
+  is the only changed frame (96 -> 108); FnCx hot frames unchanged.
+  Regression `option_iter_named_vec_collect_inner_bind_rustc_parity` = `127 32
+  96 151 61 126 171 77 142 191 93 158 95 0 96` (for each `n=0/3/5/7/-2`; f1
+  `map` inner `In::Y(x)`/`In::S{v,w}`/`(..)`/`{..}`, `@` binding + guard on
+  inner binding, `filter_map` with inner bindings/guards; f2 `filter_map`
+  `Option<Out>` variables `q`/`z` in inner arms, `filter`+`map` with inner
+  binding; f3 counter/laziness with inner bindings). Limits: inner bindings are
+  supported in named `map`/`filter_map` match bodies; nesting deeper than one
+  inner enum level remains outside; target type detection as before; wildcard
+  `_` binds nothing; `filter_map` closure bodies with `match` on the element
+  (`Option<Named>`) remain outside; option fields and `&mut` receivers remain
+  outside. 1244 tests, release fixpoint `c2 == c3` 27,460,056 B (c1 27,460,740;
+  **99.1 s**; native 3,589 ms, guest1 47,959 ms, guest2 47,093 ms), selfhost
+  `whole` 27,455,083 B, guest **226/1086/1,428 MiB** (peak 1,428 MiB, reserve
+  620 MiB), browser big ok (Chrome 159, gz 4.07 MB, compiler 26.2 MB), J5 454 /
+  9,241 ms / 1,428 MiB, J1 1311 tests / 24 suites, dashboard 1255 tests
+  (1244/11), audit 240/240 (645 skipped), dist 27,460,740 B (SHA `e4d85779…`),
+  gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with inner nested match patterns (with guards/@-bindings) in map/filter_map (v3.005):**
+  nested enum patterns like `Outer::W(In::X)` now work in `map`/`filter_map`
+  match bodies, also with guards on other arms, `@` bindings on inner variants,
+  `filter_map` with `Some`/`None`/`Option<Out>` variables, `filter`+`map`,
+  `rev`, `take(0)` and counter/laziness. Examples: f1
+  `61`/`81`/`81`/`81`/`41` (n=0/3/5/7/-2), f2 `104`/`190`/`194`/`198`/`100`, f3
+  `124`/`120`/`120`/`120`/`112`. `opt_match_named_value_slots` (1,220, +31) and
+  `opt_named_match_temp` (1,255, -68) now accept nested enum patterns; per inner
+  arm `enum_inner_pei_ivv` (exactly one enum payload, inner variant),
+  `pbase[vidx]` for the inner tag slot and `str_match_binds_define(base +
+  inner_off, pei, ivv, ...)` for inner bindings are used; the tag if chain
+  additionally checks `FieldGet(base + inner_off) == inner_tag` (AND with the
+  outer tag), `@` bindings still copy the whole outer enum and can be used in
+  guards/arms. The syntactic matchers `opt_named_marm_value_matches_map`/`_opt`
+  (each 40 unchanged) and therefore unannotated named lets accept inner
+  patterns via the `@` binding alias or directly. Regression
+  `option_iter_named_vec_collect_inner_match_rustc_parity` = `61 104 124 81 190
+  120 81 194 120 81 198 120 41 100 112` (for each `n=0/3/5/7/-2`; f1 `map` inner
+  `Out::W(In::X/Y/Z)`, `@` bindings, `filter_map` inner+guards, None root; f2
+  `filter_map` inner with `Option<Out>` variables `q`/`z`, `filter`+`map`,
+  `map`+`filter`, `rev`, `take(0)`; f3 counter/laziness in
+  `filter`+`map`/`filter_map`/`take(0)`/None). Limits: nested patterns with
+  inner bindings inside the pattern remain outside (the parser currently allows
+  `Outer::W(Inner::V)` without inner bindings; inner unit variants tested);
+  every `map`/`filter_map` stage must produce a syntactically recognizable named
+  struct/enum target type; the final stage type must match the collect target
+  type; wildcard `_` binds nothing; `filter_map` closure bodies with `match` on
+  the element (`Option<Named>`) remain outside; option fields and `&mut`
+  receivers remain outside. 1243 tests, release fixpoint `c2 == c3` 27,458,914 B
+  (c1 27,459,598; **91.7 s**; native 3,639 ms, guest1 44,056 ms, guest2
+  43,742 ms), selfhost `whole` 27,453,941 B, guest **226/1086/1,428 MiB** (peak
+  1,428 MiB, reserve 620 MiB), browser big ok (Chrome 159, gz 4.07 MB, compiler
+  26.2 MB), J5 454 / 9,322 ms / 1,428 MiB, J1 1310 tests / 24 suites, dashboard
+  1254 tests (1243/11), audit 240/240 (644 skipped), dist 27,459,598 B (SHA
+  `9cf9aa18…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with multi-stage P→Q→R element-type mapping via map/filter_map (v3.004):**
+  multi-stage chains with different named types P→Q→R (also Q→R→Q→R, `filter`
+  between `map`s, `filter_map` stages, `Option<Q>` variables, String fields,
+  annotated and unannotated) now work as `Vec<R>`. Examples: f1
+  `3420`/`6950`/`683`/`17950` (n=0/5/-7/25), f2 `84`/`1674`/`85`/`6078`, f3
+  `331`/`548`/`331`/`948`. New helper `opt_named_stage_target_id` (70)
+  determines the output type per `map`/`filter_map` stage via
+  `opt_named_infer_stage_type` and `named_id`. `opt_iter_named_collect_push`
+  (1,068, +38) carries `cur_named` through the stages, uses the per-stage target
+  ID for `opt_iter_named_map_block`/`opt_iter_named_filter_map_block` and
+  switches `cur_base`/`cur_slots` plus `cur_kind`/`cur_ty`/`cur_hint` via
+  `opt_named_target_meta` to the stage target type; finally it verifies that the
+  final `cur_named` matches the annotated/derived collect target type
+  (otherwise German message `collect-zieltyp 'R' passt nicht zu 'Q'`).
+  `opt_iter_named_collect_typename` (157 unchanged) already tracked types
+  through stages since v3.003. Regression
+  `option_iter_named_vec_collect_multi_type_map_rustc_parity` = `3420 84 331
+  6950 1674 548 683 85 331 17950 6078 948` (for each `n=0/5/-7/25`; f1
+  P→Q→R `map` chains, `mkq` call, `filter`, `filter_map`, `Option<Q>` variable,
+  Q→R→Q→R three `map`s; f2 P→S→U String fields with `clone`; f3 counter/laziness
+  `filter`+`map`+`map`, `filter_map` branch, `take(0)`, None roots). Limits:
+  every `map`/`filter_map` stage must produce a syntactically recognizable named
+  struct/enum target type; the final stage type must match the collect target
+  type (`collect-zieltyp 'R' passt nicht zu 'Q'` otherwise); `inner` patterns
+  in named `map`/`filter_map` match bodies remain outside; wildcard `_` binds
+  nothing; `filter_map` closure bodies with `match` on the element
+  (`Option<Named>`) remain outside; option fields and `&mut` receivers remain
+  outside. 1242 tests, release fixpoint `c2 == c3` 27,458,433 B (c1 27,459,117;
+  **94.9 s**; native 3,627 ms, guest1 46,234 ms, guest2 44,706 ms), selfhost
+  `whole` 27,453,460 B, guest **226/1086/1,428 MiB** (peak 1,428 MiB, reserve
+  620 MiB), browser big ok (Chrome 159, gz 4.07 MB, compiler 26.2 MB), J5 454 /
+  9,261 ms / 1,428 MiB, J1 1309 tests / 24 suites, dashboard 1253 tests
+  (1242/11), audit 240/240 (643 skipped), dist 27,459,117 B (SHA `207c756a…`),
+  gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with P→Q element-type mapping via map/filter_map (v3.003):**
+  P→Q mapping now works as `Vec<Q>` for struct→struct, struct→enum,
+  enum→struct and enum→enum (`map` literal/block/call, `filter` before/after
+  `map`, `filter_map` Some/None/if, `Option<Q>` variables `q`/`z` in
+  `filter_map`, `map`+`map` Q→Q, String fields, annotated and unannotated).
+  Examples: f1 `22832`/`77801`/`-24197`/`262481` (n=0/5/-7/25), f2
+  `129`/`571`/`-52`/`2191`, f3 `391`/`2920`/`-845`/`11161`, f4
+  `222`/`2988`/`222`/`10988`. `opt_iter_named_collect_push` (1,030, +5) now
+  accepts a target type differing from the option root when the chain contains
+  `map`/`filter_map` stages; after each `map`/`filter_map` stage
+  `cur_base`/`cur_slots` and `cur_kind`/`cur_ty`/`cur_hint` are switched to
+  target type Q via the new helper `opt_named_target_meta` (22), so following
+  `filter`/`map`/`filter_map` closures see Q fields and enum hints and the
+  final `VecPushComp` uses target slots/offsets. `opt_iter_named_collect_typename`
+  (157, +8) carries the current named type through stages for unannotated lets
+  (instead of a fixed root suffix); new helper `opt_named_infer_stage_type` (48)
+  derives the `map`/`filter_map` output type (current type first for
+  identity/clone/var, otherwise scan over struct/enum names with
+  `opt_named_map_body_matches`/`opt_named_option_expr_matches`: literals, calls,
+  blocks, match arms, option variables/clone aliases). Regression
+  `option_iter_named_vec_collect_type_map_rustc_parity` = `22832 129 391 222
+  77801 571 2920 2988 -24197 -52 -845 222 262481 2191 11161 10988` (for each
+  `n=0/5/-7/25`; f1 P→Q `map` annotated/unannotated/block/call/`filter`+`map`/
+  `map`+`filter`/`filter_map`/`Option<Q>` variables/`map`+`map`; f2 P→E `map`/
+  `mke`/`filter_map`/`filter`+`map`/`Option<E>` variables; f3 P→S String field
+  `map`/`filter`/`filter_map`/`Option<S>` clone/`map`+`map`; f4 counter/laziness
+  `filter`+`map`, `filter_map` if/else, `map` `take(0)`, None root,
+  `Option<Q>` branch). Limits: all `map`/`filter_map` stages of one collect
+  chain produce target type Q (multi-step P→Q→R with differing intermediate/
+  final types outside); P→Q mapping only between named struct/enum elements;
+  `inner` patterns in named `map`/`filter_map` match bodies remain outside;
+  wildcard `_` binds nothing; `filter_map` closure bodies with `match` on the
+  element (`Option<Named>`) remain outside; option fields and `&mut` receivers
+  remain outside. 1241 tests, release fixpoint `c2 == c3` 27,449,920 B (c1
+  27,450,604; **75.1 s**; native 2,769 ms, guest1 34,551 ms, guest2 37,535 ms),
+  selfhost `whole` 27,444,947 B, guest **225/1085/1,427 MiB** (peak 1,427 MiB,
+  reserve 621 MiB), browser big ok (Chrome 159, gz 4.07 MB, compiler 26.2 MB),
+  J5 454 / 9,653 ms / 1,427 MiB, J1 1308 tests / 24 suites, dashboard 1252 tests
+  (1241/11), audit 240/240 (642 skipped), dist 27,450,604 B (SHA `2695bade…`),
+  gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with Option-variable branches and clone aliases in filter_map (v3.002):**
+  `Option<Named>` variables now work in `if` branches (also nested/block/match
+  arm), as direct closure body (`o.iter().filter_map(|p| q)`) and as clone
+  aliases (`q.clone()`, `z.clone()`), for `Option<Struct>` and `Option<Enum>`
+  including String fields and unannotated lets. Examples: f1
+  `750`/`4050`/`-765`/`14850` (n=0/5/-7/25), f2
+  `84`/`315`/`-210`/`1215`, f3 `192`/`1240`/`-627`/`5260`, f4
+  `130`/`262`/`130`/`462`. New helper `opt_named_var_name` (59) recognizes
+  direct option variables and `.clone()`/`.to_owned()` method-call/chain
+  aliases on `Option<Named>`. `opt_named_option_materialize` (400, +70) accepts
+  `Option<Struct>`/`Option<Enum>` variables, checks the `__opt_<name>` enum
+  suffix against the target ID, allocates tag/payload temp slots and copies tag
+  slot and payload slots (base+1..) into fresh slots.
+  `opt_named_option_expr_matches` (287, +21) recognizes option variables/clone
+  aliases for synthetic type selection. Laziness/counters stay correct via the
+  existing map guard and pending collection (None root, `take(0)`, filtered
+  elements); `Option<scalar>` and `Option<String>` paths remain unchanged.
+  Regression `option_iter_named_vec_filter_map_option_var_rustc_parity` = `750
+  84 192 130 4050 315 1240 262 -765 -210 -627 130 14850 1215 5260 462` (for
+  each `n=0/5/-7/25`; f1 Struct option variables `q`/`z` in
+  Some/None/reversed/nested branches + direct `q` + unannotated; f2 Enum option
+  `q`/`z` with match-scalar condition + direct `q` variable; f3 Struct with
+  String field and `q.clone()`/`z.clone()` aliases directly/branched/unannotated;
+  f4 counter/laziness in `filter`+`filter_map`, `z` branches, direct `q` with
+  `take(0)` and None root). Limits: option-variable branches only for
+  `Option<Struct>`/`Option<Enum>` with an element type matching the option root
+  (foreign named types like `Option<Q>` in an `Option<P>` chain outside); clone
+  aliases only direct `.clone()`/`.to_owned()` wrappers; `inner` patterns in
+  named `map`/`filter_map` match bodies remain outside; wildcard `_` binds
+  nothing; `map`/`filter_map` only with the same element type (mapping `P` → `Q`
+  outside); option fields and `&mut` receivers remain outside. 1240 tests,
+  release fixpoint `c2 == c3` 27,442,648 B (c1 27,443,332; **71.3 s**; native
+  2,736 ms, guest1 33,631 ms, guest2 34,593 ms), selfhost `whole` 27,437,675 B,
+  guest **225/1085/1,427 MiB** (peak 1,427 MiB, reserve 621 MiB), browser big ok
+  (Chrome 159, gz 4.07 MB, compiler 26.2 MB), J5 454 / 7,192 ms / 1,427 MiB, J1
+  1307 tests / 24 suites, dashboard 1251 tests (1240/11), audit 240/240 (641
+  skipped), dist 27,443,332 B (SHA `400a593f…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with guards and @-bindings in match bodies of map and filter_map (v3.001):**
+  `o.iter().map(|e| match e { E::B(x) if *x > 2 => .., E::B(x) => .., _ => .. })`
+  and `filter_map(|e| match e { E::C { v } if *v > 2 => Some(..), _ => None })`
+  now work including `n @ E::C { v } if .. => *n` arms, guard fallthrough in
+  order, guard side effects via `&mut` counters/`bump`, `take(0)` lookahead and
+  None laziness. Examples: f1 `785`/`735`/`769`/`803`/`751` (n=0/3/5/7/-2), f2
+  `1353`/`1406`/`1440`/`1479`/`1353`, f3 `0`/`324`/`430`/`536`/`0`, f4
+  `312`/`309`/`325`/`181`/`312`. `opt_match_named_value_slots` (1,189, +514)
+  and `opt_named_match_temp` (1,323, +511) now accept match arms with guards
+  and `@`-bindings and build guard fallthrough into the tag if chain: per arm
+  `@`-bindings copy all enum slots into temp slots and are bound via
+  `env_define_elem_param` (enum hint for comparisons/deref), guards are inferred
+  as bool after `str_match_binds_define`; `gpre` carries binding/guard pending
+  statements and runs only in the matching tag branch; a failing guard falls
+  through via an inner if with `else = outer_else` to the next arms (incl.
+  wildcard) instead of trapping, an unguarded arm with a hit ends the chain, a
+  guard on the last/wildcard arm traps on false like rustc. For `map` arm values
+  go through `named_value_slots` into shared result slots, for `filter_map`
+  through `opt_named_option_materialize` (Some/None/If/Block).
+  `opt_named_marm_value_matches_map` and `opt_named_marm_value_matches_opt`
+  (each 40, -54; shared helper `opt_marm_value_owned` 55) accept
+  guards/`@`-bindings (and check arm values with the `@` binding name as alias)
+  for unannotated named lets. Regression
+  `option_iter_named_vec_collect_guard_at_bind_rustc_parity` = `785 1353 0 312
+  735 1406 324 309 769 1440 430 325 803 1479 536 181 751 1353 0 312` (for each
+  `n=0/3/5/7/-2`; f1 map guards B/C + `@` bindings + wildcard default; f2
+  filter_map guards multi-step/Some/None + `@` bindings + `E::A`; f3 chains
+  `filter`+map-guard, map-guard+`filter`, `filter_map`+map-guard, `rev`,
+  `take(0)`; f4 guard order/side effects via `bump`, None root, `take(0)`
+  lookahead). Limits: guards only as bool expressions over pattern/`@` bindings
+  (side effects run only in the matching tag branch; a failing last/wildcard
+  guard traps); `inner` patterns in named `map`/`filter_map` match bodies remain
+  outside; wildcard `_` still binds nothing; `map`/`filter_map` only with the
+  same element type as the option root (mapping `P` → `Q` outside);
+  `filter_map` option variable branches outside; option fields and `&mut`
+  receivers remain outside. 1239 tests, release fixpoint `c2 == c3` 27,432,807 B
+  (c1 27,433,491; **71.2 s**; native 2,804 ms, guest1 32,793 ms, guest2
+  35,316 ms), selfhost `whole` 27,427,834 B, guest **225/1085/1,427 MiB** (peak
+  1,427 MiB, reserve 621 MiB), browser big ok (Chrome 159, gz 4.07 MB, compiler
+  26.2 MB), J5 454 / 7,849 ms / 1,427 MiB, J1 1306 tests / 24 suites, dashboard
+  1250 tests (1239/11), audit 240/240 (640 skipped), dist 27,433,491 B (SHA
+  `f1f76eed…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Enum>::iter() with match bodies in map and filter_map (v3.000):**
+  annotated and unannotated `o.iter().map(|e| match e { E::A => E::B(..), E::B(x) => E::B(*x + 1), E::C { v } => E::C { v: *v * 2 }, _ => .. })`
+  as `Vec<E>` including block arms with local `let`s and wildcard now work;
+  likewise `filter_map(|e| match e { E::A => None, E::B(x) => if .. { Some(E::B(..)) } else { None }, E::C { v } => Some(E::C { v: .. }), _ => Some(..) })`
+  as `Vec<E>` with Some/None/If/Block/counters/wildcard as well as chains
+  `filter`+`map`-match, `map`-match+`filter`, `filter_map`-match+`map`,
+  `filter_map`-match+`filter`, `rev`, `take(0)` and `cloned`. Examples: f1
+  `1909`/`2184`/`1524`/`3284` (n=0/5/-7/25), f2
+  `1366`/`1936`/`820`/`3916`, f3 `443`/`1073`/`-253`/`3593`, f4
+  `1220`/`1272`/`1206`/`1432`. `named_value_slots` (1,457, +15) forwards
+  `Expr::MatchE` to the new helper `opt_match_named_value_slots` (675); it
+  checks arms/wildcard (guards/`at_bind`/`inner` rejected), defines arm
+  bindings via `str_match_binds_define`, runs arm pre-statements via
+  `check_stmt`, evaluates each arm value via `named_value_slots` against the
+  target ID and writes it into shared result temp slots (struct/enum literals,
+  calls, var/clone, block tails); arms are emitted in reverse as a tag if chain
+  (wildcard as else, last arm without else) and `fieldgets_of_slots` is
+  returned. For `filter_map`, `opt_named_option_materialize` (330, +13) is
+  extended with `MatchE` → new helper `opt_named_match_temp` (812): per arm
+  `opt_named_option_materialize` (Some/None/If/Block/Wildcard) with shared
+  result tag/payload slots, arms in reverse as tag if chain, init zero and
+  counter/laziness-faithful execution only in the taken arm under the existing
+  `opt_iter_named_map_guard` guard. Validations `opt_named_option_expr_matches`
+  (266, +120) and `opt_named_map_body_matches` (231, +120) accept `MatchE` via
+  the new helpers `opt_named_marm_value_matches_opt` (94) and
+  `opt_named_marm_value_matches_map` (94), so unannotated lets also take the
+  named path. Regression `option_iter_named_vec_collect_match_rustc_parity` =
+  `1909 1366 443 1220 2184 1936 1073 1272 1524 820 -253 1206 3284 3916 3593
+  1432` (for each `n=0/5/-7/25`; f1 map-match annotated/unannotated A/B/C
+  literals, None root, wildcard, block arm; f2 filter_map-match
+  annotated/unannotated Some/None/If, None root, wildcard, block arm; f3 chains
+  `filter`+map-match, map-match+`filter`, filter_map-match+`map`,
+  filter_map-match+`filter`, `rev`, `take(0)`, `cloned`; f4 counter/laziness in
+  map-/filter_map-match arms, `take(0)` lookahead, None root). Limits: `match`
+  bodies in named `map`/`filter_map` only without guards, without `at_bind` and
+  without nested `inner` patterns; wildcard bindings are not bound;
+  `map`/`filter_map` still only with the same element type as the option root
+  (mapping `P` → `Q` and `Option<Struct>`/`Option<Enum>` roots with other
+  target types outside); `filter_map` option variable branches
+  (`if c { opt_var } else { None }`) outside; unannotated named collects with
+  `match` are recognized via the MatchE branches of the syntactic matchers
+  (otherwise scalar/String path); option fields and `&mut` receivers remain
+  outside. 1238 tests, release fixpoint `c2 == c3` 27,390,661 B (c1
+  27,391,345; **76.2 s**; native 2,808 ms, guest1 35,078 ms, guest2 38,028 ms),
+  selfhost `whole` 27,385,688 B, guest **225/1083/1,424 MiB** (peak 1,424 MiB,
+  reserve 624 MiB), browser big ok (Chrome 159, gz 4.06 MB, compiler 26.1 MB),
+  J5 454 / 7,192 ms / 1,424 MiB, J1 1305 tests / 24 suites, dashboard 1249
+  tests (1238/11), audit 240/240 (639 skipped), dist 27,391,345 B (SHA
+  `83e95df7…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Struct>/Option<Enum>::iter() with filter_map (v2.999):**
+  annotated and unannotated `Vec<P>`/`Vec<E>` collects with
+  `filter_map(|p| if .. { Some(P { .. }) } else { None })` (also reversed
+  branches, nested ifs, block closures with `let`, struct/enum literals,
+  calls/variables/identity, match-scalar conditions on the element) now work
+  including chains `filter`+`filter_map`, `filter_map`+`map`,
+  `filter_map`+`filter`, `take(0)` lookahead and counter/None laziness.
+  Examples: f1 `40000`/`1540066`/`0`/`7540266` (n=0/5/-7/25), f2
+  `0`/`1325`/`0`/`6250`, f3 `145`/`320`/`-4`/`1020`, f4 `96`/`186`/`96`/`386`.
+  `opt_iter_named_collect_push` (1,025, +47) now accepts the `filter_map`
+  stage; new helper `opt_iter_named_filter_map_block` (248) binds the closure
+  parameter to the current item, evaluates the closure body (including block
+  bodies via `opt_closure_body_prep`) through the new materializer
+  `opt_named_option_materialize` (317) as `Option<Named>` (temp tag + payload
+  slots) and sets `tag_slot = ftag` as well as the new current item
+  (`cur_base`/`cur_slots`) for following stages/`VecPushComp`.
+  `opt_named_option_materialize` supports
+  `Some(<Struct-/Enum-Literal|Call|Var/clone|Block-Tail>)`, `None`, blocks with
+  pre-statements and `if cond { .. } else { .. }` via `opt_named_if_temp` (469;
+  both branches via `opt_named_option_materialize`, result tag/payload slots via
+  `tx_ifelse_void`, pending order like `opt_if_temp`). Lazy guard via
+  `opt_iter_named_map_guard` (127) prevents closure execution on previously
+  filtered/empty/`take(0)` elements. `opt_iter_named_collect_typename` (149, +2)
+  accepts `filter_map` in unannotated lets only with the new syntactic helper
+  `opt_named_option_expr_matches` (146) (block tail, if branches, `OptLit` Some
+  with `opt_named_map_body_matches` payload, None; otherwise scalar path).
+  Regression `option_iter_named_vec_collect_filter_map_rustc_parity` = `40000 0
+  145 96 1540066 1325 320 186 0 0 -4 96 7540266 6250 1020 386` (for each
+  `n=0/5/-7/25`; f1 struct filter_map Some/None/reversed/None root/unannotated;
+  f2 `filter`+`filter_map`, `filter_map`+`map`, `filter_map`+`filter`, empty
+  Some path, nested ifs in block; f3 enum filter_map with match-scalar condition
+  and `E::B`/`E::C`/`E::A` literals, None root; f4 counter/laziness in both if
+  branches, `take(0)` lookahead, None root). Limits: `filter_map` in Vec<Named>
+  collects only with `if cond { Some(<named>) } else { None }` bodies
+  (arbitrarily nested/blocks) or direct `Some`/`None`; `filter_map` closure
+  bodies with `match` on the element (`Option<Named>` result) or option
+  variable branches (`if c { opt_var } else { None }`) are rejected; Vec-Named
+  `map` with enum `match` return bodies remains outside (`tag 'MatchE'`);
+  `map`/`filter_map` only with the same element type as the option root;
+  mapping to a different element type (`P` → `Q`) and
+  `Option<Struct>`/`Option<Enum>` roots with other target types outside;
+  unannotated named collects with `filter_map` are recognized only via
+  `opt_named_option_expr_matches` (otherwise scalar/String path); option fields
+  and `&mut` receivers remain outside. 1237 tests, release fixpoint `c2 == c3`
+  27,279,928 B (c1 27,280,612; **77.9 s**; native 2,798 ms, guest1 37,937 ms,
+  guest2 36,880 ms), selfhost `whole` 27,274,955 B, guest **224/1079/1,420 MiB**
+  (peak 1,420 MiB, reserve 628 MiB), browser big ok (Chrome 159, gz 4.04 MB,
+  compiler 26.0 MB), J5 454 / 7,795 ms / 1,420 MiB, J1 1304 tests / 24 suites,
+  dashboard 1248 tests (1237/11), audit 240/240 (638 skipped), dist 27,280,612 B
+  (SHA `b3885905…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Struct>/Option<Enum>::iter() with map (v2.998):**
+  annotated and unannotated `let v: Vec<P> = o.iter().map(|p| P { .. }).collect();`
+  as well as chains like `filter(..).map(..)`, `map(..).filter(..)`,
+  `map(..).take(0)`, `take(1).map(..)`, `rev().map(..)`, double `map` and block
+  maps with local `let`s now work for `Vec<Struct>`/`Vec<Enum>` (struct
+  literals, `mk(p.x)` calls, enum literals with match-scalar argument,
+  `mke(..)` calls, `*p`/`*e` identity, struct/tuple variant literals) including
+  counter/laziness behavior. Examples: f1 `588425`/`1093625`/`-118855`/`3114425`
+  (n=0/5/-7/25), f2 `1892`/`5712`/`-2588`/`19712`, f3 `62`/`620`/`-428`/`2540`,
+  f4 `62`/`152`/`62`/`352`. `opt_iter_named_collect_push` (978, +56) now
+  accepts the `map` stage (previously `Ok(false)`): new helper
+  `opt_iter_named_map_block` (270) binds the closure parameter to the current
+  item, evaluates the closure body (including block bodies via
+  `opt_closure_body_prep`) through `named_value_slots` against the target
+  element ID (struct/enum literals, calls with matching return type,
+  variables/identity/`clone`, block tails; pending statements collected) and
+  copies the values into new temp slots used as the new current item
+  (`cur_base`/`cur_slots`) for following
+  `filter`/`take_while`/`skip_while`/`take`/`skip`/`rev`/`cloned` stages and the
+  final `VecPushComp`. New helper `opt_iter_named_map_guard` (127) builds the
+  lazy guard (`tag==1` and no later `take(0)`) like `filter`, so map closures do
+  not run on filtered-out/empty/`take(0)` elements.
+  `opt_iter_named_collect_typename` (147, +58) accepts `map` in unannotated lets
+  only if the new helper `opt_named_map_body_matches` (111) syntactically
+  recognizes an equally named struct/enum literal, call, var/clone or
+  block-tail return type (otherwise the scalar path stays in charge).
+  Regression `option_iter_named_vec_collect_map_rustc_parity` = `588425 1892 62
+  62 1093625 5712 620 152 -118855 -2588 -428 62 3114425 19712 2540 352` (for
+  each `n=0/5/-7/25`; f1 struct map literal/unannotated/`mk` call/None/identity;
+  f2 `filter`+`map`, `map`+`filter`, block map, `take(0)`, `take(1)`+map, double
+  `map`, `rev`; f3 enum map `E::B`/`E::C`/`mke`/`E::A`/identity/`filter`+`map`;
+  f4 counter/laziness incl. `take(0)` and None). Limits: `map` in Vec<Named>
+  collects only with the same element type as the option root (struct/enum
+  literals, calls with matching return type, variables/identity/`clone`, block
+  tails); enum `match` return bodies in `map` are rejected
+  (`enum-literal oder enum-variable als vec-element nötig (tag 'MatchE')`);
+  `filter_map` for `Vec<Struct>`/`Vec<Enum>` collects remains outside; mapping
+  to a different element type (`P` → `Q`) and `Option<Struct>`/`Option<Enum>`
+  roots with other target types remain outside; unannotated named collects with
+  `map` are recognized only via `opt_named_map_body_matches` (otherwise scalar
+  path); option fields and `&mut` receivers remain outside. 1236 tests, release
+  fixpoint `c2 == c3` 27,198,908 B (c1 27,199,592; **67.0 s**; native 2,703 ms,
+  guest1 31,849 ms, guest2 32,153 ms), selfhost `whole` 27,193,935 B, guest
+  **224/1077/1,416 MiB** (peak 1,416 MiB, reserve 632 MiB), browser big ok
+  (Chrome 159, gz 4.03 MB, compiler 25.9 MB), J5 454 / 7,336 ms / 1,416 MiB, J1
+  1303 tests / 24 suites, dashboard 1247 tests (1236/11), audit 240/240 (637
+  skipped), dist 27,199,592 B (SHA `4a9b247d…`), gate `--extended` ALL GREEN.
+- **Option<Enum>::iter() scalar filter_map/find_map with match arms returning Option<scalar> (v2.997):**
+  direct `match` bodies with `Some(..)`/`None` arms, `if` arm values, wildcard
+  arm, block arms with counters and None laziness now work in
+  `Option<Enum>::iter().filter_map(..)` (sum/count/collect/next/find/any/all)
+  and `find_map(..)` for `Option<scalar>` results
+  (`i32`/`i64`/`f32`/`f64`/`bool`), also with `filter`/`rev`/`cloned`/`take(0)`;
+  `and_then`-match and `map`-match bodies keep/now work. Examples: f1
+  `710000`/`4210910`/`-4190014`/`18212950` (n=0/5/-7/25), f2
+  `300`/`133805`/`-170006`/`635825`, f3
+  `-117749`/`-98644`/`-122082`/`-66224`, f4
+  `-14554`/`-9304`/`-21568`/`11536`. `opt_materialize_scalar` (439, +13)
+  forwards `Expr::MatchE` to the new helper `opt_match_scalar_temp` (828); it
+  resolves the enum base via `scrutinee_enum_loc`, evaluates each variant arm
+  (bindings via `str_match_binds_define`, arm pre-statements via `check_stmt`,
+  arm value via `opt_materialize_scalar` with type propagation) and the
+  optional wildcard arm, stores `(pre, tag, val, ty)` in `OptScMatchArm` and
+  builds a tag if chain in reverse. `opt_sc_arm_none_lit` (37) recognizes
+  simple `None` literals, ignores their I32 placeholder type and replaces them
+  with `zero_texpr(final_ty)` in the result branch, so `None`-first arms
+  type-check with `Some(i64/f64/bool/...)`; type conflicts report
+  `match-zweige haben verschiedene typen`. Regression
+  `option_iter_named_scalar_filter_map_match_rustc_parity` = `710000 300
+  -117749 -14554 4210910 133805 -98644 -9304 -4190014 -170006 -122082 -21568
+  18212950 635825 -66224 11536` (for each `n=0/5/-7/25`; f1 `E` A/B/C with
+  `Some`/`None`/`if`/collect/None; f2 `i64`/`bool`/`f64` types with `None`
+  first arm; f3 wildcard, `find_map`, `map`-match, `and_then`-match,
+  `filter`+`filter_map`, `rev`, `take(0)`, `cloned`; f4 block arm counter,
+  `find_map` counter, None laziness). Limits: match arms in scalar
+  `filter_map`/`find_map` only without guards/`at_bind`/nested `inner` variants
+  and without options with `String`/struct payload (String arms use v2.996);
+  mixed arm types are rejected (`Option::Some: payload-typ ... passt nicht zu
+  ...` or `match-zweige haben verschiedene typen`); struct scrutinee with an
+  enum variant arm reports `match: variante braucht enum-variable als
+  scrutinee`; `Option<scalar>` locals with `.filter_map` remain outside (method
+  not found); `Option<Struct>`/`Option<String>` roots remain unchanged; option
+  fields and `&mut` receivers remain outside. 1235 tests, release fixpoint
+  `c2 == c3` 27,171,418 B (c1 27,172,102; **72.3 s**; native 2,830 ms, guest1
+  33,214 ms, guest2 36,007 ms), selfhost `whole` 27,166,445 B, guest
+  **224/1075/1,415 MiB** (peak 1,415 MiB, reserve 633 MiB), browser big ok
+  (Chrome 159, gz 4.03 MB, compiler 25.9 MB), J5 454 / 7,407 ms / 1,415 MiB, J1
+  1302 tests / 24 suites, dashboard 1246 tests (1235/11), audit 240/240 (636
+  skipped), dist 27,172,102 B (SHA `240a2208…`), gate `--extended` ALL GREEN.
+- **Option<Enum>::iter() String collects via filter_map with match arms (annotated and unannotated) (v2.996):**
+  annotated and unannotated `let v = o.iter().filter_map(|e| match e { .. }).collect();`
+  as `Vec<String>` now work for `Option<Enum>` with unit/payload/struct
+  variants (including String fields in `format!`), `Some(..)`/`None` arms,
+  `if` arm values, block arms with local `let`s and counters, wildcard arm,
+  None laziness and combinations with `filter`/`cloned`/`rev`/`take(0)` as
+  well as following String `filter`/`map`. Examples: f1
+  `601188`/`901902`/`100352`/`903289` (n=0/5/-7/25), f2
+  `402975`/`908110`/`405027`/`913456`, f3
+  `5820297`/`6923635`/`5832250`/`6935886`, f4
+  `401197`/`401237`/`401818`/`401852`. `str_opt_body_is_str_option` (440,
+  +120) now accepts `Expr::MatchE` as an Option<String> expression when all
+  arms/wildcards without guard yield Option<String>; new helper
+  `str_opt_marm_is_str_option` (133) checks each `MArm` `val` or block tail
+  recursively via `str_opt_body_is_str_option` (guards, `at_bind` and nested
+  `inner` variants are rejected). `str_opt_arg_parts` (347, +57) forwards
+  `MatchE` to the new helper `str_opt_match_parts` (302): it resolves the enum
+  base via `scrutinee_enum_loc`, allocates `rtag`/`rpp`/`rpl` temp slots and
+  builds the arms in reverse into a tag if chain (wildcard first as else
+  branch, last arm without else). Per arm `str_match_binds_define` defines the
+  pattern bindings (scalar/String/struct payload/struct variant fields) in the
+  env, `str_opt_arm_assign` (421) runs arm pre-statements via `check_stmt` and
+  evaluates the arm value via `str_opt_value_parts` to `(tag, ptr, len)`
+  (including `Some(..)`/`None`/Option `if` branches/block values/counters),
+  then `env_unbind`. Regression
+  `option_iter_named_string_filter_map_match_collect_rustc_parity` = `601188
+  402975 5820297 401197 901902 908110 6923635 401237 100352 405027 5832250
+  401818 903289 913456 6935886 401852` (for each `n=0/5/-7/25`; f1 `E` A/B/C
+  each Some + None, annotated/unannotated `filter_map`-`match` with
+  `Some`/`None` and `if` arm values; f2 `F` with String fields in
+  tuple/struct variants and `P` struct payload; f3 block arm with local `let`,
+  `cloned`, `rev`, `take(0)`, `filter`+`filter_map`, wildcard arm,
+  `filter_map`+`filter`+`map`; f4 block arm counter, None laziness). Limits:
+  match arms in String `filter_map` only without guards, without `at_bind` and
+  without nested `inner` variants; arm values must yield `Option<String>`
+  (`String` instead of `Some(..)` or mixed `Option<i32>` arms are rejected); a
+  direct `Option<scalar>` `match` body in `filter_map` remains outside; struct
+  scrutinee with an enum variant arm reports `filter_map: variante braucht
+  enum-variable als scrutinee`; `Option<Struct>` String `filter_map` with `if`
+  body and `Option<String>` roots remain unchanged; option fields and `&mut`
+  receivers remain outside. 1234 tests, release fixpoint `c2 == c3`
+  27,120,412 B (c1 27,121,096; **73.2 s**; native 2,715 ms, guest1 32,855 ms,
+  guest2 37,311 ms), selfhost `whole` 27,115,439 B, guest **224/1073/1,413 MiB**
+  (peak 1,413 MiB, reserve 635 MiB), browser big ok (Chrome 159, gz 4.02 MB,
+  compiler 25.9 MB), J5 454 / 7,544 ms / 1,413 MiB, J1 1301 tests / 24 suites,
+  dashboard 1245 tests (1234/11), audit 240/240 (635 skipped), dist 27,121,096 B
+  (SHA `d944957f…`), gate `--extended` ALL GREEN.
+- **Option<Enum>::iter() String collects with match arms in map (annotated and unannotated) (v2.995):**
+  annotated and unannotated `let v = o.iter().map(|e| match e { .. }).collect();`
+  as `Vec<String>` now work for `Option<Enum>` with unit/payload/struct
+  variants (including String fields in `format!`), None sources and
+  combinations with `take(0)`/`rev`/`cloned` (also `E` with
+  `#[derive(Clone)]`). Examples: f1
+  `901674`/`901754`/`902896`/`902988` (n=0/5/-7/25), f2
+  `907790`/`908110`/`913202`/`913456`, f3
+  `601172`/`601232`/`602121`/`602151`, f4
+  `300589`/`300619`/`301066`/`301078`. `str_opt_body_is_str` (292, +120) now
+  accepts `Expr::MatchE` as a String expression when all arms/wildcards without
+  guard yield a String value; new helper `str_opt_marm_is_str` (133) checks
+  each `MArm` `val` or block tail recursively via `str_opt_body_is_str`. Thus
+  `opt_iter_str_stage_ok` accepts `map` closures with `match` arms (e.g.
+  `|e| match e { E::A => format!("a"), E::B(x) => format!("b{}", x), E::C { v } => format!("c{}", v) }`)
+  in `opt_iter_str_collect_info` for named `Option<Enum>` roots, and
+  `opt_str_iter_chain_parts`/`opt_iter_closure_str_eval` evaluate the match
+  body via `str_slots` (arm bindings, struct payload fields, struct variant
+  fields, block arms with local `let`s and `format!`). Regression
+  `option_iter_named_string_match_collect_rustc_parity` = `901674 907790 601172
+  300589 901754 908110 601232 300619 902896 913202 602121 301066 902988 913456
+  602151 301078` (for each `n=0/5/-7/25`; f1 `E` A/B/C each Some + None,
+  annotated/unannotated `map`-`match`; f2 `F` with String fields in
+  tuple/struct variants and `P` struct payload, `cloned`; f3 block arm with
+  local `let`, `take(0)`, `rev`; f4 block arm counter, None laziness). Limits:
+  match arms in String `map` only without guards (`str_opt_marm_is_str` returns
+  false); `filter_map` with a direct `match` body and `Option<scalar>` result
+  remains outside; `Option<Struct>` String map chains without `match` keep
+  v2.993; `Vec<Struct>`/`Vec<Enum>` String special cases and option
+  fields/`&mut` receivers remain outside. 1233 tests, release fixpoint
+  `c2 == c3` 27,066,737 B (c1 27,067,421; **77.1 s**; native 2,732 ms, guest1
+  35,296 ms, guest2 38,755 ms), selfhost `whole` 27,061,764 B, guest
+  **223/1072/1,410 MiB** (peak 1,410 MiB, reserve 638 MiB), browser big ok
+  (Chrome 159, gz 4.02 MB, compiler 25.8 MB), J5 454 / 7,499 ms / 1,410 MiB, J1
+  1300 tests / 24 suites, dashboard 1244 tests (1233/11), audit 240/240 (634
+  skipped), dist 27,067,421 B (SHA `31488a28…`), gate `--extended` ALL GREEN.
+- **Vec<Struct>/Vec<Enum> collects from Option<Struct>/Option<Enum>::iter() (annotated and unannotated) (v2.994):**
+  annotated and unannotated `let v: Vec<P> = o.iter().cloned().collect();` /
+  `let v = o.iter().filter(..).cloned().collect();` now work for struct and
+  enum elements with `filter`/`take`/`skip`/`rev`/`copied`/`cloned`/
+  `take_while`/`skip_while`/`step_by`, Some/None/order, `v.len()`/`v[i]`/
+  index fields and None laziness. Examples: f1
+  `100330`/`105830`/`92630`/`127830` (n=0/5/-7/25), f2
+  `3500540`/`3205445`/`3492980`/`3225245`, f3
+  `2044`/`2289`/`1701`/`3269`, f4 `7`/`5207`/`7`/`25207`. New helper
+  `opt_iter_named_collect_push` (922) builds a `Vec<Struct>`/`Vec<Enum>` with
+  0/1 element for `Option<Struct>`/`Option<Enum>::iter()...collect()` chains:
+  root detected via `opt_iter_peel_chain` + `opt_iter_root_item` (`root.kind`
+  struct/enum must match the Vec element ID), stages
+  `filter`/`take`/`skip`/`rev`/`copied`/`cloned`/`step_by`/`take_while`/
+  `skip_while` supported (`map`/`filter_map` return `Ok(false)`), payload slots
+  copied into temp slots, closure stages run via `opt_iter_closure_eval` on the
+  multi item (same take-lookahead laziness as scalar), then
+  `vec_construction_stride` + `VecPushComp` under tag guard. `check_let_vec`
+  (7,742, +12) calls the helper in the `VecNamed` branch for
+  `Chain{method:"collect"}`; new helper `opt_iter_named_collect_typename` (89)
+  infers the element ID for unannotated lets from the `__opt_` root name (only
+  if all stages preserve named items), and `check_let_unnannotated` (3,958,
+  +19) calls `check_let_vec` with this type. Regression
+  `option_iter_named_vec_collect_rustc_parity` = `100330 3500540 2044 7 105830
+  3205445 2289 5207 92630 3492980 1701 7 127830 3225245 3269 25207` (for each
+  `n=0/5/-7/25`; f1 annotated/unannotated `cloned`/`copied` + None; f2
+  `filter`/`take(0)`/`skip(1)`/`rev`/`take+skip`/`step_by(1,2)`/`take_while`/
+  `skip_while`; f3 `Option<E>` `cloned`/`filter`/`skip_while`/`rev` + enum
+  `match` over element; f4 block closure filter counter, `take(0)` lookahead
+  laziness, None filter laziness). Limits: only `Vec<Struct>`/`Vec<Enum>`
+  collects directly from `Option<Struct>`/`Option<Enum>::iter()` with the
+  listed type-preserving stages; `map`/`filter_map` with struct/enum literals,
+  `Vec<Vec<T>>`/String/custom special cases, element type mismatch (e.g.
+  `Vec<Q>`) and further adapters remain outside; guest peak rises due to the
+  new helper (922 slots) from 1,407 to 1,410 MiB (reserve 641 → 638 MiB);
+  option fields and `&mut` receivers remain outside. 1232 tests, release
+  fixpoint `c2 == c3` 27,056,184 B (c1 27,056,868; **69.6 s**; native 2,719 ms,
+  guest1 33,250 ms, guest2 33,346 ms), selfhost `whole` 27,051,211 B, guest
+  **223/1071/1,410 MiB** (peak 1,410 MiB, reserve 638 MiB), browser big ok
+  (Chrome 159, gz 4.01 MB, compiler 25.8 MB), J5 454 / 7,484 ms / 1,410 MiB, J1
+  1299 tests / 24 suites, dashboard 1243 tests (1232/11), audit 240/240 (633
+  skipped), dist 27,056,868 B (SHA `ac35a146…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() String collects via map/filter_map (Vec<String>, annotated and unannotated) (v2.993):**
+  annotated and unannotated `let v = o.iter().map(|p| format!(..)).collect();`
+  as `Vec<String>` now work on `Option<Struct>` (including String fields in
+  `format!`), with `filter`/`filter_map` (Some/None if), `take`/`skip`/`rev`,
+  String `filter`/`map` after conversion, block closure counters and None
+  laziness, and on `Option<Enum>` with constant `format!` in
+  `map`/`filter_map`. `Option<String>` roots remain unchanged. Examples: f1
+  `300579`/`802314`/`301056`/`802813` (n=0/5/-7/25), f2
+  `9851222`/`10353682`/`9874572`/`10377037`, f3
+  `801156`/`801186`/`801633`/`801645`, f4 `300687`/`801757`/`301149`/`802984`.
+  `opt_iter_str_collect_info` (79, +35) now accepts named
+  `Option<Struct>`/`Option<Enum>` roots in addition to `Option<String>` when at
+  least one `map`/`filter_map` stage produces a String (all stages validated
+  via `opt_iter_str_stage_ok`; `false` without a String conversion).
+  `opt_str_iter_chain_parts` (1,862, +105) generalizes: root detected via
+  `opt_iter_root_item` (`root_str`/`root_single`/`root_named`), named roots
+  copy payload slots into temp slots (as in v2.991) and build a multi item for
+  closure bindings (`cur_base`/`cur_ty`/`cur_hint`/`cur_is_str`/`cur_named`/
+  `cur_slots`/`cur_kind` via `opt_iter_cur_item`); `filter`/`take_while`/
+  `skip_while` run on the current item, `map`/`filter_map` call
+  `opt_iter_closure_str_eval`/`opt_iter_closure_optstr_eval` with the correct
+  item and then switch to the Str item (`cur_p`/`cur_l`), end guard checks
+  `cur_is_str`. Regression `option_iter_named_string_collect_rustc_parity` =
+  `300579 9851222 801156 300687 802314 10353682 801186 801757 301056 9874572
+  801633 301149 802813 10377037 801645 802984` (for each `n=0/5/-7/25`; f1
+  annotated/unannotated `map`/`filter` to scalar, None and None+filter
+  collects; f2 String field `format!`, `filter_map` Some/None, `filter` on
+  `name.len`, `take(0)`/`skip(1)`/`rev`/`take+skip`, String
+  `map`+`filter`+`map`, `Option<String>` root; f3 `Option<E>`
+  `map`/`filter`/`filter_map` constant `format!`, Some/None; f4 block closure
+  counter, `filter_map` with `if`+counter, None laziness). Limits: named String
+  collects only with at least one String-producing `map`/`filter_map` stage;
+  `Option<Struct>::iter().map(|p| p.x).collect()` as `Vec<String>` is rejected;
+  enum `match` bodies with `format!` in String collects and
+  `Vec<Struct>`/`Vec<Enum>` collects remain outside; String field methods such
+  as `clone`/`to_uppercase` on `p.name` keep their existing limitation; option
+  fields and `&mut` receivers remain outside. 1231 tests, release fixpoint
+  `c2 == c3` 27,007,255 B (c1 27,007,939; **72.8 s**; native 2,767 ms, guest1
+  35,754 ms, guest2 33,974 ms), selfhost `whole` 27,002,282 B, guest
+  **223/1069/1,407 MiB** (peak 1,407 MiB, reserve 641 MiB), browser big ok
+  (Chrome 159, gz 4.00 MB, compiler 25.8 MB), J5 454 / 7,809 ms / 1,407 MiB, J1
+  1298 tests / 24 suites, dashboard 1242 tests (1231/11), audit 240/240 (632
+  skipped), dist 27,007,939 B (SHA `c1461369…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() terminals on scalar-mapped chains and direct position/find_map on named roots (v2.992):**
+  `next()`/`last()`/`min()`/`max()`/`find()`/`position()`/`rposition()`/
+  `find_map()`/`min_by()`/`max_by()`/`min_by_key()`/`max_by_key()` now work
+  after `map`/`filter` chains to scalar values on
+  `Option<Struct>`/`Option<Enum>` sources; directly on the named root,
+  `position`/`rposition`/`find_map` work (e.g.
+  `o.iter().filter(|p| p.x > 2).position(|p| p.x > 2)`,
+  `o.iter().find_map(|p| if p.x > 2 { Some(p.x * 10) } else { None })`).
+  Examples: f1 `501328393`/`-2140583343`/`-1598749391`/`-215328399`
+  (n=0/5/-7/25), f2 `793457989`/`1798091010`/`-156542011`/`1523133754`, f3
+  `-449975`/`-444420`/`-457752`/`-422200`, f4 `97973`/`609997`/`-602027`/
+  `2630037`. `opt_iter_chain_option_temp` (2,614, unchanged) now accepts named
+  roots for all terminals instead of only `collect`. `cur_named` is checked
+  after the tail branches and is only let through for
+  `position`/`rposition`/`find_map` (scalar results directly on the multi
+  item), while `next`/`last`/`min`/`max`/`find`/`collect` with `cur_named=true`
+  still return `Ok(false)` (`Vec<Struct>`/`Vec<Enum>` collect and struct/enum
+  item returns remain outside). The
+  `min_by`/`max_by`/`min_by_key`/`max_by_key` branches reject `cur_named` early
+  but work after `map` to scalar items. `find_map` with a direct enum `match`
+  body remains outside; `find_map` after `map` with `match` works. Regression
+  `option_iter_named_terminals_rustc_parity` = `501328393 793457989 -449975
+  97973 -2140583343 1798091010 -444420 609997 -1598749391 -156542011 -457752
+  -602027 -215328399 1523133754 -422200 2630037` (for each `n=0/5/-7/25`; f1
+  `next`/`last`/`min`/`max`/`rev`/`filter`/`take`/`skip`/None/Enum `max`; f2
+  `find`/`position`/`rposition`/direct `position`/`find_map`/direct `find_map`/
+  None/Enum `position`/Enum `map`+`find_map`; f3
+  `min_by`/`max_by`/`min_by_key`/`max_by_key`/None; f4 block closure counter,
+  `find_map` with `if`+counter, None laziness, `collect`). Limits: named roots
+  yield only scalar terminal results; `next`/`last`/`min`/`max`/`find` without
+  scalar conversion, `Vec<Struct>`/`Vec<Enum>` collect, `min_by`/`max_by`
+  without `map` and a direct enum `match` body in `find_map` remain outside;
+  `Option<String>` String collects keep their previous path; option fields and
+  `&mut` receivers remain outside. 1230 tests, release fixpoint `c2 == c3`
+  27,001,828 B (c1 27,002,512; **66.7 s**; native 2,699 ms, guest1 31,389 ms,
+  guest2 32,368 ms), selfhost `whole` 26,996,855 B, guest **223/1068/1,406 MiB**
+  (peak 1,406 MiB, reserve 642 MiB), browser big ok (Chrome 159, gz 4.00 MB,
+  compiler 25.8 MB), J5 454 / 7,929 ms / 1,406 MiB, J1 1297 tests / 24 suites,
+  dashboard 1241 tests (1230/11), audit 240/240 (631 skipped), dist 27,002,512 B
+  (SHA `360ed569…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::iter() collect with scalar results in annotated and unannotated lets (v2.991):**
+  `let v: Vec<i32> = o.iter().map(|p| p.x).collect();` and unannotated
+  `let v = o.iter().filter(|p| p.x > 2).map(|p| p.x * 3).collect();` now work
+  on `Option<Struct>`/`Option<Enum>` sources, including `filter_map`,
+  `take(0)`/`skip(1)`, `rev`, `cloned`, block closures, `i64` results and
+  `Option<Enum>::iter()` with `match` arms. Examples: f1
+  `2990`/`13040`/`-11080`/`53240` (n=0/5/-7/25), f2
+  `10000000`/`60001690`/`-60000105`/`260004250`, f3
+  `4070`/`24070`/`-23930`/`104070`, f4 `2207`/`8257`/`-6263`/`32457`.
+  `opt_iter_chain_option_temp` (2,614, +69) now accepts non-single root items
+  (`root_named`, struct/enum payload) for `collect`. Payload slots are copied
+  into temp slots (`cur_slots`/`cur_kind`); `opt_iter_cur_item` (31, +3) takes
+  `named`/`slots`/`kind` and builds a multi item for `opt_iter_bind_param`
+  (closure parameters see the struct/enum via `env_define_multi`).
+  `filter`/`take`/`skip`/`rev`/`copied`/`cloned`/`take_while`/`skip_while`/
+  `step_by` run on the multi item; `map` and `filter_map` bind the parameter
+  correctly and then switch to the scalar single item (`cur_named=false`). If
+  the chain ends without a scalar conversion, the helper returns `Ok(false)`
+  (`Vec<Struct>`/`Vec<Enum>` collect remains outside); `cur_named` is checked
+  after the stages. `Option<String>` roots with String results keep using
+  `opt_iter_str_collect_info`/`opt_str_iter_chain_parts`. Regression
+  `option_iter_named_collect_rustc_parity` = `2990 10000000 4070 2207 13040
+  60001690 24070 8257 -11080 -60000105 -23930 -6263 53240 260004250 104070
+  32457` (for each `n=0/5/-7/25`; f1 annotated/unannotated `map` + None
+  laziness; f2 `filter`/`map`/`filter_map`/`take(0)`/`skip(1)`/`take+skip`/
+  `rev`/None+filter; f3 `Option<E>` `map` with `match` arms A/B/C, None and
+  `i64`; f4 block closures/counter, `cloned`, None laziness). Limits: only
+  scalar collect results (`i32`/`i64`/`f32`/`f64`/`bool`) via the stages
+  supported by `opt_iter_chain_option_temp`; collect of `Vec<Struct>`/
+  `Vec<Enum>` (`let v: Vec<P> = o.iter().filter(..).collect();`) remains
+  rejected; `Option<Struct>::iter().map(|p| format!(..)).collect()` as
+  `Vec<String>` remains outside; `next`/`last`/`find`/`position`/`min`/`max`
+  on named roots remain outside; `Option<String>` String collects keep their
+  previous path; option fields and `&mut` receivers remain outside. 1229
+  tests, release fixpoint `c2 == c3` 27,001,777 B (c1 27,002,461; **66.7 s**;
+  native 2,677 ms, guest1 31,291 ms, guest2 32,481 ms), selfhost `whole`
+  26,996,804 B, guest **223/1068/1,406 MiB** (peak 1,406 MiB, reserve
+  642 MiB), browser big ok (Chrome 159, gz 4.00 MB, compiler 25.8 MB), J5 454
+  / 7,984 ms / 1,406 MiB, J1 1296 tests / 24 suites, dashboard 1240 tests
+  (1229/11), audit 240/240 (630 skipped), dist 27,002,461 B (SHA
+  `8e51ce47…`), gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::insert with eager temp evaluation and statement/let forms (v2.990):**
+  `let a = o.insert(P { x: n + 5 });`, `let a: P = o.insert(q);`,
+  `o.insert(P { .. });` and `let a = *o.insert(E::B(n + 5));` now work on
+  mutable `Option<Struct>`/`Option<Enum>` variables (Some/None, literal/variable,
+  payload/struct/unit variants). Examples: f1 `2096039`/`7151544`/`-937264`
+  (n=0/5/-3), f2 `109875162`/`109930662`/`109841862`, f3
+  `2557`/`8107`/`-773`, f4 `42109`/`97609`/`8809`. New helper
+  `option_custom_insert_mut` (175) evaluates the payload values eagerly via
+  `option_custom_payload_vals`, copies them into temp slots (so argument
+  expressions over the old value are safe), sets tag=1 and writes the payload
+  slots from the temps into the option. `opt_struct_get_or_insert_vals` (105,
+  +8) and `opt_enum_get_or_insert_vals` (105, +8) now additionally accept
+  `insert` and call the new helper, enabling annotated/unannotated lets;
+  `check_stmt1_expr` (2,841, +15) handles the statement form `o.insert(..);`
+  for custom options, and `check_let_unnannotated` (3,939, +2) recognizes
+  `insert` in the `um_ok` list and synthesizes the annotated let. A `mut`
+  variable is required (otherwise error); the return is a payload copy (subset
+  value semantics, `*o.insert(..)` identity), replacing the old payload without
+  drop semantics. Regression `option_custom_insert_rustc_parity` = `2096039
+  109875162 2557 42109 7151544 109930662 8107 97609 -937264 109841862 -773
+  8809` (for each `n=0/5/-3`; f1 `Option<P>` `insert` literal/variable/None
+  with return fields and option update; f2 `Option<P>` statement forms incl.
+  None/Some/variable; f3 `Option<E>` `insert` payload/struct/unit variant with
+  `*o.insert(..)` and option match; f4 `Option<E>` from None, variable,
+  statement). Limits: only `Option<Struct>`/`Option<Enum>` with `insert`; `mut`
+  variable required; return as payload copy (no borrow; `*o.insert(..)`
+  identity), old payload without drop semantics; `Option<String>`/scalar
+  options keep their previous paths; option fields and `&mut` receivers remain
+  outside. 1228 tests, release fixpoint `c2 == c3` 26,999,496 B (c1
+  27,000,180; **75.5 s**; native 2,762 ms, guest1 34,456 ms, guest2 37,933 ms),
+  selfhost `whole` 26,994,523 B, guest **223/1068/1,406 MiB** (peak 1,406 MiB,
+  reserve 642 MiB), browser big ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB),
+  J5 454 / 7,504 ms / 1,406 MiB, J1 1295 tests / 24 suites, dashboard 1239
+  tests (1228/11), audit 240/240 (629 skipped), dist 27,000,180 B (SHA
+  `bb0c9309…`), gate `--extended` ALL GREEN.
+- **Unannotated collect() for Option::iter chains (inferred Vec<scalar> and Vec<String>) (v2.989):**
+  `let v = o.iter()...collect();` now works without a `Vec` annotation for
+  scalar element types (`i32`/`i64`/`f32`/`f64`/`bool`) and `Vec<String>`,
+  including `Option<String>` roots with `map`/`filter_map` to scalar or String
+  and `filter`/`rev`/`copied`/`cloned`/`take`/`skip`. Examples: f1
+  `1117559`/`5143799` (n=5/25), f2 `5832642`/`5845753`, f3 `320`/`422`, f4
+  `1407384`/`3409666`; all zero/None cases are `0`. `check_let_unnannotated`
+  (3,937, +46) detects `collect` chains before generic inference. For
+  `opt_iter_str_collect_info(e0)` it directly calls
+  `check_let_vec(name, mutable, Ty::Str, "", ...)` for `Vec<String>`.
+  Otherwise, for `opt_iter_chain_is_collect(e0)`, it probes the result type via
+  `opt_iter_chain_option_temp` while snapshotting and fully restoring pending,
+  env, `next_slot` and `locals` (no duplicate temp slots/side effects); if
+  `hit_uc && (scalar_opt_ty(vt_uc) || vt_uc == Ty::Str)`, it calls
+  `check_let_vec(name, mutable, vt_uc, "", ...)` with the inferred element
+  type. Annotated collects and `check_let_vec` remain unchanged. Regression
+  `option_iter_unannotated_collect_rustc_parity` = `0 0 0 0 1117559 5832642 320
+  1407384 0 0 0 0 5143799 5845753 422 3409666` (for each `n=0/5/-3/25`; f1
+  unannotated `Vec<i32>` with `map`/`filter`/`filter_map`/`rev`/`take`/`skip`;
+  f2 unannotated `Vec<String>` with `cloned`/`map` `format!`/`filter_map`
+  `format!`/`filter`+`map` `to_uppercase`/`rev`/`take`/`skip`; f3 unannotated
+  `Vec<i32>`/`Vec<bool>` from `Option<String>` with `map` `len`/`bool` +
+  `filter_map` scalar; f4 unannotated `Vec<i32>`/`Vec<String>` with
+  `copied`/`cloned`/`rev`/`take(0)`/`map` `format!`). Limits: unannotated
+  collects only for the `Option::iter` chains recognized by
+  `opt_iter_chain_is_collect`/`opt_iter_str_collect_info` (scalar/String
+  payloads and existing adapters); `Vec<Named>`/struct/enum elements, other
+  collection targets (e.g. `HashSet`) and unrecognized adapters remain outside;
+  the `p.x.abs()`/call/custom-option limits from v2.986–v2.988 remain
+  unchanged. 1227 tests, release fixpoint `c2 == c3` 26,982,574 B (c1
+  26,983,258; **71.8 s**; native 2,691 ms, guest1 34,235 ms, guest2 34,587 ms),
+  selfhost `whole` 26,977,601 B, guest **222/1068/1,405 MiB** (peak 1,405 MiB,
+  reserve 643 MiB), browser big ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB),
+  J5 454 / 7,367 ms / 1,405 MiB, J1 1294 tests / 24 suites, dashboard 1238
+  tests (1227/11), audit 240/240 (628 skipped), dist 26,983,258 B (SHA
+  `73200244…`), gate `--extended` ALL GREEN.
+- **Scalar struct field method calls and chains (abs/max/min/clamp/pow/sqrt/toggle) (v2.988):**
+  `infer_fieldmethodcall` (1,985, +94) creates a temporary single-slot alias
+  `\u{1}scf<slot>x<envlen>` for non-custom scalar struct fields
+  (`fcn.is_empty() && scalar_opt_ty(ft_sf)`), pointing directly at `base + foff`
+  and inheriting the struct mutability (`is_var_mutable(var)`). The synthetic
+  `MethodCall { var: alias, method, args }` is inferred with `expected` and the
+  alias is removed via `env_unbind`. This makes `p.x.abs()`, `p.x.max(..)`,
+  `p.x.min(..)`, `p.x.clamp(..)`, `p.x.pow(..)`, `p.ok.toggle()` (mutating
+  through the shared slot), `p.v.sqrt()` (f64 field), chains like
+  `p.x.abs().max(2)` and `self.x.abs() + self.x.max(2)` in `impl` methods work
+  — directly in expressions and in `Some` arguments of
+  `Option<Struct>::and_then` if/block scalar bodies (previously `methode 'abs'
+  auf 'p.x': feld ist kein Vec`). Examples: f1
+  `2000`/`420404`/`982109`/`1872516`, f2 `2`/`1204`/`1009`/`1416`, f3
+  `201`/`4844`/`10051`/`19256`, f4 `2`/`10`/`0`/`34`. Regression
+  `option_custom_and_then_scalar_field_methods_rustc_parity` = `2000 2 201 2
+  420404 1204 4844 10 982109 1009 10051 0 1872516 1416 19256 34` (for each
+  `n=0/4/-9/16`; f1 `Option<P>` if/block `Some` with
+  `abs`/`max`/`min`/`clamp`/`pow`; f2 bool field `toggle` +
+  `p.x.abs().max(2)` + f64 field `sqrt`; f3 direct field methods, `self.x`
+  method in `impl P::eval`, `clamp`; f4 custom-option `<P>` fallback
+  unchanged). Limits: only scalar (`i32`/`i64`/`f32`/`f64`/`bool`) non-custom
+  struct fields; enum/custom fields (`!fcn.is_empty()`), Vec fields and String
+  field methods stay on their existing paths; the `saturating_sub` special case
+  before the alias remains unchanged; method selection matches the existing
+  scalar variable dispatch logic (`infer_methodcall`), unknown methods still
+  report an error; option fields and `&mut` receivers remain outside. 1226
+  tests, release fixpoint `c2 == c3` 26,975,243 B (c1 26,975,927; **68.4 s**;
+  native 2,717 ms, guest1 32,275 ms, guest2 33,115 ms), selfhost `whole`
+  26,970,270 B, guest **222/1068/1,405 MiB** (peak 1,405 MiB, reserve 643 MiB),
+  browser big ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB), J5 454 / 7,513 ms
+  / 1,405 MiB, J1 1293 tests / 24 suites, dashboard 1237 tests (1226/11),
+  audit 240/240 (627 skipped), dist 26,975,927 B (SHA `17b2aaec…`), gate
+  `--extended` ALL GREEN.
+- **Option<Enum>::and_then free scalar function calls and nested calls in Some arguments of unannotated lets and direct chains (v2.987):**
+  `Some(id(v))`, `Some(add(v, 3))`, `Some(mix(v, 2, -1))`, nested calls
+  `Some(id(id(v)))`, calls in guards (`E::B(v) if is_pos(v) => ...`), in if/block
+  arm values (`Some(absf(v))`, `Some(add(v, c))`), return types
+  `bool`/`i64`/`f64` (`Some(is_even(v))`, `Some(big(v) as i32)`,
+  `Some(half_f(v) as i32)`) and `Some(id(v) + 1)` now work in
+  `Option<Enum>::and_then` `MatchE` arms in unannotated lets and direct chains.
+  Examples: f1 `1001`/`9025`/`-13041`/`51151`, f2
+  `1011`/`21`/`3070`/`25000000`, f3 `-102`/`1198`/`-702`/`7498`, f4
+  `53`/`105`/`-38`/`378`. New helper `opt_call_scalar_ok` (83) checks call
+  targets via `fn_idx_get`/`fn_idx_qualified` and accepts only functions with
+  exactly one normal scalar return value (async/struct/enum/Vec/String/Option/
+  Result/tuple returns excluded; normal return count subtracts the
+  `fn_mut_slots_at` extra slots from `SigEntry.rets`). `opt_cond_scalar_value_ok`
+  and `opt_scalar_receiver_ok` call the helper for `Expr::Call`; probe
+  `Some(id(v).abs())` compiles. Custom-option results (`Some(E::B(..))`,
+  `Option<P>` with `Some(mkp(p.x+1))` in f4) stay in the existing custom path;
+  the v2.986 method calls (135/32/58) remain unchanged. Regression
+  `option_custom_and_then_match_scalar_free_calls_rustc_parity` = `1001 1011
+  -102 53 9025 21 1198 105 -13041 3070 -702 -38 51151 25000000 7498 378` (for
+  each `n=0/4/-7/25`; f1 `id`/`add`/`mix`/`id(id(v))`/`id(v)+1`; f2 guards with
+  `is_pos`/`is_even`/`absf`/`add`, `half_f as i32`, `big as i32`, bool option
+  `is_even`; f3 `filter` with `is_pos(v.abs()-1)` and `and_then` with
+  `absf`/`id`/`add`, None laziness; f4 annotated custom-option fallbacks).
+  Limits: only free functions with exactly one scalar normal return value;
+  functions with struct/enum/Option/Result/Vec/String/tuple/async or 0/multiple
+  normal returns remain outside; builtins without an fn table entry are not
+  recognized; `Some(mkp(v))` as custom-option result from a MatchE arm remains
+  outside; the `p.x.abs()`/`v.to_string().len()` limits from v2.986 remain
+  unchanged; option fields and `&mut` receivers remain outside. 1225 tests,
+  release fixpoint `c2 == c3` 26,969,651 B (c1 26,970,335; **76.6 s**; native
+  2,721 ms, guest1 34,893 ms, guest2 38,606 ms), selfhost `whole` 26,964,678 B,
+  guest **222/1068/1,405 MiB** (peak 1,405 MiB, reserve 643 MiB), browser big
+  ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB), J5 454 / 7,034 ms / 1,405 MiB,
+  J1 1292 tests / 24 suites, dashboard 1236 tests (1225/11), audit 240/240
+  (626 skipped), dist 26,970,335 B (SHA `fd2b379f…`), gate `--extended` ALL
+  GREEN.
+- **Option<Enum>::and_then match scalar method calls and chains in Some arguments of unannotated lets and direct chains (v2.986):**
+  `Some(v.abs())`, `Some(v.max(..))`, `Some(v.min(..))`, `Some(v.clamp(..))`,
+  `Some(v.pow(2))`, `Some(v.count_ones() as i32)` and chains like
+  `Some(v.max(-2).min(8))`, `Some(v.wrapping_mul(2).saturating_add(1))`,
+  `Some(v.checked_add(2).unwrap_or(0))` now work in `Option<Enum>::and_then`
+  `MatchE` arms in unannotated lets and direct chains, including nested if/block
+  arm values and guards. Examples: f1 `0`/`505`/`698`/`2508`, f2
+  `1016`/`10054`/`49953`/`50234`, f3 `-1023`/`10147`/`2167`/`50347`, f4
+  `53`/`118`/`-38`/`378`. `opt_cond_scalar_value_ok` (135, +19) now accepts
+  `MethodCall` on scalar single/String variables, `FieldMethodCall` on
+  scalar/String struct fields via the new helper `opt_scalar_field_ok` (32),
+  and `Chain` receivers via the new helper `opt_scalar_receiver_ok` (58)
+  (literals, scalar/String variables/fields, `MethodCall` on scalar/String
+  variables, `FieldMethodCall` on scalar/String fields, recursive chains). The
+  extended gate also applies to if/block scalar bodies gated by
+  `opt_cond_scalar_body_ok` (manually verified: `Option<P>` with
+  `Some(n.abs())`/`Some(n.max(3))` compiles). Custom-option results
+  `Some(P{..})`/`Some(E::B(..))` stay in the existing custom path; f4 with
+  annotated `Option<P>`/`Option<E>` confirms this. Regression
+  `option_custom_and_then_match_scalar_methods_rustc_parity` = `0 1016 -1023 53
+  505 10054 10147 118 698 49953 2167 -38 2508 50234 50347 378` (for each
+  `n=0/5/-7/25`; f1 `abs`/`max`/`min`/`clamp` and `max.min` chain; f2 guards/
+  if-neg/block with `pow` + counter and chains `checked_add.unwrap_or`/
+  `wrapping_mul.saturating_add`/`count_ones`; f3 `filter` with method predicate
+  and `and_then` `Some(v.abs())`/None laziness; f4 annotated custom-option
+  fallbacks unchanged). Limits: method calls only on scalar/String
+  variables/fields and chains thereof; `p.x.abs()` (`FieldMethodCall` on a
+  struct field) still hits the existing field-method limitation (`methode 'abs'
+  auf 'p.x': feld ist kein Vec`), `v.to_string().len()` fails on the unsupported
+  chain method (`verkettete methode 'len' nicht unterstützt`), free function
+  calls `Some(id(v))` hit the call limitation; custom-option results and
+  annotated forms remain unchanged; option fields and `&mut` receivers remain
+  outside. 1224 tests, release fixpoint `c2 == c3` 26,961,339 B (c1 26,962,023;
+  **62.0 s**; native 2,637 ms, guest1 28,701 ms, guest2 30,404 ms), selfhost
+  `whole` 26,956,366 B, guest **222/1067/1,405 MiB** (peak 1,405 MiB, reserve
+  643 MiB), browser big ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB), J5 454
+  / 7,300 ms / 1,405 MiB, J1 1291 tests / 24 suites, dashboard 1235 tests
+  (1224/11), audit 240/240 (625 skipped), dist 26,962,023 B (SHA `9005ea1a…`),
+  gate `--extended` ALL GREEN.
+- **Option<Enum>::and_then match arm bodies and nested arm values in unannotated lets and direct chains (v2.985):**
+  Non-empty block arms with statements and local variables, nested `if` arm
+  values (including branch statements and `None`-first for `i64`), nested
+  blocks, guards + if arm values, `filter().and_then(match)` chains and
+  `None`-source laziness now work in unannotated `let a = ...` and direct
+  `unwrap_or` chains on `Option<Enum>`. Examples: f1
+  `-48304`/`1121496`/`5181496` (n=0/5/25), f2 `29930`/`132520`/`542520`, f3
+  `8980`/`-792`/`51001`, f4 `-100010`/`1199131`/`5199551`. New helper
+  `opt_match_value_scalar_ty` (560) recursively classifies arm values (`OptLit
+  Some(scalar)`/`None` with `opt_cond_scalar_value_ok` gate, `If` with `else`
+  including branch statements via `check_stmt` in branch env and recursive
+  tails/type inference, `Block` with tail, `Option<scalar>` variable) and
+  returns the result via `bool`/out parameters (selfhost-safe).
+  `opt_match_cond_scalar_ty` (549, -24) now runs arm body statements before arm
+  value classification in the arm bind env, calls the new helper and unifies
+  the scalar result type across all arms/wildcards; classification discards
+  pending/env per arm (type checking only, dummy slots), actual emission stays
+  in `option_match_assign`/`option_if_assign`. Custom-option results
+  (`Some(E::B(..))`) keep using `opt_and_then_cond_make` (47); annotated forms
+  and guards (v2.984) remain unchanged. Regression
+  `option_custom_and_then_match_arm_bodies_rustc_parity` = `-48304 29930 8980
+  -100010 1121496 132520 -792 1199131 5181496 542520 51001 5199551` (for each
+  `n=0/5/25`; f1 unannotated lets/if arm values/None source; f2 block arms with
+  counters/local variables and guards; f3 guards/filter/block arms; f4 nested
+  if statements, None-first `i64`, nested block, None laziness). Limits:
+  scalar unannotated/direct path only for `Option<Enum>` sources and scalar
+  option results (`i32`/`i64`/`f32`/`f64`/`bool`); arm values as
+  `Some(scalar)`/`None`, `If` with `else`, `Block` with tail or
+  `Option<scalar>` variable; the `Some` argument remains syntactically limited
+  by `opt_cond_scalar_value_ok` (literals, variables, scalar struct fields,
+  binary/unary/cast), so method calls in the `Some` argument and custom-option
+  results (`Some(E::B(..))`) stay in the existing custom path
+  (`opt_and_then_cond_make` 47); annotated forms and `Option<E>` results remain
+  unchanged; option fields and `&mut` receivers remain outside. 1223 tests,
+  release fixpoint `c2 == c3` 26,951,285 B (c1 26,951,969; **64.5 s**; native
+  2,667 ms, guest1 30,864 ms, guest2 30,750 ms), selfhost `whole` 26,946,312 B,
+  guest **222/1067/1,404 MiB** (peak 1,404 MiB, reserve 644 MiB), browser big
+  ok (Chrome 159, gz 4.00 MB, compiler 25.7 MB), J5 454 / 7,350 ms / 1,404 MiB,
+  J1 1290 tests / 24 suites, dashboard 1234 tests (1223/11), audit 240/240
+  (624 skipped), dist 26,951,969 B (SHA `9a144f7c…`), gate `--extended` ALL
+  GREEN.
+- **Option<Enum>::and_then match guards with fallthrough in annotated, unannotated and direct chains (v2.984):**
+  `option_match_assign` (800, +199) now evaluates `arm.guard` after
+  pattern bind assignments and before arm body/arm value. Guard pre-statements
+  run inside the tag-match then branch; an inner `If(guard)` runs the arm
+  body/value when true and falls back to `acc` (next arm/wildcard) when false;
+  the outer tag comparison also falls back to `acc` on mismatch. Guards are no
+  longer silently ignored: annotated `let a: Option<i32> = o.and_then(|e|
+  match e { E::B(v) if v > 2 => Some(v), _ => None });` previously returned
+  `Some(1)` for n=1 and now returns `None`/`-1` like rustc. Non-bool guards are
+  rejected with `match-guard muss bool liefern`; guards on `_` arms with
+  `match-guard auf '_'-arm nicht unterstuetzt`. `opt_match_cond_scalar_ty`
+  (573, +98) now typechecks guard expressions in the arm bind environment with
+  expected `bool` (instead of rejecting them), so unannotated lets and direct
+  `unwrap_or`/`is_none` chains with guards work too. Examples: f1
+  `-1001`/`105005`, f2 `71997`/`150997`, f3 `1019`/`50130`. Regression
+  `option_custom_and_then_match_guards_rustc_parity` = `-1001 105005 71997
+  150997 1019 50130` (f1 multiple guards with fallthrough, wildcard None and
+  annotated `Option<i32>` let; f2 C struct-field guards, B fallback without
+  guard and None source with wildcard Some; f3 guard-false fallback,
+  unannotated guard chain and `is_none` chain). Additionally manually verified:
+  annotated guard `n=1 -> -1`, `n=5 -> 5` (rustc-identical), non-bool guard
+  rejected. Limits: guards are supported for variant arms in
+  `Option<Enum>::and_then` `MatchE` bodies (annotated, unannotated and direct
+  chains); guards on `_` arms are rejected. Non-empty arm bodies and nested
+  `if`/block expressions as arm values remain outside the unannotated/direct
+  path; custom-option results (`Option<E>`) use the existing path; option
+  fields and `&mut` receivers remain outside. 1222 tests, release fixpoint
+  `c2 == c3` 26,906,918 B (c1 26,907,602; **62.8 s**; native 2,652 ms, guest1
+  30,108 ms, guest2 29,674 ms), selfhost `whole` 26,901,945 B, guest
+  **222/1066/1,403 MiB** (peak 1,403 MiB, reserve 645 MiB), browser big ok
+  (Chrome 159, gz 3.99 MB, compiler 25.7 MB), J5 454 / 7,141 ms / 1,403 MiB,
+  J1 1289 tests / 24 suites, dashboard 1233 tests (1222/11), audit 240/240
+  (623 skipped), dist 26,907,602 B (SHA `9aea97a0…`), gate `--extended` ALL
+  GREEN.
+- **Option<Enum>::and_then match scalar arms in unannotated lets and direct chains (v2.983):**
+  `o.and_then(|e| match e { E::A => Some(0), E::B(v) => Some(v + 1), E::C { v } => Some(v * 2) }).unwrap_or(-1)`
+  plus unannotated lets (`let a = o.and_then(...)`, with wildcard `_ => None`/
+  `_ => Some(9)`) and `filter().and_then(...)` chains now work on
+  `Option<Enum>`. New helper `opt_match_cond_scalar_ty` (475) checks that the
+  match scrutinee is the closure parameter, binds arm pattern variables to the
+  enum payload types (scalar/String/custom via `named_slot_tys`/
+  `define_payload_bind` in dummy slots), infers the `Some` argument type with
+  the `opt_cond_scalar_value_ok` classification and checks consistency across
+  all arms and wildcards (returns via out parameter/`bool` instead of
+  `Result<Option<Ty>,TError>` because of the selfhost subset limit).
+  `option_custom_closure_make` (1,620, +35) calls the helper for `MatchE` bodies
+  with the parameter bound, unbinds the parameter, allocates `Option<scalar>`
+  result slots and calls `opt_and_then_cond_body` with target slots.
+  Custom-option results (`Some(E::B(..))`) keep using `opt_and_then_cond_make`
+  (47); existing annotated `Option<scalar>` `MatchE` lets and the if/block
+  scalar path (`opt_cond_scalar_body_ok` 277 / `opt_cond_scalar_value_ok` 116)
+  remain unchanged. Examples: f1 `106496`/`1121496`, f2 `307`/`1807`, f3
+  `-1016`/`15257`. Regression
+  `option_custom_and_then_match_scalar_rustc_parity` = `106496 1121496 307 1807
+  -1016 15257` (f1 direct `unwrap_or` chains with all variants incl. struct
+  field `v` and None source; f2 unannotated lets with wildcard `_ => None`/
+  `_ => Some(9)`, `is_some`/`if let`; f3 `filter` with match predicate +
+  `and_then` match scalar, wildcard and None source). Limits: `match` arm values
+  must be direct `Some(scalar_expr)`/`None` literals; guards, non-empty arm
+  bodies and nested `if`/block expressions as arm values fall back (not
+  supported in the unannotated/direct path); sources are `Option<Enum>`
+  (scrutinee = closure parameter), bound scalar enum payloads/String/custom
+  fields are typed; custom-option results (`Option<E>`) use the existing custom
+  path (annotated forms unchanged); option fields and `&mut` receivers remain
+  outside. 1221 tests, release fixpoint `c2 == c3` 26,897,397 B (c1 26,898,079;
+  **113.4 s**; native 3,253 ms, guest1 59,648 ms, guest2 50,202 ms), selfhost
+  `whole` 26,892,422 B, guest **222/1065/1,402 MiB** (peak 1,402 MiB, reserve
+  646 MiB), browser big ok (Chrome 159, gz 3.99 MB, compiler 25.7 MB), J5 454
+  / 8,573 ms / 1,402 MiB, J1 1288 tests / 24 suites, dashboard 1232 tests
+  (1221/11), audit 240/240 (622 skipped), dist 26,898,079 B (SHA `afdb4c45…`),
+  gate `--extended` ALL GREEN.
+- **Option<Struct>/Option<Enum>::and_then conditional if/block scalar bodies in unannotated lets and direct chains (v2.982):**
+  `let a = o.and_then(|p| if p.x > 0 { Some(p.x) } else { None });`,
+  `o.and_then(|p| { let q = p.x + p.y; Some(q * 2) }).unwrap_or(-1)` and
+  `.unwrap_or_else(|| { .. })` now work on `Option<Struct>`/`Option<Enum>`
+  without a type annotation and in direct terminal chains.
+  `option_custom_closure_make` (1,585, +101) classifies the body via
+  `opt_cond_scalar_body_ok` (277) and `opt_cond_scalar_value_ok` (116) (OptLit
+  Some/None, if/block tails, literals, variables, scalar struct fields,
+  binary/unary/cast; block-local variables inside arithmetic/comparison
+  allowed) and materializes it with `opt_materialize_scalar` into temp slots.
+  Pre-statements run in the then branch of the source option; side effects run
+  only for `Some`, and `None` sets the result to `None`. If the scalar
+  classification does not apply (e.g. `Some(P { .. })` or `Some(q)` with a
+  custom variable), the existing custom path `opt_and_then_cond_make` (47)
+  stays active; existing `Option<P>` results and annotated `Option<i32>` lets
+  remain unchanged. Examples: f1 `989298`/`1169405`, f2 `199974`/`300309`, f3
+  `60571`/`210641`. Regression
+  `option_custom_and_then_scalar_conditional_rustc_parity` = `989298 1169405
+  199974 300309 60571 210641` (f1 Option<P> `and_then` if block with
+  counter/Some/None and `unwrap_or`; f2 unannotated lets, `is_some`/`is_none`,
+  `if let`, `filter().and_then` chain; f3 None laziness, block with
+  custom-option-result fallback and scalar block body). Limits: scalar path
+  only for `Option<Struct>`/`Option<Enum>` sources with an if/block body and
+  explicit else or block tail `Some(scalar)`/`None`; scalar result types
+  `i32`/`i64`/`f32`/`f64`/`bool`; classification covers literals, variables,
+  scalar struct fields, binary/unary/cast and block-local variables in
+  arithmetic/comparison (method calls in the Some argument and `MatchE` bodies
+  remain outside the unannotated/direct path; annotated `Option<scalar>` lets
+  with `MatchE` work as before). Custom-option results (`Option<P>`) use the
+  existing fallback; `Option<Struct>` fields and `&mut` receivers remain
+  outside. `Duration::saturating_div` remains rejected (not present in Rust
+  1.100). 1220 tests, release fixpoint `c2 == c3` 26,862,032 B (c1 26,862,714;
+  **87.6 s**; native 2,751 ms, guest1 40,122 ms, guest2 44,339 ms), selfhost
+  `whole` 26,857,057 B, guest **220/1064/1,401 MiB** (peak 1,401 MiB, reserve
+  647 MiB), browser big ok (Chrome 159, gz 3.99 MB, compiler 25.6 MB), J5 454
+  / 10,611 ms / 1,401 MiB, J1 1287 tests / 24 suites, dashboard 1231 tests
+  (1220/11), audit 240/240 (621 skipped), dist 26,862,714 B (SHA `a408af47…`),
+  gate `--extended` ALL GREEN.
+- **D4: Duration subsec_* i32 results and SystemTime checked_add/checked_sub duration_since chains (v2.981):**
+  `duration_method_expr` (141, +2) casts `subsec_millis`, `subsec_micros` and
+  `subsec_nanos` to `Ty::I32` (Rust returns `u32`, mapped to `i32` in the
+  subset; previously `i64`). Direct i32 expressions such as
+  `d.subsec_millis() + d.subsec_micros() / 1000` and `let m: i32 =
+  d.subsec_millis();` now work; `let x: i64 = d.subsec_millis();` is correctly
+  rejected. Existing `as i32` casts remain identities. `t.checked_add(..).unwrap().duration_since(UNIX_EPOCH).unwrap()`,
+  `.expect(..)`, `.unwrap_or(t)`, `.unwrap_or_default()`, `.unwrap_or_else(..)`
+  and `.duration_since(..).is_ok()/is_err()` now work with
+  `checked_add`/`checked_sub` chains. `infer_chain` (14,709, +5) recognizes
+  `unwrap`/`expect` on a `duration_since` chain as `is_dsu` (previously
+  MethodCall receivers only); `duration_since_unwrap_call` (119, -136) accepts
+  MethodCall or Chain receivers and delegates to the new helper
+  `duration_since_unwrap_call_ex` (215), which checks the receiver expression
+  directly (`inst_expr_like` on the full receiver chain; SystemTime chain traps
+  on underflow, Instant chain stays saturating) and computes the difference.
+  `duration_since_chain_defaults` (570) was already chain-capable for
+  `unwrap_or*`. Examples: f2 `1311157`, f3 `7909`. Regression
+  `duration_subsec_types_and_systemtime_checked_chains_rustc_parity` =
+  `1021282740 1021282740 1311157 1311157 7909 7909 true` (f1
+  subsec_millis/micros/nanos with i32 casts/arithmetic; f2 SystemTime
+  checked_add/checked_sub chains with unwrap/expect/unwrap_or + duration_since
+  unwrap/expect; f3 is_ok/is_err, underflow unwrap_or and checked chain; boom
+  underflow traps). Additionally manually verified: direct i32 arithmetic
+  without casts (`a + b / 1000 + c / 1000000`) compiles, `let x: i64 =
+  d.subsec_millis()` fails with an i32/i64 type error. Limits: `subsec_*`
+  return i32 (there is no distinct `u32` type in the subset; direct i32
+  arithmetic is the mapping); SystemTime chains cover `checked_add`/`checked_sub`
+  with Option `unwrap`/`expect`/`unwrap_or*` and `duration_since` Result
+  `unwrap`/`expect`/`is_ok`/`is_err`; direct `.is_some()`/`.is_none()` chains on
+  `checked_add`/`checked_sub` remain outside (`let a = ...; a.is_some()`
+  works). `Duration::saturating_div` is not supported because Rust 1.100 has no
+  such method (rejecting it is rustc parity, not a subset gap). 1219 tests,
+  release fixpoint `c2 == c3` 26,834,169 B (c1 26,834,851; **102.3 s**; native
+  3,067 ms, guest1 46,945 ms, guest2 51,902 ms), selfhost `whole` 26,829,194 B,
+  guest **219/1063/1,400 MiB** (peak 1,400 MiB, reserve 648 MiB), browser big ok
+  (Chrome 159, gz 3.99 MB, compiler 25.6 MB), J5 454 / 8,611 ms / 1,400 MiB,
+  J1 1286 tests / 24 suites, dashboard 1230 tests (1219/11), audit 240/240
+  (620 skipped), dist 26,834,851 B (SHA `63ad5c88…`), gate `--extended` ALL
+  GREEN.
+- **Option<Struct>/Option<Enum>::map_or/map_or_else block closures and unannotated scalar lets (v2.980):**
+  `option_custom_map_or_make` (406, +54) now executes closure block bodies via
+  `opt_closure_tail_block` (pre-statements into `pending`, tail expression, env
+  restore/unbind via `opt_closure_env_done`). This makes
+  `o.map_or_else(|| { c += 10; -1 }, |p| { c += 1; p.x })`,
+  `o.map_or({ c += 10; -1 }, |p| { c += 1; p.x })` and `map_or_else` with local
+  variables, `if` and `match` payload blocks work on
+  `Option<Struct>`/`Option<Enum>`. Examples: f1 `1183702` (n=0) / `102703702`
+  (n=5), f2 `10998037`/`31098237`, f3 `26755`/`228855`. New helper
+  `map_or_result_is_str` (178) inspects default/closure results via
+  `str_opt_body_is_str` (including block tail and parameter). `is_str_operand`
+  now classifies `map_or`/`map_or_else` on custom options as String only when
+  the result is actually String; unannotated scalar lets like
+  `let a = o.map_or_else(|| { .. }, |p| { .. });` therefore take the scalar
+  path instead of wrongly entering the String path (`'p.x' ist kein
+  string-feld`). Existing annotated String map_or paths (v2.865) remain
+  unchanged. `map_or` evaluates the default eagerly before the tag check (also
+  on `Some`); `map_or_else` runs the default closure lazily only on `None` and
+  the mapping closure only on `Some`; block-body side effects are preserved.
+  Limits: `map_or`/`map_or_else` on custom options still return scalar results
+  only (`i32`/`i64`/`f32`/`f64`/`bool`); String results remain with the
+  existing annotated String paths (unannotated String map_or lets are not
+  newly supported). Block-body closures are supported for both closures
+  (default and mapping) as well as the default expression of `map_or`;
+  `Option<String>`/scalar options keep their previous paths; `Option<Struct>`
+  fields and `&mut` receivers remain outside. With `map_or_else`, default and
+  mapping closures must capture separate counters under rustc (borrow rule;
+  the parity regression uses separate counters). Regression
+  `option_custom_map_or_block_closures_rustc_parity` = `1183702 102703702
+  10998037 31098237 26755 228855`. 1218 tests, release fixpoint `c2 == c3`
+  26,829,479 B (c1 26,830,161; **92.7 s**; native 3,078 ms, guest1 47,616 ms,
+  guest2 41,731 ms), selfhost `whole` 26,824,504 B, guest
+  **219/1063/1,400 MiB** (peak 1,400 MiB, reserve 648 MiB), browser big ok
+  (Chrome 159, gz 3.99 MB, compiler 25.6 MB), J5 454 / 8,761 ms / 1,400 MiB,
+  J1 1285 tests / 24 suites, dashboard 1229 tests (1218/11), audit 240/240
+  (619 skipped), dist 26,830,161 B (SHA `d6d1352f…`), gate `--extended` ALL
+  GREEN.
+- **Option<Struct>/Option<Enum>::replace and get_or_insert/get_or_insert_with (v2.979):**
+  `replace`, `get_or_insert` and `get_or_insert_with` now work on mutable
+  `Option<Struct>`/`Option<Enum>` variables. `let old = o.replace(arg);` copies
+  the old option into temp slots, sets the option to `Some(arg)` (tag 1 plus
+  new payload) and returns the old option; works annotated and unannotated as
+  well as a statement `o.replace(arg);` with discarded return. Arguments can be
+  struct/enum literals, variables or expressions (`composite_values`/
+  `enum_return_values`). Examples: f1 `109871033` (n=0) / `109876533` (n=5), f3
+  `5001031`/`5006081`. `o.get_or_insert(arg)` evaluates the argument eagerly
+  before the tag check and inserts it only on `None`;
+  `o.get_or_insert_with(|| arg)` runs the parameterless closure lazily only on
+  `None` (pre-statements in the then block), inserts the payload and returns
+  the payload copy of the option. Works annotated/unannotated (`let a = ...`,
+  `let a: P = ...`, `let a = ...` with `#[derive(Clone, Copy)]` struct/enum),
+  as a statement and with `get_or_insert_with` on `Some` (closure not
+  executed). f2 `229745480`/`779795980`. A `mut` variable is required. New
+  helpers `option_custom_payload_vals` (31), `option_custom_replace_make`
+  (146), `option_custom_get_or_insert_mut` (319),
+  `opt_struct_get_or_insert_vals` (97), `opt_enum_get_or_insert_vals` (97);
+  hooks in `try_let_option` (588, +37) and `check_let_opt` (3,884, +54) for
+  `replace` lets, `check_stmt1_expr` (2,826, +39) for the statement form,
+  `check_let_unnannotated` (3,891, +4) for unannotated
+  `get_or_insert`/`get_or_insert_with` lets and `check_let_tyname` (2,065, +18)
+  for the payload return. Limits: only `Option<Struct>`/`Option<Enum>` with
+  `replace`, `get_or_insert`, `get_or_insert_with`; `mut` variable required.
+  `get_or_insert` evaluates the argument eagerly (also on `Some`),
+  `get_or_insert_with` is lazy and expects a closure without parameters. The
+  return of `get_or_insert`/`get_or_insert_with` is a payload copy (subset
+  value semantics, no borrow; `*o.get_or_insert(..)` is identity). `replace`
+  copies the old payload (no drop semantics); `Option<String>`/scalar options
+  keep their previous paths; `Option<Struct>` adapters like `inspect`/`filter`/
+  `map`/`and_then`/`or_else` remain unchanged. `Option<Struct>` fields and
+  `&mut` receivers as targets of `replace`/`get_or_insert` remain outside.
+  Regression `option_custom_replace_get_or_insert_rustc_parity` = `109871033
+  109876533 229745480 779795980 5001031 5006081`. 1217 tests, release fixpoint
+  `c2 == c3` 26,816,230 B (c1 26,816,912; **102.2 s**; native 3,027 ms, guest1
+  49,428 ms, guest2 49,433 ms), selfhost `whole` 26,811,255 B, guest
+  **219/1063/1,399 MiB** (peak 1,399 MiB, reserve 649 MiB), browser big ok
+  (Chrome 159, gz 3.98 MB, compiler 25.6 MB), J5 454 / 11,727 ms / 1,399 MiB,
+  J1 1284 tests / 24 suites, dashboard 1228 tests (1217/11), audit 240/240
+  (618 skipped), dist 26,816,912 B (SHA `e1e89561…`), gate `--extended` ALL
+  GREEN.
+- **Unannotated Option<Struct>/Option<Enum> unwrap lets and field chains (v2.978):**
+  `let p = o.unwrap();`, `let p = o.expect("..");`, `let p = o.unwrap_or(x);`,
+  `let p = o.unwrap_or_default();` and `let p = o.unwrap_or_else(|| ..);` on
+  `Option<Struct>`/`Option<Enum>` now work without a type annotation.
+  `check_let_unnannotated` (3,887, +70) recognizes such MethodCall inits, gets
+  the option suffix via `opt_custom_opt_suffix`, checks whether it is a known
+  struct or enum and synthesizes an annotated `Stmt::Let` (`ty_name:
+  Some(suffix)`), which runs through `check_let_tyname` using the existing
+  `opt_struct_unwrap_vals` (323) / `opt_enum_unwrap_vals` (358). Parser temp
+  lets for field access on chains (`o.unwrap_or_default().x`, `c.unwrap().y`)
+  work too, as do `#[derive(Default)]` structs and `#[default]` enums with
+  payload matches. Examples: f1 `59`/`79`, f2 `61`/`66`, f3 `1`/`506`. New
+  detection branch in `check_let_unnannotated` before `try_let_tuple_local`:
+  `MethodCall { var, method, args }` with `unwrap`/`unwrap_or_default` (0 args)
+  or `expect`/`unwrap_or`/`unwrap_or_else` (1 arg), non-empty
+  `opt_custom_opt_suffix(var)` and a known struct/enum name creates
+  `Stmt::Let { ty_name: Some(tn_u), init: e0.clone(), .. }` and calls
+  `check_stmt1`. Limits: only `Option<Struct>`/`Option<Enum>` with the methods
+  `unwrap`, `expect(msg)`, `unwrap_or(..)`, `unwrap_or_default()`,
+  `unwrap_or_else(|| ..)`; `Option<String>`/scalar option lets keep their
+  previous path. `unwrap_or_default` on structs yields zero/default slots (the
+  subset allows this without a derive; the rustc parity regression uses
+  `#[derive(Clone, Copy, Default)]` and `#[default]` enum).
+  `Option<Struct>::replace`/`get_or_insert` remain open. Regression
+  `option_custom_unwrap_unannotated_rustc_parity` = `59 79 61 66 1 506`. 1216
+  tests, release fixpoint `c2 == c3` 26,744,534 B (c1 26,745,216; **98.8 s**;
+  native 2,905 ms, guest1 46,671 ms, guest2 48,926 ms), selfhost `whole`
+  26,739,559 B, guest **219/1061/1,396 MiB** (peak 1,396 MiB, reserve 652 MiB),
+  browser big ok (Chrome 159, gz 3.98 MB, compiler 25.5 MB), J5 454 / 9,086 ms
+  / 1,396 MiB, J1 1283 tests / 24 suites, dashboard 1227 tests (1216/11), audit
+  240/240 (617 skipped), dist 26,745,216 B (SHA `636590f9…`), gate `--extended`
+  ALL GREEN.
+- **Option<Struct>/Option<Enum>::inspect and block-body filter closures (v2.977):**
+  `o.inspect(|p| { ... })` now works for `Option<Struct>` and `Option<Enum>` both
+  on simple variables and in chains (`o.filter(..).inspect(..)`, `o.iter()...`).
+  The parser desugars `inspect` to `filter` with `inspect_wrap_true` (body
+  statements preserved, tail becomes `true`); the custom branch of
+  `option_filter_make` now executes closure block bodies via
+  `opt_closure_tail_block` (pre-statements into `pending`, tail bool, env
+  restore/unbind via `opt_closure_env_done`). Side effects run only for `Some`;
+  `None` stays unchanged; `filter(|p| { c += 10; p.x > 2 })` with block body
+  works too. Examples: f1 `10004` (n=0) / `160509` (n=5), f2 `5015`/`5025`, f3
+  `1099898`/`11100698`. `Parser::parse_primary_ident` (3,425, +96) adds the same
+  inspect->filter desugar as the chain path (`parse_unary_and_cast` 1,565
+  unchanged); `FnCx::option_filter_make` (703, +26) uses
+  `opt_closure_tail_block` + `opt_closure_env_done` in the custom payload
+  branch and checks that the tail is `bool`. Limits: `inspect` is a parser
+  desugar to `filter`; the closure synthesizes `true`, its original result is
+  ignored (rustc-conformant for `inspect`, which expects `()`). Block-body
+  filter is supported in the custom payload branch (`Option<Struct>/Option<Enum>`);
+  scalar/String option filters with block bodies remain outside (previous
+  expression filters still work). `inspect`/`filter` with closures moving the
+  payload and `inspect` on `Option<&T>`/nested option adapters remain outside;
+  captures are mutable local scalars as with existing option adapters.
+  Regression `option_custom_inspect_rustc_parity` = `10004 160509 5015 5025
+  1099898 11100698`. 1215 tests, release fixpoint `c2 == c3` 26,740,848 B
+  (c1 26,741,530; **102.0 s**; native 3,054 ms, guest1 51,355 ms,
+  guest2 47,255 ms), selfhost `whole` 26,735,873 B, guest
+  **219/1061/1,396 MiB** (peak 1,396 MiB, reserve 652 MiB), browser big ok
+  (Chrome 159, gz 3.98 MB, compiler 25.5 MB), J5 454 / 8,731 ms / 1,396 MiB,
+  J1 1282 tests / 24 suites, dashboard 1226 tests (1215/11), audit 240/240
+  (616 skipped), dist 26,741,530 B (SHA `ef6c124e…`), gate `--extended` ALL
+  GREEN.
+- **D4: Duration::from_mins/from_hours and Instant checked_add/checked_sub Option chains (v2.976):**
+  `Duration::from_mins(n)` (60 s) and `Duration::from_hours(n)` (3600 s) are
+  supported; scaling uses the ns representation with overflow saturation to
+  `Duration::MAX` like `from_secs`. Examples: `Duration::from_mins(2).as_secs()==120`,
+  `Duration::from_hours(1).as_secs()==3600`, `from_mins(3).as_millis()==180000`,
+  `from_hours(2)-from_mins(30)==5400s`, `from_mins(1).mul_f64(2.5)==150s`.
+  `Duration::from_days` remains outside (still unstable in rustc 1.100).
+  `t.checked_add(d)`/`t.checked_sub(d)` on an `Instant` variable yield
+  `Option<Instant>`; marker propagation (`\u{1}instopt:`) ensures that
+  `let u = a.unwrap(); let d = u.duration_since(t);`,
+  `if let Some(u) = a { let d = u.duration_since(t); }`, `match` arms and
+  chains like `t.checked_add(d).unwrap().duration_since(t)` and
+  `t.checked_add(d).unwrap_or(t).duration_since(t)` use Instant semantics
+  (Duration) rather than SystemTime Result semantics without a type
+  annotation. New helper `is_inst_opt_var` (25) for the `\u{1}instopt:<var>`
+  marker, new helper `inst_opt_expr_like` (74) for Option<Instant> expressions
+  (marker, `checked_add`/`checked_sub` on Instant receivers, chain forms);
+  `inst_expr_like` (135, +61) additionally recognizes `unwrap`/`expect`/
+  `unwrap_or`/`unwrap_or_else`/`unwrap_or_default` on Option<Instant>;
+  `check_let_opt` (3,830, +59) sets the marker for
+  `let a = t.checked_add/checked_sub(..)`; `iflet_opt_take_pop` (511, +34) and
+  `check_stmt1_match` (1,587, +35) mark bound i64 payloads as Instant;
+  `clear_markers` (277, +8), `marker_entries` (473, +17) and
+  `marker_key_matches` (114, +6) maintain the new marker. `duration_call`
+  (467, +4) adds `from_mins`/`from_hours`. Limits: `Duration::from_days` is
+  unstable in rustc 1.100 and remains rejected; `from_mins`/`from_hours` use
+  the existing overflow saturation (rustc panics on overflow).
+  `Instant::checked_add/checked_sub` are supported on `Instant` variables
+  (including results assigned from `Instant::now()` and `+`/`-` expressions);
+  `Instant::now().checked_add(..)` directly as a chain receiver remains
+  outside. Marker propagation covers `let`, `unwrap`/`expect`/`unwrap_or`/
+  `unwrap_or_else`/`unwrap_or_default`, chains and `if let Some`/`match`
+  bindings; `map`/`and_then` closures with Instant parameter and
+  `Option<SystemTime>` markers remain outside. The `Instant` representation in
+  the subset is ns time since fixed point 0 (frozen clock); differences are
+  exact as before for the tested chains. Regression
+  `duration_constructors_and_instant_checked_chains_rustc_parity` = `1023 1023
+  2943 2943 31 31`. 1214 tests, release fixpoint `c2 == c3` 26,735,288 B
+  (c1 26,735,970; **110.1 s**; native 3,236 ms, guest1 51,260 ms,
+  guest2 55,362 ms), selfhost `whole` 26,730,313 B, guest
+  **219/1060/1,396 MiB** (peak 1,396 MiB, reserve 652 MiB), browser big ok
+  (Chrome 159, gz 3.98 MB, compiler 25.5 MB), J5 454 / 11,487 ms / 1,396 MiB,
+  J1 1281 tests / 24 suites, dashboard 1225 tests (1214/11), audit 240/240
+  (615 skipped), dist 26,735,970 B (SHA `feb3c0d3…`), gate `--extended` ALL
+  GREEN.
+- **C10: Option<String>::iter() map/filter_map String results (v2.975):**
+  `o.iter()[adapter].map(|s| String)` and `filter_map(|s| Option<String>)` now
+  work on local `Option<String>` variables with the known String-preserving
+  adapters (`rev`, `copied`, `cloned`, `filter`, `take`, `skip`, `take_while`,
+  `skip_while`, `step_by`). Scalar conversion is no longer required:
+  `o.iter().map(|s| format!("{}!", s))`, `filter_map(|s| if .. {
+  Some(format!(..)) } else { None })`, `trim().to_uppercase()`, `s.clone()`
+  etc. yield String items; `collect` produces an annotated `Vec<String>`, the
+  terminals `next`, `last`, `find`, `min`, `max`, `position`, `rposition`
+  return `Option<String>` or `Option<usize>` (as Option<i32>, Some(0) on
+  match) and work with the usual Option methods (`unwrap`, `unwrap_or_default`,
+  `is_some_and`, `filter`, `map(|s| scalar)`, `if let`, etc.). Examples: f1
+  `65535`, f2 `1023`, f3 `511`. New helper `opt_iter_str_stage_ok` (89)
+  validates String-preserving stages incl. `map`/`filter_map` (closure with 1
+  parameter; body recognition via `str_opt_body_is_str` /
+  `str_opt_body_is_str_option`). New helpers `opt_iter_closure_str_eval` (244)
+  and `opt_iter_closure_optstr_eval` (274) bind the String parameter and yield
+  pre-statements plus `(ptr, len)` or `(tag, ptr, len)`.
+  `opt_str_iter_chain_parts` (1,757, +657) executes `map` stages (write String
+  pair into `cur_p`/`cur_l`, guard `Tag==1 && no later take(0) blocking`) and
+  `filter_map` stages (Some writes the pair, None sets `Tag=0`); String
+  stages/terminals and `collect` (`Vec<String>`) remain unchanged. All three
+  validators use the new stage check: `opt_iter_str_chain_info` 52 (-16),
+  `opt_iter_str_collect_info` 44 (-16), `opt_iter_str_position_temp` 186 (-16)
+  (`opt_iter_str_position_temp` therefore also accepts `map`/`filter_map` with
+  String result before `position`/`rposition`). `opt_iter_chain_option_temp`
+  (2,545, +7) classifies String roots via `opt_iter_str_stage_ok`: purely
+  String-preserving chains go to the String path, chains with a
+  scalar-converting stage as in v2.974 to the scalar path. Limits: root local
+  `Option<String>` variable; `map` body must be recognized by
+  `str_opt_body_is_str` (String literal, String operand, format!,
+  clone/trim/to_uppercase-like String methods, String variables/fields in the
+  expression), `filter_map` body must be `Some(String)`/`None`/Option<String>
+  expression; String-preserving adapters only as before (`rev`, `copied`,
+  `cloned`, `filter`, `take`, `skip`, `take_while`, `skip_while`, `step_by`);
+  `map`/`filter_map` to scalars go through the v2.974 scalar path; `collect`
+  only annotated `Vec<String>`; `match` on String-result option chains remains
+  outside; `and_then` and other closure result forms remain outside; lazy
+  semantics: `map`/`filter_map` closures run only when `Tag==1` and not when a
+  later `take(0)` blocks, `filter_map` with `None` sets `Tag=0`; `step_by(0)`
+  traps even for `None`, `unwrap()` on no match traps `unreachable`. Regression
+  `option_iter_string_map_filter_map_string_rustc_parity` = `65535 65535 1023
+  1023 511 511`. 1213 tests, release fixpoint `c2 == c3` 26,719,469 B
+  (c1 26,720,151; **118.0 s**; native 3,570 ms, guest1 56,537 ms,
+  guest2 57,585 ms), selfhost `whole` 26,714,494 B, guest
+  **219/1060/1,395 MiB** (peak 1,395 MiB, reserve 653 MiB), browser big ok
+  (Chrome 159, gz 3.98 MB, compiler 25.5 MB), J5 454 / 9,514 ms / 1,395 MiB,
+  J1 1280 tests / 24 suites, dashboard 1224 tests (1213/11), audit 240/240
+  (614 skipped), dist 26,720,151 B (SHA `2c38bfa4…`), gate `--extended` ALL
+  GREEN.
+- **C10: Option<String>::iter() map/filter_map scalar chains (v2.974):**
+  `o.iter()[adapter].map(|s| scalar)` and `filter_map(|s| Option<scalar>)`
+  now work on local `Option<String>` variables with the known String-preserving
+  adapters before/after (`rev`, `copied`, `cloned`, `filter`, `take`, `skip`,
+  `take_while`, `skip_while`, `step_by`). `collect` produces an annotated
+  `Vec<i32/i64/f32/f64/bool>` (also after `filter_map` and in
+  `map->filter_map`/`filter_map->map` chains); the scalar terminals `next`,
+  `last`, `min`, `max`, `find`, `position`, `rposition` and `find_map` return
+  `Option<scalar>` (Option<i32> for position/rposition, Some(0) on match) and
+  work with the usual Option methods/predicates. Examples: f1 `131071`, f2
+  `32767`, f3 `511`. `opt_iter_chain_option_temp` (2,538, +39) accepts String
+  roots when at least one `map`/`filter_map` stage is present (otherwise the
+  String path continues). New helper `opt_iter_cur_item` (28) builds the
+  current item either as String pair (`single: false`, `Ty::Str`, 2 slots,
+  `CompositeId::Str`) or scalar. Initialization loads tag/ptr/len from the
+  `Option<String>` root into two contiguous slots; String-preserving stages
+  before bind the String parameter; `map`/`filter_map` set `cur_str=false` and
+  yield scalar values (with existing scalar gating/blocked_after logic); the
+  existing scalar stages and terminals apply afterwards. If `cur_str` is still
+  true at the end (no scalar conversion), `Ok(false)` is returned and the
+  String path handles it. Limits: root local `Option<String>` variable;
+  `map`/`filter_map` must yield scalar (String result of `map`/`filter_map`
+  remains outside); `collect` only annotated `Vec<scalar>` (not unannotated,
+  not `Vec<String>` via map); scalar terminals only after a scalar-converting
+  stage; `position`/`rposition` with String root without map only via the
+  existing String helper (filter combinations for rposition are a subset
+  extension, rustc requires ExactSizeIterator); `Vec<String>` collect/
+  `position`/`rposition` without map as in v2.973; `match` expressions on
+  scalar options work, `match` on String-result option chains remains outside.
+  Lazy semantics as before: `map`/`filter_map` closures do not run for None,
+  after filter false or when a later `take(0)` blocks; `unwrap()` on no match
+  traps `unreachable`, `step_by(0)` traps even for `None`. Regression
+  `option_iter_string_scalar_collect_rustc_parity` = `131071 131071 32767
+  32767 511 511`. 1212 tests, release fixpoint `c2 == c3` 26,670,921 B
+  (c1 26,671,603; **118.7 s**; native 3,221 ms, guest1 57,231 ms,
+  guest2 57,858 ms), selfhost `whole` 26,665,946 B, guest
+  **218/1057/1,392 MiB** (peak 1,392 MiB, reserve 656 MiB), browser big ok
+  (Chrome 159, gz 3.97 MB, compiler 25.4 MB), J5 454 / 9,646 ms / 1,392
+  MiB, J1 1279 tests / 24 suites, dashboard 1223 tests (1212/11), audit
+  240/240 (613 skipped), dist 26,671,603 B (SHA `823a0441…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option<String>::iter() collect (Vec<String>) and position/rposition (v2.973):**
+  `collect` on an `Option<String>` root with String-preserving adapters (`rev`,
+  `copied`, `cloned`, `filter`, `take`, `skip`, `take_while`, `skip_while`,
+  `step_by`) now produces an annotated `Vec<String>` (0 or 1 element). In
+  addition, `position`/`rposition` with a predicate closure over the same root
+  and adapters return `Option<usize>` (represented as subset Option<i32>,
+  Some(0) on match, else None). Both work with `is_some`/`is_none`/
+  `is_some_and`/`is_none_or`/`unwrap_or`/`if let`/`match` expressions; the
+  `Vec<String>` supports `len`/`is_empty`/index/`as_str` comparisons. Examples:
+  f1 `4095`, f2 `178189`, f3 `991`. New helper `opt_iter_str_collect_info`
+  (60) recognizes the collect case; `check_let_vec` (7,730, +195) builds the
+  Vec with capacity 1 and pushes via `VecPushStr` only when `Tag==1`. New
+  helper `opt_iter_str_position_temp` (202) evaluates `position`/`rposition`
+  as Option<i32> (tag + zero payload). `opt_str_iter_chain_parts` (1,100, +3)
+  accepts the terminals `position`/`rposition` (closure with String
+  parameter, tag=0 on false) and `collect` (item pass-through).
+  `opt_iter_chain_option_temp` (2,499, +5) routes String roots with
+  `position`/`rposition` to the new helper. `infer_matchcall_scalar_opt`
+  (140) adds `opt_iter_chain_is_next` as an extra condition so
+  `match o.iter().position/rposition(..)` works too. Limits: root local
+  `Option<String>` variable; adapters as in v2.972; `collect` only for
+  annotated `Vec<String>` (not `Vec<i32>` after `map(|s| scalar)`, not
+  unannotated); `position`/`rposition` only String-preserving chains without
+  `map`/`filter_map`; rustc requires ExactSizeIterator for `rposition` (filter
+  combinations are a subset extension, the parity regression uses rustc-valid
+  chains); `match` on String-result option chains (`find`/`next`/`min`)
+  remains outside; scalar `count`/`sum`/`any`/`all`/`fold` and
+  `map(|s| scalar)` aggregates already work. `unwrap()` on no match traps
+  `unreachable`, `step_by(0)` traps even for `None`. Regression
+  `option_iter_string_collect_position_rustc_parity` = `4095 4095 178189
+  178189 991 991`. 1211 tests, release fixpoint `c2 == c3` 26,665,049 B
+  (c1 26,665,731; **115.1 s**; native 3,499 ms, guest1 53,091 ms,
+  guest2 58,161 ms), selfhost `whole` 26,660,074 B, guest
+  **218/1057/1,392 MiB** (peak 1,392 MiB, reserve 656 MiB), browser big ok
+  (Chrome 159, gz 3.97 MB, compiler 25.4 MB), J5 454 / 9,981 ms / 1,392
+  MiB, J1 1278 tests / 24 suites, dashboard 1222 tests (1211/11), audit
+  240/240 (612 skipped), dist 26,665,731 B (SHA `924320e3…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option<String>::iter() with next/last/find/min/max after adapters (v2.972):**
+  `o.iter()[adapter].next()/last()/find(..)/min()/max()` now works for local
+  `Option<String>` variables with the String-preserving adapters `rev`,
+  `copied`, `cloned`, `filter`, `take`, `skip`, `take_while`, `skip_while` and
+  `step_by`. Results are `Option<String>` and work directly with `is_some`/
+  `is_none`/`is_some_and`/`is_none_or`/`unwrap`/`expect`/`unwrap_or`/
+  `unwrap_or_default`/`unwrap_or_else`/`map`/`filter`/`and_then`/`or_else`/
+  `if let Some(..)` and `Some(String)`/`None` comparisons. Examples: f1
+  `8191`, f2 `32767`, f3 `4031`, f4 `511`, f5 `31`. New helper
+  `opt_iter_str_chain_info` (68) recognizes the chain (terminals
+  `next`/`last`/`find`/`min`/`max`, root local `Option<String>` variable,
+  String-preserving adapters only); new helper `opt_str_iter_chain_parts`
+  (1,097) evaluates it to a `(tag, ptr, len)` triple. `str_opt_chain_src`
+  (411) recognizes the chains in addition to the parser-collapsed
+  `o.first()`/`o.last()` forms; `opt_str_chain_parts` (6,307, +49) dispatches
+  to the new helper. All existing `Option<String>` consumers thus work
+  automatically. Lazy semantics match scalar `Option::iter`: `filter`/
+  `take_while`/`skip_while` closures run only when `Tag==1` and not when a
+  later `take(0)` blocks; `take(0)` and `skip(1)` set `Tag=0`; `step_by`
+  arguments are evaluated eagerly in chain order and `step_by(0)` traps (even
+  for `None`); the `find` closure runs only when `Tag==1`. Limits: root only
+  local `Option<String>` variable; adapters only `rev`/`copied`/`cloned`/
+  `filter`/`take`/`skip`/`take_while`/`skip_while`/`step_by`; terminals only
+  `next`/`last`/`find`/`min`/`max` (String-preserving). `map`/`filter_map` in
+  String-result chains, `position`/`rposition`/`find_map` with String root
+  and `collect` after String root remain outside (scalar `count`/`sum`/`any`/
+  `all`/`fold` and `map(|s| scalar)` aggregates already work). `copied` is an
+  identity on String in the subset but invalid rustc because String is not
+  `Copy` (the parity regression avoids it). `o.iter().next()`/`last()` without
+  adapters collapse in the parser to `o.first()`/`o.last()`, which is
+  semantically identical for the 0/1 iterator. `unwrap` on a filtered/None
+  result traps `unreachable`, `step_by(0)` traps even for `None`. Regression
+  `option_iter_string_chains_rustc_parity` = `8191 8191 32767 32767 4031 4031
+  511 511 31 31`. 1210 tests, release fixpoint `c2 == c3` 26,641,746 B
+  (c1 26,642,428; **118.7 s**; native 3,372 ms, guest1 57,867 ms,
+  guest2 57,182 ms), selfhost `whole` 26,636,771 B, guest
+  **218/1056/1,391 MiB** (peak 1,391 MiB, reserve 657 MiB), browser big ok
+  (Chrome 159, gz 3.96 MB, compiler 25.4 MB), J5 454 / 10,029 ms / 1,391
+  MiB, J1 1277 tests / 24 suites, dashboard 1221 tests (1210/11), audit
+  240/240 (611 skipped), dist 26,642,428 B (SHA `49fbe5c4…`), gate
+  `--extended` ALL GREEN.
+- **D2: scalar keys for HashMap/BTreeMap/HashSet/BTreeSet (v2.971):**
+  `HashMap<K,V>`, `BTreeMap<K,V>`, `HashSet<K>` and `BTreeSet<K>` now accept
+  `i32`/`u32`/`usize`/`isize`, `i64`/`u64` and `bool` keys; `String`/`str` is
+  unchanged. Supported are `insert`, `contains`/`contains_key`, `remove`,
+  `len`, `is_empty`, `get`/`get_mut` (map), `entry` with
+  `or_insert`/`or_insert_with`/`or_default`/`and_modify`, iteration via `iter`,
+  `keys`, `values`, `for` loops over `(k,v)`/`keys()`/`values()`,
+  `iter().next()/last()`, `keys().next()/last()`, `values().next()/last()`,
+  `first()`/`last()` on sets, `clone`/`==`/`!=`, and map fields in structs.
+  Examples: sets f1 `63`, f2 `32905398`, f3 `521070`, f4 `10113`, f5 `63`;
+  maps f1 `2045`, f2 `4683`, f3 `127`, f4 `511`, f5 `111`, f6 `31`, f7 at
+  n=5 `1007`. Parser: `parse_hm_tail` (135, +25) and `parse_hs_tail` (110,
+  +49) accept the new key types and assign synthetic names with a tag
+  (`__hm_k32_i32`, `__hm_k64_String`, `__hm_kb_bool`, `__bt_k32_i32`,
+  `__hs_i32`, `__bs_bool`; String keys keep `__hm_<V>`/`__bt_<V>`/`__hs`/
+  `__bs`). `expand_hm_entries` (460, +28) decodes the tag and builds the
+  `__k` field with `Ty::I32`/`Ty::I64`/`Ty::Bool`/`Ty::Str`. Typecheck:
+  `HmLayout` carries `kstr`/`kty` (`hm_layout` 73, +3). New helpers
+  `hm_key_tv` (117), `hm_key_elems` (26) and `is_hm_first_scalar_expr` (32)
+  encapsulate key type checking, String pair vs. scalar value and entry
+  elements. `hm_find_key_tv` (304, +21) compares scalar keys via `LoadAt` +
+  `BinOp::Eq`, String keys still via `str_eq`. `hm_sort_stmts` (571, +69)
+  sorts BTree keys scalar (`>`), bool (`true > false`) or String
+  (`str_cmp`). Generalized: `hm_entry_sid` (50, +12), `is_hs_kind` (38,
+  +12), `is_bt_kind` (36, +6), `hm_iflet_mut_vec` (1174, -6),
+  `iflet_opt_kv_next` (404, +7), `iflet_opt_map_first` (619, +24),
+  `hm_get_opt_temp_ex` (207, +2), `hm_mut_opt_temp` (672, +3),
+  `hm_mut_str_opt_parts` (773, +3), `hm_iter_parts` (173, +16),
+  `check_for_hm` (937, +13), `entry_default` (174, +2), `entry_or_insert`
+  (452, +2), `entry_commit` (504, +3), `infer_methodcall` (12953, -2),
+  `infer_chain` (14704, +2) and `opt_method_temp` (2195, +137:
+  `first`/`last` for scalar sets as Option<scalar>, BTree sorted first;
+  detector wired into `infer_matchcall_scalar_opt` 140). Further small
+  deltas via layout/name paths: `entry_bind_target` 109 (+2),
+  `entry_str_chain` 120 (+4), `infer_map_map_sum` 344 (+2),
+  `infer_map_values_sum` 142 (+2), `str_opt_chain_src` 411 (+4),
+  `opt_str_chain_parts` 6258 (+2). Limits: keys only `String`/`str`,
+  `i32`/`u32`/`usize`/`isize` (as i32), `i64`/`u64` (as i64) and `bool`;
+  `f32`/`f64`/structs/enums as keys rejected. BTree scalar ordering is
+  signed (u32/u64 above the sign boundary not unsigned); hash containers
+  remain Vec-backed (O(n) scan/shift). `get`/`remove`/`contains_key`/
+  `contains` take the key by value in the subset (rustc requires `&k`; the
+  parity regression uses rustc-valid `&k` forms). `get_mut` on map fields
+  remains limited; `entry` only scalar/String values as before. Regressions
+  `set_scalar_keys_rustc_parity` = `63 63 32905398 32905398 521070 521070
+  10113 10113 63 63` and `map_scalar_keys_rustc_parity` = `2045 2045 4683
+  4683 127 127 511 511 111 111 31 31 1023 1007`. 1209 tests, release fixpoint
+  `c2 == c3` 26,589,329 B (c1 26,590,011; **97.6 s**; native 2,982 ms,
+  guest1 46,490 ms, guest2 47,806 ms), selfhost `whole` 26,584,354 B, guest
+  **218/1053/1,388 MiB** (peak 1,388 MiB, reserve 660 MiB), browser big ok
+  (Chrome 159, gz 3.96 MB, compiler 25.4 MB), J5 454 / 9,423 ms / 1,388
+  MiB, J1 1276 tests / 24 suites, dashboard 1220 tests (1209/11), audit
+  240/240 (610 skipped), dist 26,590,011 B (SHA `84ee84bf…`), gate
+  `--extended` ALL GREEN.
+- **D1: extra integer methods (v2.970):**
+  New i32/i64 methods: `count_zeros`, `leading_ones`, `trailing_ones` (bit
+  loops like count_ones/leading_zeros/trailing_zeros, result i32), `ilog2`/
+  `ilog10` (loops with trap on <=0, result i32), `isqrt` (binary search via
+  `mid <= x / mid`, trap on negative, result rt), `next_power_of_two`
+  (unsigned bit-pattern semantics via u32/u64 casts: 0/1 -> 1, highest bit
+  exact, overflow/negative bit patterns beyond 0x8000.. -> trap) and
+  `checked_next_power_of_two` (Option<rt>: overflow condition
+  `(x < 0 && x != MIN)` -> None, else Some(next power); incl. 0x80000000/
+  0x8000000000000000), `midpoint` (exact rustc formula: mixed signs
+  `(a+b)/2` truncating, same signs shift/XOR formula without overflow;
+  i32/i64 extremes -> 0), `abs_diff` (i32/i64 `|a-b|` in two's complement
+  bit pattern incl. MIN/MAX -> -1 as i32/i64). `Duration::abs_diff` remains
+  for marked Duration variables (dispatch guard `is_dur_var`). Examples: f1
+  `261737`, f2 `61449`, f3 `16448`, f4 `20971527`, f5 `524268`, f6 `4125`
+  (n=5: `124491 59278 14856 20963648 521844 2077`). New helper
+  `int_method_extra` (1,250) with `int_next_power_slot` (200), called from
+  `infer_methodcall_single` (4,698, +21); the method names are also in the
+  `numm` list in `infer_chain` (14,702, +16) for literal/expression
+  receivers. `checked_next_power_of_two` is wired into `opt_method_temp`
+  (2,058, +74), `is_int_checked_expr` (47, +2), `try_let_checked_opt` (216,
+  +52) and the if-let/let detectors in `check_stmt` (1,186, +2) and
+  `check_let_opt` (3,771, +2). Limits: `next_power_of_two`/
+  `checked_next_power_of_two` follow unsigned bit-pattern semantics of
+  u32/u64 (carried as i32/i64 in the subset; negative bit patterns other
+  than MIN count as overflow); `ilog2`/`ilog10` and `isqrt` trap on invalid
+  receivers (<=0 resp. <0); `abs_diff` uses signed comparison in the bit
+  pattern (i32/i64 values incl. MIN/MAX; u32/u64 values above 0x8000.. not
+  distinguished as unsigned); `midpoint` is exact rustc-1.100-identical
+  (truncates for mixed signs, same signs overflow-free); receivers must be
+  i32/i64 (or u32/u64); `u128`/`i128` and array byte methods remain
+  outside. Hot frames: `opt_method_temp` **2,058 (+74)**,
+  `try_let_checked_opt` **216 (+52)**, `infer_methodcall_single` **4,698
+  (+21)**, `infer_chain` **14,702 (+16)**, `infer_methodcall` **12,955
+  (+2)**, `check_stmt` **1,186 (+2)**, `check_let_opt` **3,771 (+2)**,
+  `is_int_checked_expr` **47 (+2)**, new helpers `int_method_extra` 1,250
+  and `int_next_power_slot` 200; unchanged: `infer_call` 9,919,
+  `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `check_let_unnannotated`
+  3,817, `emit_position_scan` 1,477, `opt_iter_chain_option_temp` 2,494,
+  `opt_iter_eval_stages` 1,566, `opt_iter_adapters_eval` 602,
+  `opt_iter_peel_chain` 220, `opt_iter_chain_is_next` 54,
+  `try_let_scalar_opt_temp` 256, `check_let_vec` 7,535,
+  `opt_iter_filter_map_eval` 96, `opt_materialize_scalar` 426. Regression
+  `int_extra_methods_rustc_parity` = `261737 124491 61449 59278 16448 14856
+  20971527 20963648 524268 521844 4125 2077`. 1207 tests, release fixpoint
+  `c2 == c3` 26,561,787 B (c1 26,562,469; **99.9 s**; native 2,931 ms,
+  guest1 47,447 ms, guest2 49,263 ms), selfhost `whole` 26,556,812 B, guest
+  **217/1052/1,386 MiB** (peak 1,386 MiB, reserve 662 MiB), browser big ok
+  (Chrome 159, gz 3.95 MB, compiler 25.3 MB), J5 454 / 9,606 ms / 1,386
+  MiB, J1 1274 tests / 24 suites, dashboard 1218 tests (1207/11), audit
+  240/240 (608 skipped), dist 26,562,469 B (SHA `18e3e713…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option::iter take_while/skip_while/step_by/rposition after adapters (v2.969):**
+  `o.iter()[adapter].take_while(|x| ..)` keeps the item only if the predicate
+  returns true; on false the item is dropped (None), the predicate runs only
+  for a present item and not when a later `take(0)` stage blocks.
+  `skip_while(|x| ..)` drops the item if the predicate is true and keeps it on
+  false; likewise no call for None or later `take(0)` blocking. `step_by(k)`
+  is identity for the 0/1 iterator (k>=1); the argument is evaluated eagerly
+  in chain order and `step_by(0)` traps like rustc (`assertion failed: step !=
+  0`, at construction even for None). `rposition(|x| ..)` yields `Option<usize>`
+  like `position` for the 0/1 iterator (Some(0) if an item is present and the
+  predicate returns true, else None). All four combine with
+  `map`/`filter`/`filter_map`/`rev`/`copied`/`cloned`/`take`/`skip` and all
+  option/aggregate terminals (next/last/min/max/find/position/rposition/
+  find_map/collect/sum/count/any/all/fold). Examples: f1 `33586`, f2
+  `6610805`, f3 `111104151`, f4 `16840`, f5 `2271`, f6 `4095`.
+  `opt_iter_peel_chain` (220, +8) allows `take_while`/`skip_while`/`step_by`
+  as stages and `rposition` as terminal. `opt_iter_adapters_eval` (602, +54)
+  includes `step_by` in eager argument evaluation and emits a trap for
+  step==0 (`Unreachable` in an If), leaving `rposition` to the option path.
+  `opt_iter_eval_stages` (1,566, +384) handles `take_while`/`skip_while` as
+  bool predicate stages with `blocked_after` OR over later take slots: closure
+  pre runs only under `!blocked`, the rest result only on matching predicate
+  (take_while true, skip_while false), else default (`0`/false/fold acc);
+  `step_by` is identity. `opt_iter_chain_option_temp` (2,494, +365) analog
+  with tag gating: guard = `Tag==1 && !blocked_after`, take_while sets `Tag=0`
+  on `!pred`, skip_while sets `Tag=0` on `pred`, step_by is identity; the
+  `find`/`position` branch also covers `rposition` (result tag 1/0 + zero
+  payload, Option<usize>). `opt_iter_chain_is_next` (54, +2),
+  `opt_method_temp` (1,984, +2), `check_stmt` (1,184, +2) and
+  `try_let_scalar_opt_temp` (256, +2) detect `rposition`; `check_let_opt`
+  (3,769) and `check_let_unnannotated` (3,817) unchanged. Limits: as before
+  receiver local option variable with scalar payload (i32/i64/f32/f64/bool);
+  `take_while`/`skip_while` only with 1-parameter closure and bool return;
+  `step_by` with exactly one i32/usize argument, trap on 0; `rposition` yields
+  Option<i32> (subset representation of Option<usize>); rustc requires
+  ExactSizeIterator for `rposition` (Filter/FilterMap/SkipWhile/TakeWhile
+  rejected); the option path supports these chains uniformly as an extension,
+  the parity regression uses rustc-valid combinations (map/copied/rev/take/
+  skip); String-/named-payload chains and `collect` limited to annotated
+  Vec<scalar> remain as in v2.968. Hot frames: `opt_iter_eval_stages` **1,566
+  (+384)**, `opt_iter_chain_option_temp` **2,494 (+365)**,
+  `opt_iter_adapters_eval` **602 (+54)**, `opt_iter_peel_chain` **220 (+8)**,
+  `opt_iter_chain_is_next` **54 (+2)**, `opt_method_temp` **1,984 (+2)**,
+  `check_stmt` **1,184 (+2)**, `try_let_scalar_opt_temp` **256 (+2)**;
+  unchanged: `infer_chain` 14,686, `infer_call` 9,919, `infer_methodcall`
+  12,953, `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `check_let_opt`
+  3,769, `check_let_unnannotated` 3,817, `emit_position_scan` 1,477,
+  `opt_iter_filter_map_eval` 96, `opt_materialize_scalar` 426,
+  `check_let_vec` 7,535, `opt_iter_closure_eval` 215,
+  `opt_iter_closure2_eval` 228, `check_for_option_iter` 236, `check_for_iter`
+  5,059. Regression `option_iter_take_skip_while_step_rposition_rustc_parity` =
+  `33586 33586 6610805 6610805 111104151 111104151 16840 16840 2271 2271 4095
+  4095`. 1206 tests, release fixpoint `c2 == c3` 26,478,880 B (c1 26,479,562;
+  **68.5 s**; native 2,596 ms, guest1 32,283 ms, guest2 33,318 ms), selfhost
+  `whole` 26,473,905 B, guest **216/1047/1,381 MiB** (peak 1,381 MiB, reserve
+  667 MiB), browser big ok (Chrome 159, gz 3.93 MB, compiler 25.3 MB), J5 454
+  / 9,048 ms / 1,381 MiB, J1 1273 tests / 24 suites, dashboard 1217 tests
+  (1206/11), audit 240/240 (607 skipped), dist 26,479,562 B (SHA
+  `44d17ec3…`), gate `--extended` ALL GREEN.
+- **C10: Option::iter filter_map after adapters (v2.968):**
+  `filter_map` is now usable as a stage in option iterator chains:
+  `o.iter()[adapter].filter_map(|x| ..)` with `Some(v)`/`None`/if branches/
+  block bodies (scalar payloads i32/i64/f32/f64/bool). For the 0/1 iterator
+  the closure runs exactly once when an element is present (`Some(v)`
+  replaces the item by `v` and allows a type change, `None` filters it out);
+  for None, filter-false, `take(0)` or `skip(1)` it is not called and
+  downstream closures/terminals are skipped. Combinable with `next`/`last`/
+  `min`/`max`/`find`/`position`/`find_map`/`collect` (annotated
+  `Vec<scalar>`) as well as `sum`/`count`/`any`/`all`/`fold` and further
+  `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip` stages. Examples: f1
+  `545`, f2 `16863`, f3 `1727`, f4 `3227`, f5 `63`, f6 `127`.
+  `opt_iter_peel_chain` (212, +2) allows `filter_map` as stage; new helper
+  `opt_iter_filter_map_eval` (96) binds the 1-parameter closure parameter
+  at the item slot and evaluates the body via
+  `opt_materialize_scalar(&body_ast, None, ...)` in an isolated pending
+  window (`take_pending_from`), expects `Option<scalar>` and returns
+  `OptIterFM { pre, tag, val, ty }`. `opt_iter_chain_option_temp` (2,129,
+  +307) and `opt_iter_eval_stages` (1,182, +354) treat `filter_map` as a
+  stage with type change (`Some` sets a new item temp slot, `None` sets
+  tag=0 and skips the rest); blocked_after OR over later take slots gates
+  the closure in both paths, eager take/skip arguments and inner map/filter
+  closures keep their order. Limits: `filter_map` result scalar
+  (i32/i64/f32/f64/bool); closure exactly 1 parameter; pure `None` closure
+  without a Some branch defaults to `Option<i32>`; receiver local option
+  variable with scalar payload; String-/named-payload chains remain
+  outside; `collect` limited to annotated `Vec<scalar>`; blocked_after
+  gating for `take(0)` applies to the new `filter_map` stage in
+  `opt_iter_eval_stages` (existing `map`/`filter` stages keep prior
+  behavior, in `opt_iter_chain_option_temp` blocked_after applies to all
+  closure stages). Hot frames: `opt_iter_chain_option_temp` **2,129
+  (+307)**, `opt_iter_eval_stages` **1,182 (+354)**, new helper
+  `opt_iter_filter_map_eval` 96, `opt_iter_peel_chain` **212 (+2)**;
+  unchanged: `infer_chain` 14,686, `infer_call` 9,919, `infer_methodcall`
+  12,953, `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `opt_method_temp`
+  1,982, `check_let_opt` 3,769, `check_stmt` 1,182,
+  `check_let_unnannotated` 3,817, `emit_position_scan` 1,477,
+  `opt_iter_adapters_eval` 548, `opt_iter_chain_is_next` 52,
+  `try_let_scalar_opt_temp` 254, `opt_materialize_scalar` 426,
+  `check_let_vec` 7,535, `opt_iter_closure_eval` 215,
+  `opt_iter_closure2_eval` 228, `check_for_option_iter` 236,
+  `check_for_iter` 5,059. Regression `option_iter_filter_map_rustc_parity`
+  = `545 545 16863 16863 1727 1727 3227 3227 63 63 127 127`. 1205 tests,
+  release fixpoint `c2 == c3` 26,449,107 B (c1 26,449,789; **96.1 s**;
+  native 3,428 ms, guest1 46,285 ms, guest2 45,943 ms), selfhost `whole`
+  26,444,132 B, guest **216/1045/1,379 MiB** (peak 1,379 MiB, reserve
+  669 MiB), browser big ok (Chrome 159, gz 3.92 MB, compiler 25.2 MB), J5
+  454 / 8,738 ms / 1,379 MiB, J1 1272 tests / 24 suites, dashboard 1216
+  tests (1205/11), audit 240/240 (606 skipped), dist 26,449,789 B (SHA
+  `30b774a2…`), gate `--extended` ALL GREEN.
+- **C10: Option::iter find_map after adapters (v2.967):**
+  `o.iter()[adapter].find_map(|x| ..)` yields `Option<Y>` for scalar results
+  (i32/i64/f32/f64/bool); the closure returns `Some(v)`/`None`, conditional
+  if branches or block bodies with statements/captures, and runs exactly
+  once when an element is present after the adapters (no call and no side
+  effects for None, filter-false, `take(0)` or `skip(1)`). `Some(v)` yields
+  Some(v), `None` yields None; usable with option terminals (`unwrap_or`,
+  `is_some`, `is_none`, `if let Some`), annotated/unannotated option locals
+  and `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip` adapters.
+  Examples: f1 `10991`, f2 `7125111`, f3 `111127`, f4 `511`.
+  `opt_iter_peel_chain` (210, +2) accepts `find_map`;
+  `opt_iter_adapters_eval` (548, +2) leaves it to the option path;
+  `opt_iter_chain_option_temp` (1,822, +224) requires exactly 1 closure
+  argument, binds the parameter via `opt_iter_bind_param` at the item slot
+  and evaluates the body via `opt_materialize_scalar(&body_ast, None, ...)`
+  in an isolated pending window (`take_pending_from`);
+  `opt_materialize_scalar` (426, unchanged) covers `Some(expr)`, `None`,
+  if/block bodies, option locals and `opt_method_temp` chains. The result
+  type must be scalar (otherwise German message); result tag/payload slots
+  start at 0 and are set in an `If(Tag == 1)` from bpre + `rtag = btag` +
+  `rval = bval`. `opt_iter_chain_is_next` (52, +2) detects find_map;
+  `opt_method_temp` (1,982, +2) accepts it with 1 argument in the chain
+  branch; `check_stmt` (1,182, +2), `check_let_opt` (3,769, +2),
+  `check_let_unnannotated` (3,817, +2) and `try_let_scalar_opt_temp`
+  (254, +2) accept it. Limits: `find_map` result scalar; closure exactly 1
+  parameter; pure `None` closure without a Some branch defaults to
+  `Option<i32>` (typed None-only cases outside; tests use Some
+  branch/condition); `filter_map` not supported; receiver local option
+  variable with scalar payload and adapter chains
+  `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip`; String-/named-payload
+  find-map chains outside; `collect` remains limited to annotated
+  `Vec<scalar>`. Hot frames: `opt_iter_chain_option_temp` **1,822 (+224)**,
+  `check_stmt` **1,182 (+2)**, `check_let_opt` **3,769 (+2)**,
+  `check_let_unnannotated` **3,817 (+2)**, `opt_method_temp` **1,982
+  (+2)**, `try_let_scalar_opt_temp` **254 (+2)**, `opt_iter_peel_chain`
+  **210 (+2)**, `opt_iter_adapters_eval` **548 (+2)**,
+  `opt_iter_chain_is_next` **52 (+2)**, `opt_materialize_scalar` 426
+  unchanged; unchanged: `infer_chain` 14,686, `infer_call` 9,919,
+  `infer_methodcall` 12,953, `check_stmt1_expr` 2,787, `parse_stmt` 4,305,
+  `emit_position_scan` 1,477, `check_let_vec` 7,535, `opt_iter_eval_stages`
+  828, `opt_iter_closure_eval` 215, `opt_iter_closure2_eval` 228,
+  `check_for_option_iter` 236, `check_for_iter` 5,059. Regression
+  `option_iter_find_map_rustc_parity` = `10991 10991 7125111 7125111
+  111127 111127 511 511`. 1204 tests, release fixpoint `c2 == c3`
+  26,416,574 B (c1 26,417,256; **102.8 s**; native 3,424 ms, guest1
+  50,211 ms, guest2 48,915 ms), selfhost `whole` 26,411,599 B, guest
+  **216/1043/1,377 MiB** (peak 1,377 MiB, reserve 671 MiB), browser big ok
+  (Chrome 159, gz 3.92 MB, compiler 25.2 MB), J5 454 / 9,073 ms / 1,377
+  MiB, J1 1271 tests / 24 suites, dashboard 1215 tests (1204/11), audit
+  240/240 (605 skipped), dist 26,417,256 B (SHA `c14b4833…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option::iter comparator min/max after adapters (v2.966):**
+  `o.iter()[adapter].min_by(|a, b| ..)` and `.max_by(..)` accept a
+  2-parameter comparator closure returning Ordering; for the 0/1 iterator
+  the comparator is never called (as in rustc) while the body is still
+  type-checked. `o.iter()[adapter].min_by_key(|x| ..)` and `.max_by_key(..)`
+  accept a 1-parameter key closure with Ord key (i32/i64/bool; floats are
+  rejected with a German message) and run exactly once when an element is
+  present after the adapters (no call for None, filter-false, `take(0)` or
+  `skip(1)`); side effects/counters match rustc. The result is `Option<Item>`
+  like `min`/`max` (Some/None, option terminals, annotated/unannotated
+  locals, `if let Some`). Examples: f1 `987`, f2 `987`, f3 `151610`, f4 `63`,
+  f5 `11111511`.
+  `opt_iter_peel_chain` (208, +8) accepts the four terminals;
+  `opt_iter_adapters_eval` (546, +8) leaves them to the option path;
+  `opt_iter_chain_option_temp` (1,598, +375) requires exactly 1 closure
+  argument and type-checks `min_by`/`max_by` with 2 parameters bound to the
+  item slot (Ordering = I32 expected; generated statements are discarded
+  because the comparator never executes) or evaluates `min_by_key`/`max_by_key`
+  via `opt_iter_closure_eval` gated by `Tag == 1` into a key temp slot (key
+  type i32/i64/bool). `opt_iter_chain_is_next` (50, +8) detects the four
+  terminals; `opt_method_temp` (1,980, +14) accepts them with 1 argument in
+  the chain branch; `check_let_opt` (3,767, +8), `check_let_unnannotated`
+  (3,815, +8) and `try_let_scalar_opt_temp` (252, +8) accept them; `check_stmt`
+  stays 1,180 unchanged (candidate check combined). Limits: comparator
+  closures are only type-checked, not executed (0/1 iterator semantics;
+  `min_by`/`max_by` side effects therefore 0 calls like rustc); key closure
+  only for i32/i64/bool (floats not Ord); no `.cmp` on bool (subset method
+  binding); Option::iter yields values instead of references (tests use
+  `map`/`copied` for rustc-conforming closure forms); receiver local option
+  variable with scalar payload and adapter chains
+  `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip`; `find_map`/`rposition`/
+  String- or named-payload find chains remain outside; `collect` remains
+  limited to annotated `Vec<scalar>`. Hot frames:
+  `opt_iter_chain_option_temp` **1,598 (+375)**, `opt_method_temp` **1,980
+  (+14)**, `opt_iter_peel_chain` **208 (+8)**, `opt_iter_adapters_eval` **546
+  (+8)**, `opt_iter_chain_is_next` **50 (+8)**, `check_let_opt` **3,767
+  (+8)**, `check_let_unnannotated` **3,815 (+8)**, `try_let_scalar_opt_temp`
+  **252 (+8)**; unchanged: `infer_chain` 14,686, `infer_call` 9,919,
+  `infer_methodcall` 12,953, `check_stmt1_expr` 2,787, `parse_stmt` 4,305,
+  `emit_position_scan` 1,477, `check_let_vec` 7,535, `check_stmt` 1,180,
+  `opt_iter_eval_stages` 828, `opt_iter_closure_eval` 215,
+  `opt_iter_closure2_eval` 228, `check_for_option_iter` 236, `check_for_iter`
+  5,059. Regression `option_iter_comparator_minmax_rustc_parity` = `987 987
+  987 987 151610 151610 63 63 11111511 11111511`. 1203 tests, release
+  fixpoint `c2 == c3` 26,403,813 B (c1 26,404,495; **97.0 s**; native
+  3,149 ms, guest1 47,622 ms, guest2 46,006 ms), selfhost `whole` 26,398,838
+  B, guest **215/1043/1,376 MiB** (peak 1,376 MiB, reserve 672 MiB), browser
+  big ok (Chrome 159, gz 3.92 MB, compiler 25.2 MB), J5 454 / 8,673 ms /
+  1,376 MiB, J1 1270 tests / 24 suites, dashboard 1214 tests (1203/11),
+  audit 240/240 (604 skipped), dist 26,404,495 B (SHA `96e55f31…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option::iter position/find after adapters (v2.965):**
+  `o.iter()[adapter].position(|x| ..)` yields `Option<usize>` (Some(0) if
+  an element is present after the adapters and the predicate returns true,
+  else None); `o.iter()[adapter].find(|x| ..)` yields `Option<Item>` (element
+  value if present and predicate true, else None) for scalar payloads
+  (i32/i64/f32/f64/bool) after `map`/`filter`/`rev`/`copied`/`cloned`/
+  `take`/`skip` (also `into_iter`/`iter_mut`). Both are lazy like the
+  adapter chains: `take(0)`, filter-false and `skip(1)` do not run the
+  predicate, inner map/filter closures and eager take/skip arguments keep
+  their semantics. Usable with option terminals (`unwrap_or`, `is_some`,
+  `is_none`, `if let Some`), annotated/unannotated option locals;
+  `Option<usize>` is carried as Option<i32> in the subset. Examples: f1
+  `1381`, f2 `305`, f3 `1111127`, f4 `1023`, f5 `611226`.
+  `opt_iter_peel_chain` (200, +4) accepts `find`/`position`;
+  `opt_iter_adapters_eval` (538, +4) leaves them to the option path;
+  `opt_iter_chain_option_temp` (1,223, +313) requires exactly 1 closure
+  argument and evaluates the predicate closure after the adapter stages via
+  `opt_iter_closure_eval` (bool expected), gated by `Tag == 1`: for `find`
+  it sets `Tag = 0` if the predicate is false (payload otherwise kept); for
+  `position` it allocates a result tag slot (1 if tag==1 and predicate true,
+  else 0) plus zero i32 payload and output type i32.
+  `opt_iter_chain_is_next` (42, +4) detects find/position; `opt_method_temp`
+  (1,966, +10) accepts them with 1 argument in the chain branch;
+  `check_stmt` (1,180, +3) combines the is_tp candidate check;
+  `try_let_scalar_opt_temp` (244, +4) accepts find/position.
+  `is_iter_find_expr` and `str_find_expr` exclude Option::iter find chains
+  from the Vec/String find paths. Limits: `position`/`find` only on local
+  option variables with scalar payload and adapter chains
+  `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip`; predicate closure
+  exactly 1 parameter and bool return; `Option<String>`/named payload find
+  chains outside; no `find_map`, no `rposition`, no comparator min/max
+  variants; value semantics of Option::iter (no reference semantics; tests
+  use `map`/`copied` for rustc-conforming deref forms); `collect` remains
+  limited to annotated `Vec<scalar>`. Hot frames:
+  `opt_iter_chain_option_temp` **1,223 (+313)**, `opt_method_temp` **1,966
+  (+10)**, `opt_iter_peel_chain` **200 (+4)**, `opt_iter_adapters_eval`
+  **538 (+4)**, `opt_iter_chain_is_next` **42 (+4)**,
+  `try_let_scalar_opt_temp` **244 (+4)**, `check_stmt` **1,180 (+3)**;
+  unchanged: `infer_chain` 14,686, `infer_call` 9,919, `infer_methodcall`
+  12,953, `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `emit_position_scan`
+  1,477, `check_let_vec` 7,535, `check_let_opt` 3,759,
+  `check_let_unnannotated` 3,807, `opt_iter_eval_stages` 828,
+  `opt_iter_closure_eval` 215, `opt_iter_closure2_eval` 228,
+  `check_for_option_iter` 236, `check_for_iter` 5,059. Regression
+  `option_iter_position_find_rustc_parity` = `1381 1381 305 305 1111127
+  1111127 1023 1023 611226 611226`. 1202 tests, release fixpoint
+  `c2 == c3` 26,381,322 B (c1 26,382,004; **76.1 s**; native 2,697 ms,
+  guest1 37,199 ms, guest2 36,022 ms), selfhost `whole` 26,376,347 B, guest
+  **215/1042/1,375 MiB** (peak 1,375 MiB, reserve 673 MiB), browser big ok
+  (Chrome 159, gz 3.91 MB, compiler 25.2 MB), J5 454 / 11,476 ms / 1,375
+  MiB, J1 1269 tests / 24 suites, dashboard 1213 tests (1202/11), audit
+  240/240 (603 skipped), dist 26,382,004 B (SHA `ae673584…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option::iter collect/min/max after adapters (v2.964):**
+  `let v: Vec<T> = o.iter()[adapter].collect()` collects the 0/1 element of
+  the option iterator chain into a `Vec<scalar>` (i32/i64/f32/f64/bool)
+  after `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip` (also
+  `into_iter`/`iter_mut`); `Some`/empty filter yield 0 or 1 element and the
+  Vec is usable normally afterwards (len/index/push/iter).
+  `o.iter()[adapter].min()` and `.max()` yield the option value of the
+  element (identical to next/last for the 0/1 iterator, including laziness:
+  `take(0)` blocks inner map/filter closures, `skip(1)` runs them once and
+  yields None, take/skip arguments eager) and work with all option terminals
+  (`unwrap_or`, `unwrap`, `is_some`, `is_none`, `if let Some`,
+  annotated/unannotated locals). Examples: f1 `2057`, f2 `31`, f3 `1127`, f4
+  `121583`, f5 `10163`.
+  `opt_iter_peel_chain` (196, +6) accepts `collect`/`min`/`max`;
+  `opt_iter_adapters_eval` (534, +6) leaves them to the option path;
+  `opt_iter_chain_option_temp` (910, +6) accepts the three terminals
+  (min/max like next/last). `opt_iter_chain_is_next` (38, +4) additionally
+  detects min/max for `check_stmt` (if let Some/else), `check_let_opt`
+  (annotated option let), `check_let_unnannotated` and
+  `try_let_scalar_opt_temp` (unannotated option let); `opt_method_temp`
+  (1,956, +4) accepts min/max in the chain branch. New helper
+  `opt_iter_chain_is_collect` (32) and hook in `check_let_vec` (7,535, +119):
+  after evaluating the tag/payload temps (including eager take/skip
+  arguments) `vec_construction` with capacity 1 is called and `VecPush` runs
+  in an `If(tag == 1)`; payload type must match the `Vec<T>` annotation
+  (otherwise German message `Option::iter().collect() liefert Vec<X>, aber
+  Vec<Y> annotiert`). Limits: `collect` only with annotated `Vec<scalar>`
+  (i32/i64/f32/f64/bool; `Vec<String>`/named structs and unannotated collect
+  locals outside); element count 0 or 1; `min`/`max` only without comparator
+  variants (`min_by`/`max_by`/`min_by_key`/`max_by_key` on Option::iter
+  outside), `min`/`max` without `copied`/`map` follow the value semantics of
+  Option::iter (no reference semantics); `position`/`find`/fold rest and
+  `Vec<String>` payloads remain outside; receiver local option variable with
+  scalar payload. Hot frames: `check_let_vec` **7,535 (+119)**,
+  `opt_iter_chain_option_temp` **910 (+6)**, `opt_iter_peel_chain` **196
+  (+6)**, `opt_iter_adapters_eval` **534 (+6)**, `opt_iter_chain_is_next`
+  **38 (+4)**, `opt_method_temp` **1,956 (+4)**, `check_let_opt` **3,759
+  (+4)**, `check_let_unnannotated` **3,807 (+4)**, `try_let_scalar_opt_temp`
+  **240 (+4)**, new helper `opt_iter_chain_is_collect` 32; unchanged:
+  `infer_chain` 14,686, `infer_call` 9,919, `infer_methodcall` 12,953,
+  `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `emit_position_scan` 1,477,
+  `opt_iter_eval_stages` 828, `opt_iter_closure_eval` 215,
+  `opt_iter_closure2_eval` 228, `check_for_option_iter` 236, `check_for_iter`
+  5,059, `check_stmt` 1,177. Regression `option_iter_collect_min_max_rustc_parity`
+  = `2057 2057 31 31 1127 1127 121583 121583 10163 10163`. 1201 tests,
+  release fixpoint `c2 == c3` 26,364,137 B (c1 26,364,819; **79.2 s**;
+  native 2,790 ms, guest1 40,254 ms, guest2 35,865 ms), selfhost `whole`
+  26,359,162 B, guest **215/1041/1,374 MiB** (peak 1,374 MiB, reserve
+  674 MiB), browser big ok (Chrome 159, gz 3.91 MB, compiler 25.1 MB), J5 454
+  / 8,655 ms / 1,374 MiB, J1 1268 tests / 24 suites, dashboard 1212 tests
+  (1201/11), audit 240/240 (602 skipped), dist 26,364,819 B (SHA
+  `2a1838bb…`), gate `--extended` ALL GREEN.
+- **C10: Option::iter next/last after adapters (v2.963):**
+  `o.iter()[adapter].next()` and `.last()` (also `into_iter`/`iter_mut`) now
+  yield the option value for scalar payloads (i32/i64/f32/f64/bool) with the
+  adapters `map`/`filter`/`rev`/`copied`/`cloned`/`take`/`skip`. For the 0/1
+  iterator next and last are identical; semantics are lazy as in rustc: for
+  `None` or filter-false map/filter closures do not run, `take(0)` also
+  blocks earlier inner map/filter closures (blocked_after), `skip(1)` runs
+  inner map/filter closures exactly once and yields None, `skip(0)`/`take(1)`
+  pass the item, `rev`/`copied`/`cloned` are identity; take/skip arguments
+  are evaluated eagerly in chain order (also for None/filter-false). The
+  option value is available to all existing option terminals: `unwrap_or`,
+  `unwrap`, `expect`, `unwrap_or_default`, `unwrap_or_else` (lazy),
+  `is_some`, `is_none`, `is_some_and`, `is_none_or`, `map_or`,
+  `map_or_else`, and option `filter`/`map` after next/last; usable in
+  expressions, annotated/unannotated `Option<scalar>` locals and
+  `if let Some(x) = ...`/else. Examples: f1 `105435`, f2 `10013725`, f3
+  `11801452`, f4 `12047`, f5 `1023`, f6 `12455`.
+  `opt_iter_peel_chain` (190, +4) accepts `next`/`last` as terminal;
+  `opt_iter_adapters_eval` (528, +4) leaves them to the new path. New helper
+  `opt_iter_chain_option_temp` (904) builds the tag/payload temps as a
+  statement sequence in `self.pending`: tag starts as the root tag, payload
+  is loaded only when tag==1; map/filter closures run only when tag==1 and
+  are blocked by later take(0) stages (`blocked_after` OR over later take
+  slots), filter sets tag=0 on false, take/skip set tag according to rustc
+  `n as usize` bits (0/nonzero), rev/copied/cloned are identity; the output
+  payload is assigned only when tag==1 (None stays 0). `opt_method_temp`
+  (1,952, +8) plugs in the helper so `opt_chain_finish` covers all option
+  terminals unchanged. New helper `opt_iter_chain_is_next` (34) detects the
+  chains for `check_stmt` (1,177, +19; if let Some/else via
+  iflet_opt_take_pop), `check_let_opt` (3,755, +14; annotated let incl.
+  payload type check), `check_let_unnannotated` (3,803, +2) and
+  `try_let_scalar_opt_temp` (236, +2; unannotated let). Limits: receiver
+  local option variable with scalar payload (`Option<String>`/struct/enum
+  with adapter next/last outside; direct `iter().next()`/`last()` without
+  adapters remain available for String/named from v2.959); map result
+  scalar, filter bool; `collect`/`position`/`find`/`min`/`max`/`step_by`/
+  `chain`/`zip` and `while let Some(x) = <chain>.next()` remain outside;
+  further option terminals after next follow the existing scalar option
+  path. Hot frames: `check_stmt` **1,177 (+19)**, `check_let_opt` **3,755
+  (+14)**, `opt_method_temp` **1,952 (+8)**, `opt_iter_peel_chain` **190
+  (+4)**, `opt_iter_adapters_eval` **528 (+4)**, `check_let_unnannotated`
+  **3,803 (+2)**, `try_let_scalar_opt_temp` **236 (+2)**, new helpers
+  `opt_iter_chain_option_temp` 904, `opt_iter_chain_is_next` 34; unchanged:
+  `infer_chain` 14,686, `infer_call` 9,919, `infer_methodcall` 12,953,
+  `check_stmt1_expr` 2,787, `parse_stmt` 4,305, `emit_position_scan` 1,477,
+  `opt_iter_eval_stages` 828, `opt_iter_closure_eval` 215,
+  `opt_iter_closure2_eval` 228, `check_for_option_iter` 236, `check_for_iter`
+  5,059. Regression `option_iter_next_last_rustc_parity` = `105435 105435
+  10013725 10013725 11801452 11801452 12047 12047 1023 1023 12455 12455`.
+  1200 tests, release fixpoint `c2 == c3` 26,353,057 B (c1 26,353,739;
+  **79.7 s**; native 2,740 ms, guest1 39,178 ms, guest2 37,499 ms), selfhost
+  `whole` 26,348,082 B, guest **215/1041/1,374 MiB** (peak 1,374 MiB, reserve
+  674 MiB), browser big ok (Chrome 159, gz 3.90 MB, compiler 25.1 MB), J5 454
+  / 8,328 ms / 1,374 MiB, J1 1267 tests / 24 suites, dashboard 1211 tests
+  (1200/11), audit 240/240 (601 skipped), dist 26,353,739 B (SHA
+  `97d27a0e…`), gate `--extended` ALL GREEN.
+- **C10: Option::iter take/skip adapters (v2.962):**
+  The adapters `take` and `skip` now work on `Option::iter()` chains (also
+  `into_iter`/`iter_mut`) and combine with
+  `map`/`filter`/`rev`/`copied`/`cloned` and the terminals
+  `sum`/`count`/`any`/`all`/`fold`. Arguments are evaluated eagerly in chain
+  order (also for `None` or a failed filter, including side effects), exactly
+  once; the 0/1-iterator semantics match rustc also for `n as usize` with
+  negative i32 bits (`take(nonzero)` passes, `take(0)` empties; `skip(0)`
+  passes, `skip(nonzero)` empties). Examples: f1 `15106`, f2
+  `87630005`/`92140500`, f3 `121220010`, f4 `111132147`, f5 `3100659`.
+  `opt_iter_peel_chain` (186, +4) accepts `take`/`skip`;
+  `opt_iter_adapters_eval` (524, +129) evaluates the arguments of all
+  take/skip stages eagerly in chain order in isolated pending windows and
+  allocates one I32 temp slot per stage in `stage_slots` (before fold init
+  evaluation); all eager statements (take/skip args and fold init) are placed
+  in the always-true `TExpr::If` wrapper, so they run exactly once and
+  independently of `self.pending`/block-closure flushes.
+  `opt_iter_eval_stages` (828, +129) handles `take`/`skip` as a condition
+  stage (`take`: `count != 0`, `skip`: `count == 0`) with the filter empty
+  value (fold = current accumulator, else sum/count 0, any false, all true)
+  and threads `stage_slots`. Limits: `take`/`skip` argument must be
+  usize/i32 (cast `n as usize` treated as I32 bits; 0/1-iterator half-line
+  semantics, no general step_by/chain/zip); other adapters/terminals as in
+  v2.960/v2.961 (map result scalar, fold accumulator scalar,
+  collect/position/find/min/max/next/last after adapters outside); receiver
+  local option variable; closure exactly 1 or 2 parameters. Hot frames:
+  `opt_iter_adapters_eval` **524 (+129)**, `opt_iter_eval_stages` **828
+  (+129)**, `opt_iter_peel_chain` **186 (+4)**, `opt_iter_closure2_eval` 228
+  unchanged; `infer_chain` 14,686 unchanged, others unchanged (9,919 /
+  12,953 / 2,787 / 4,305 / 1,944 / 3,741 / 1,158 / 3,801 / 1,477).
+  Regression `option_iter_take_skip_rustc_parity` = `15106 15106 87630005
+  92140500 87630005 121220010 121220010 111132147 111132147 3100659 3100659
+  15106 87630005 111132147`. 1199 tests, release fixpoint `c2 == c3`
+  26,309,555 B (c1 26,310,237; **83.5 s**; native 2,817 ms, guest1 41,534 ms,
+  guest2 38,898 ms), selfhost `whole` 26,304,580 B, guest
+  **215/1038/1,371 MiB** (peak 1,371 MiB, reserve 677 MiB), browser big ok
+  (Chrome 159, gz 3.90 MB, compiler 25.1 MB), J5 454 / 7,885 ms / 1,371 MiB,
+  J1 1266 tests / 24 suites, dashboard 1210 tests (1199/11), audit 240/240
+  (600 skipped), dist 26,310,237 B (SHA `3a54a26b…`), gate `--extended` ALL
+  GREEN.
+- **C10: Option::iter fold with adapters (v2.961):**
+  Terminal `fold` now works on `Option::iter()` chains with the adapters
+  `map`/`filter`/`rev`/`copied`/`cloned` (also `into_iter`/`iter_mut`). The
+  initial value is evaluated eagerly and exactly once (also for `None` or an
+  empty filter, including block-init side effects); the fold closure is lazy
+  (no calls for `None` or filter-false). Accumulator scalar
+  (i32/i64/f32/f64/bool), closure with 2 parameters (`acc`, Item), expression
+  and block bodies with statements and captures; payloads scalar/String/named
+  struct/enum. Examples: f1 `571055`, f2 `1111122`, f3 `7010`, f4 `181535560`,
+  f5 `805906`, f6 `1171`, f7 `63`.
+  `opt_iter_adapters_eval` (395, +163) validates `fold` as terminal with 2
+  arguments, evaluates the init expression in an isolated pending window
+  (`take_pending_from`), allocates the accumulator slot and wraps the result
+  in an always-true `TExpr::If` with init statements + `Assign(acc, init)` as
+  `then_block` (eager, independent of `self.pending` and block-closure
+  `check_stmt` flushes). `opt_iter_eval_stages` (699, +118) threads
+  `acc_slot`/`acc_ty`; the filter empty value for `fold` is the current
+  accumulator, the terminal calls the new helper `opt_iter_closure2_eval`
+  (228; binds parameter 0 as single at `acc_slot`, parameter 1 to the item,
+  checks result type == `acc_ty`) and appends `Assign(acc, body)` to `pre`.
+  `opt_iter_peel_chain` (182, +2) accepts `fold`. Limits: `fold` only with
+  scalar accumulator (i32/i64/f32/f64/bool; String/struct/enum accumulator
+  outside), closure exactly 2 parameters, body result must match accumulator
+  type (block body with tail); `fold` only as terminal (not chained further),
+  `collect`/`position`/`find`/`min`/`max`/`step_by`/`take`/`skip`/`chain`/
+  `zip` and `next`/`last` after adapters remain outside; map result still
+  scalar; receiver local option variable. Hot frames:
+  `opt_iter_adapters_eval` **395 (+163)**, `opt_iter_eval_stages` **699
+  (+118)**, new helper `opt_iter_closure2_eval` 228, `opt_iter_peel_chain`
+  **182 (+2)**; `infer_chain` 14,686 unchanged, others unchanged (9,919 /
+  12,953 / 2,787 / 4,305 / 1,944 / 3,741 / 1,158 / 3,801 / 1,477). Regression
+  `option_iter_fold_rustc_parity` = `571055 571055 1111122 1111122 7010 7010
+  181535560 181535560 805906 805906 1171 1171 63 63`. 1198 tests, release
+  fixpoint `c2 == c3` 26,296,958 B (c1 26,297,640; **74.4 s**; native
+  2,705 ms, guest1 35,327 ms, guest2 36,037 ms), selfhost `whole` 26,291,983
+  B, guest **214/1038/1,370 MiB** (peak 1,370 MiB, reserve 678 MiB), browser
+  big ok (Chrome 159, gz 3.90 MB, compiler 25.1 MB), J5 454 / 7,870 ms /
+  1,370 MiB, J1 1265 tests / 24 suites, dashboard 1209 tests (1198/11),
+  audit 240/240 (599 skipped), dist 26,297,640 B (SHA `4b854c9a…`), gate
+  `--extended` ALL GREEN.
+- **C10: Option::iter adapter chains (v2.960):**
+  `o.iter().map(..).sum()`, `o.iter().filter(..).count()`, `o.iter().any(..)`,
+  `o.iter().all(..)`, `.rev()`, `.copied()`, `.cloned()` and arbitrary
+  nestings (`filter().map().sum()`, `map().filter().count()`,
+  `map().any(..)`, `filter().filter().count()`) on local `Option` variables
+  now work (also `into_iter`/`iter_mut`). The chains are lazy: for `None`
+  or a failed filter the map/filter closures do not run (`all` on empty is
+  true, `any` false, `sum`/`count` 0); block-body closures with statements
+  and captures work. Payload types: scalar (i32/i64/f32/f64/bool), String,
+  named struct/enum; map result scalar; `sum` for numeric items
+  (i32/i64/f32/f64). Examples: f1 `101215610`, f2 `3801`, f3 `1011010`, f4
+  `15`, f5 `100070`, f6 `74505187`, f7 `100020200`, f8 `311230100`.
+  New hook `opt_iter_adapters_eval` at the start of `infer_chain` (14,686,
+  +53) detects chains from local `Option` variables with terminal
+  `sum`/`count`/`any`/`all`; `opt_iter_peel_chain` (180) peels the AST chain
+  backwards and collects adapters, `opt_iter_root_item` (92) determines
+  payload binding (scalar, String, named struct/enum), `opt_iter_bind_param`
+  (31) binds the closure parameter (single or multi/Str/Struct/Enum),
+  `opt_iter_closure_eval` (215) infers expression and block-body closures
+  with pending/env isolation, `opt_iter_eval_stages` (581) builds the nested
+  condition structure (`filter` -> `If(pred) { rest } else { empty terminal
+  value }`, `map` -> temp slot + assign), `opt_iter_empty_val` (23) returns
+  the empty value (sum 0, count 0, any false, all true). Everything runs in a
+  `TExpr::If` on `Tag == 1`, so pending statements of closures execute only
+  in the active branch. Limits: terminals `sum`/`count`/`any`/`all`;
+  adapters `map`/`filter`/`rev`/`copied`/`cloned`; map result must be scalar
+  (String/struct/enum as map result outside); `sum` only for numeric items
+  (i32/i64/f32/f64); receiver must be a local option variable;
+  Option<Vec>/Option<tuple> payloads outside; closure exactly 1 parameter
+  (tuple/0/2 rejected), block body needs tail expression;
+  `collect`/`fold`/`position`/`find`/`min`/`max`/`step_by`/`take`/`skip`/
+  `chain`/`zip` and `next`/`last` after adapters remain outside; `count`
+  without adapters stays the existing tag fast path. Hot frames:
+  `infer_chain` **14,686 (+53)**, new helpers `opt_iter_eval_stages` 581,
+  `opt_iter_adapters_eval` 232, `opt_iter_closure_eval` 215,
+  `opt_iter_peel_chain` 180, `opt_iter_root_item` 92, `opt_iter_bind_param`
+  31, `opt_iter_empty_val` 23; others unchanged (9,919 / 12,953 / 2,787 /
+  4,305 / 1,944 / 3,741 / 1,158 / 3,801 / 1,477). Regression
+  `option_iter_adapter_chain_rustc_parity` = `101215610 101215610 3801 3801
+  1011010 1011010 15 15 100070 100070 74505187 74505187 100020200 100020200
+  311230100 311230100`. 1197 tests, release fixpoint `c2 == c3` 26,271,651 B
+  (c1 26,272,333; **81.4 s**; native 2,715 ms, guest1 38,323 ms, guest2
+  39,982 ms), selfhost `whole` 26,266,676 B, guest **214/1037/1,369 MiB**
+  (peak 1,369 MiB, reserve 679 MiB), browser big ok (Chrome 159, gz 3.89 MB,
+  compiler 25.1 MB), J5 454 / 11,717 ms / 1,369 MiB, J1 1264 tests / 24
+  suites, dashboard 1208 tests (1197/11), audit 240/240 (598 skipped), dist
+  26,272,333 B (SHA `4258b724…`), gate `--extended` ALL GREEN.
+- **C10: Option::iter for/count/next/last (v2.959):**
+  `for x in o.iter()` and `for x in o.into_iter()` (also `iter_mut`) on local
+  `Option` variables (scalar, String, named struct/enum) now work; the binding
+  is the payload (`*x` on scalars as in the rustc example, field
+  accesses/String methods on named/String, `match` on enum payloads),
+  `break`/`continue` work. None options yield 0 iterations, Some exactly 1.
+  `Option::iter().count()` returns the tag (0/1). Examples: f1 `-2605`, f2
+  `367344`, f3 `5512`, f4 `55397`, f5 `324018`.
+  `Option::iter().next()`/`.last()`: the parser collapse to `first`/`last` is
+  treated as option identity in chains (`o.iter().next().unwrap_or(..)`,
+  `is_some()`, `is_none()`, `is_some_and(..)`), in
+  `if let Some(x) = o.iter().next()`/`last()` (rewritten to `Stmt::Match` with
+  Some/wild arms in `check_stmt`), in annotated `let x: Option<T> = ...`
+  (identity in `check_let_opt`) and unannotated `let x = ...` (synthetic
+  annotated let in `check_let_unnannotated`, enum suffix mapping
+  i32/i64/f32/f64/bool/String/named); Option<String> additionally via
+  `is_opt_str_var_expr`/`opt_str_chain_parts`.
+  New helper `opt_iter_var` (45 slots) detects `iter`/`into_iter`/`iter_mut`
+  on `__opt_*` enum variables; new helper `check_for_option_iter` (236 slots)
+  builds the while loop (index slot `ib` < tag, binding on payload slots
+  `base+1`, `rewrite_for_tstmt` for `continue`, pending before the loop);
+  `check_for_iter` (5,059, +13) dispatches there; `infer_chain` (14,633, +39)
+  answers `count` with a tag field get; `check_stmt` (1,158, +193) rewrites
+  option `if let` on first/last to `Stmt::Match`; `check_let_unnannotated`
+  (3,801, +95) synthesizes annotated option lets; `check_let_opt` (3,741, +68)
+  accepts first/last identity; `opt_method_temp` (1,944, +22) detects scalar
+  option first/last; `is_opt_str_var_expr` (38, +15) and
+  `opt_str_chain_parts` (6,256, +58) handle Option<String> identity. Limits:
+  receiver must be a local `Option` variable (call/field receivers and
+  `Option<Vec>`/`Option<tuple>` payloads outside); iterator adapters such as
+  `.map(..).sum()`/`.any(..)`/`.filter(..).count()` on `Option::iter()` and
+  `match <call>.iter().next()` directly as scrutinee remain outside (use a
+  local in between); `Option::iter()` yields the payload as a value (no
+  reference semantics, `*x` is identity); `into_iter`/`iter_mut` share the
+  identity path (no move/borrow tracking). Hot frames: `check_stmt`
+  **1,158 (+193)**, `check_let_unnannotated` **3,801 (+95)**, `check_let_opt`
+  **3,741 (+68)**, `opt_str_chain_parts` **6,256 (+58)**, `infer_chain`
+  **14,633 (+39)**, `opt_method_temp` **1,944 (+22)**, `is_opt_str_var_expr`
+  **38 (+15)**, `check_for_iter` **5,059 (+13)**, new helpers
+  `check_for_option_iter` 236, `opt_iter_var` 45; others unchanged (9,919 /
+  12,953 / 2,787 / 4,305 / 1,477 / 2,176 / 3,329 / 2,075 / 805 / 43 / 36).
+  Regression `option_iter_for_count_next_last_rustc_parity` = `-2605 -2605
+  367344 367344 5512 5512 55397 55397 324018 324018 324018 367344`. 1196
+  tests, release fixpoint `c2 == c3` 26,201,983 B (c1 26,202,665; **82.9 s**;
+  native 2,795 ms, guest1 39,339 ms, guest2 40,157 ms), selfhost `whole`
+  26,197,008 B, guest **214/1031/1,362 MiB** (peak 1,362 MiB, reserve
+  686 MiB), browser big ok (Chrome 159, gz 3.88 MB, compiler 25.0 MB), J5 454
+  / 8,538 ms / 1,362 MiB, J1 1263 tests / 24 suites, dashboard 1207 tests
+  (1196/11), audit 240/240 (597 skipped), dist 26,202,665 B (SHA `ba2b10ae…`),
+  gate `--extended` ALL GREEN.
+- **C10/D1: Result-local value-match wildcard bindings and guards (v2.958):**
+  In value match on local Result locals, `other => ..` and `other @ _ => ..`
+  now bind the whole Result value for guard/body/value (e.g. `other.is_ok()`,
+  `other.is_err()`, `other.unwrap()`; shadowing outer variables is restored
+  after the match), multiple wildcard arms (`_ if cond => ..`, `_ => ..` as
+  ordered fallback chain; at most one unconditional wildcard) and guards with
+  pending statements (e.g. `format!(...)` or `d.as_secs()`) work: guard
+  pending runs in the Bool wrapper `If` only when the tag matches,
+  pre-existing pending is preserved. Examples: f1 `-60`, f2 `33`/`22`, f3
+  `-15`/`65`, f4 `10`, f5 `19`, f6 `2`.
+  `infer_matche_result_local` (805 slots, +172) binds wildcard bindings via
+  `env_define_multi` with `recv_base` slots and `CompositeId::Struct(recv_si)`
+  and unbinds after guard/body/value; wildcard arms are processed backwards
+  as an ordered `TExpr::If` fallback chain (guards wrapped, unconditional
+  wildcard sets `have_wild` and counts for exhaustiveness, multiple
+  unconditional wildcards -> error). New helper `wrap_guard_if` (36 slots)
+  wraps newly generated guard pending statements in a Bool wrapper `If`
+  (`then_block = pending`, `then_val = guard`, `else = false`) on the right
+  side of the tag `&&`; guards capture only pending since
+  `mark = self.pending.len()` before guard inference, so pre-existing pending
+  is preserved (no pending rejection anymore). Limits: wildcard arm with more
+  than one binding is rejected; multiple unconditional wildcard arms are
+  rejected; guarded wildcards do not count for exhaustiveness (Ok+Err or one
+  unconditional `_` needed); the parser separates wildcard arms from Ok/Err
+  arms, so Ok/Err arms are always tested before the wildcard chain (wildcards
+  typically last); payload binding matches statement match (no new drop/move
+  tracking changes). Hot frames: `infer_matche_result_local` **805 (+172)**,
+  new helper `wrap_guard_if` 36; others unchanged (2,075 / 43 / 14,594 /
+  9,919 / 12,953 / 2,787 / 4,305 / 1,922 / 3,673 / 965 / 3,706 / 1,477 /
+  3,329 / 424). Regression `result_local_value_match_wild_guard_rustc_parity`
+  = `-60 -60 33 22 -15 65 10 10 19 19 2 2 -60 22`. 1195 tests, release
+  fixpoint `c2 == c3` 26,155,960 B (c1 26,156,642; **63.5 s**; native
+  2,547 ms, guest1 30,130 ms, guest2 30,496 ms), selfhost `whole` 26,150,985
+  B, guest **213/1029/1,359 MiB** (peak 1,359 MiB, reserve 689 MiB), browser
+  big ok (Chrome 159, gz 3.88 MB, compiler 24.9 MB), J5 454 / 9,740 ms /
+  1,359 MiB, J1 1262 tests / 24 suites, dashboard 1206 tests (1195/11),
+  audit 240/240 (596 skipped), dist 26,156,642 B (SHA `4a021edb…`), gate
+  `--extended` ALL GREEN.
+- **C10/D1: value match on local Result locals (v2.957):**
+  Local Result locals (`@res(...)`, e.g. from `duration_since`, `elapsed` or
+  Result functions) can now be matched in value position:
+  `match r { Ok(d) => .., Err(e) => .. }` in annotated/unannotated lets
+  (`let m = match r { .. }`, `let m: i32 = match r { .. }`), function tails
+  and returns. Value expressions, block bodies with statements, `if` branch
+  values, diverging `panic!` arms (with expected/accumulated type), `_`
+  fallback and guards (incl. `d.as_secs()` with temp pending) work; Ok/Err
+  binds (`d`, `e`, `_`) bind scalar, String and named payloads. Examples:
+  f1 `9810`, f2 `5`, f3 `-68`, f4 `195`, f5 `4202`/`307`, f6
+  `1`/`2`/`3`/`4`.
+  `infer_matche` (2,075 slots, +35) detects a local variable with
+  `env_multi` Struct `@res(...)` (field `none`) before `match_scrutinee_loc`
+  and delegates to `infer_matche_result_local` (633 slots, new). It reads
+  ok/err names via `res_marker_names`, payload slots via `payload_slots`, and
+  builds the value match backwards as a nested `TExpr::If` chain (Ok
+  `tag==1` / Err `tag==0`, first arm wins; exhaustiveness Ok+Err or
+  wildcard). Payload binds (`Ok(d)`, `Err(e)`, `_` skipped) alias the payload
+  slots via the new helper `bind_result_payload_var` (43 slots; scalar,
+  String, named struct/enum, enum hint). Guards are inferred after binding;
+  guard pending statements (e.g. `d.as_secs()`) are isolated in a Bool
+  wrapper `If` on the right side of the tag `&&` (short-circuit), so they run
+  only when the tag matches — guard fallthrough and Err guards are exact.
+  Limits: wildcard `_` arm with binding or guard is rejected (error);
+  exhaustiveness requires Ok+Err or `_`; guards with pre-existing pending
+  outside the match expression remain invalid as with enum match; payload
+  binding matches statement match (no new drop/move tracking changes);
+  statement `match` on Result locals stays unchanged. Hot frames:
+  `infer_matche` **2,075 (+35)**, new helpers `infer_matche_result_local`
+  633, `bind_result_payload_var` 43; others unchanged (14,594 / 9,919 /
+  12,953 / 2,787 / 4,305 / 1,922 / 3,673 / 965 / 3,706 / 1,477 / 3,329 /
+  424). Regression `result_local_value_match_rustc_parity` = `9810 9810 5 5
+  -68 -68 195 195 4202 307 1 2 3 4 4`. 1194 tests, release fixpoint
+  `c2 == c3` 26,146,636 B (c1 26,147,318; **69.5 s**; native 2,666 ms,
+  guest1 33,568 ms, guest2 32,985 ms), selfhost `whole` 26,141,661 B, guest
+  **213/1028/1,359 MiB** (peak 1,359 MiB, reserve 689 MiB), browser big ok
+  (Chrome 159, gz 3.88 MB, compiler 24.9 MB), J5 454 / 8,475 ms / 1,359 MiB,
+  J1 1261 tests / 24 suites, dashboard 1205 tests (1194/11), audit 240/240
+  (595 skipped), dist 26,147,318 B (SHA `7e341356…`), gate `--extended` ALL
+  GREEN.
+- **C10: split_ascii_whitespace and ASCII form-feed whitespace (v2.956):**
+  `s.split_ascii_whitespace().count()`, `for w in s.split_ascii_whitespace()`,
+  `.collect()` (also `Vec<&str>` and field/literal receivers such as
+  `p.name.split_ascii_whitespace()` or
+  `String::from(" x y ").split_ascii_whitespace()`), `.map(..).sum()`,
+  `.filter(..).count()`, `.filter(..).collect()` and `.nth(k)` now work like
+  `split_whitespace`. The parser normalizes `split_ascii_whitespace` as a
+  method name to `split_whitespace` at the three construction sites (postfix
+  `parse_unary_and_cast`, direct variable method call in `parse_primary_ident`,
+  field-method-call loop in `parse_primary_ident`); field accesses with this
+  name are not renamed. Examples: f1 `557`, f2 `1023`, f3 `57`, f4 `323`.
+  `ws_pred` skips only `k == 11` (previously 11 and 12), so form feed `0x0C`
+  (12) separates and vertical tab `0x0B` (11) does not — together with
+  space/tab/LF/CR the rustc set `char::is_ascii_whitespace` {9,10,12,13,32};
+  `str_split_ws_count` (379 slots, +4) checks byte 12 as well.
+  `split_whitespace` shares the byte predicate (form feed now included;
+  VT/Unicode whitespace remain its known limit). Limits: same iterator forms
+  as `split_whitespace` (next/last/any/all/position are not supported for
+  either); `split_whitespace` stays byte-/ASCII-based (VT 0x0B and Unicode
+  whitespace are not split there; form feed 0x0C newly included); the method
+  name is normalized to `split_whitespace` in the AST (diagnostics may mention
+  `split_whitespace`). Hot frames: `Parser::parse_primary_ident` **3,329
+  (+6)**, `Parser::parse_unary_and_cast` **1,565 (+4)**, `str_split_ws_count`
+  **379 (+4)**; others unchanged (14,594 / 9,919 / 12,953 / 2,787 / 4,305 /
+  1,922 / 3,673 / 965 / 3,706 / 1,477 / 641 / 39 / 121 / 25 / 59). Regression
+  `str_split_ascii_whitespace_rustc_parity` = `557 557 1023 1023 57 57 323
+  323`. 1193 tests, release fixpoint `c2 == c3` 26,106,887 B (c1 26,107,569;
+  **92.6 s**; native 3,088 ms, guest1 44,652 ms, guest2 44,666 ms), selfhost
+  `whole` 26,101,912 B, guest **213/1027/1,357 MiB** (peak 1,357 MiB, reserve
+  691 MiB), browser big ok (Chrome 159, gz 3.87 MB, compiler 24.9 MB), J5 454
+  / 8,558 ms / 1,357 MiB, J1 1260 tests / 24 suites, dashboard 1204 tests
+  (1193/11), audit 240/240 (594 skipped), dist 26,107,569 B (SHA `095113a5…`),
+  gate `--extended` ALL GREEN.
+- **D4: SystemTime::elapsed() as local Result and Result-local unwrap_or_else (v2.955):**
+  `let e = t.elapsed()` for SystemTime locals (`let t = SystemTime::now();`,
+  `UNIX_EPOCH`, `SystemTime::now() +/- Duration`) and direct chains
+  `let e = SystemTime::now().elapsed()`,
+  `let e = (SystemTime::now() - Duration::from_secs(5)).elapsed()`,
+  `UNIX_EPOCH.elapsed()` now produce an `@res(i64,i32)` struct
+  `[I32 tag=1, I64 diff=0, I32 pad=0]` (frozen mock clock, Ok(0) like the
+  direct chain). `.is_ok()`, `.is_err()`, `.is_ok_and(..)`,
+  `.is_err_and(..)`, `.unwrap()`, `.expect(..)`, `.unwrap_or(..)`,
+  `.unwrap_or_else(..)`, `if let Ok(d) = e` and statement
+  `match e { Ok(d) => .., Err(_) => .. }` work on it;
+  `Instant::now().elapsed()` stays an i64 Duration. Examples: f1 `1110101`,
+  f2 `1101101`, f3 `24140`, f4 `7`.
+  Result-local `unwrap_or_else` on local `@res(...)` Result locals
+  (duration_since and elapsed locals) is now lazy: the closure runs only in
+  the Err branch, 0/1 parameters, scalar Err payload bound at the Err slot,
+  pending statements of the closure stay exclusively in the Else branch.
+  New `\u{1}stime:<name>` markers for SystemTime locals;
+  `stime_expr_like` (121 slots) recognizes `SystemTime::now`/
+  `SystemTime::UNIX_EPOCH` (also qualified ends_with), variables
+  `UNIX_EPOCH`/`SystemTime::UNIX_EPOCH` and stime-marked variables, plus
+  `Add` with one stime side and `Sub` with stime left/non-stime right;
+  `is_stime_var` (25) checks the marker. `check_stmt1_let` (792, +14) sets
+  the stime marker in the i64 path; `marker_key_matches` (108, +12),
+  `clear_markers` (269, +16) and `marker_entries` (456, +34) account for
+  `inst:`/`stime:`, so shadowing (e.g. SystemTime -> Instant) removes stale
+  markers and block-init lets keep markers. `check_let_unnannotated`
+  (3,706, +181) intercepts `elapsed()` with a stime receiver, validates
+  `systime_i64` and returns `InitGroup` `[1,0,0]`. `infer_methodcall`
+  (12,953, +158) extends the local `@res(...)` branch with `unwrap_or_else`
+  (lazy closure, pending isolation into the Else branch). Limits: receiver
+  must be a local SystemTime local or a direct
+  `now()/UNIX_EPOCH +/- Duration` chain expression; SystemTime function
+  parameters lose their type as i64 alias and are not marked; value `match`
+  on local Result locals remains outside (statement match works); the
+  `unwrap_or_else` Err parameter is a scalar i32 placeholder (no
+  `.duration()` on the bound error; direct `if let Err(e)` chains on
+  `duration_since` remain the path for `e.duration()`). Hot frames:
+  `check_let_unnannotated` **3,706 (+181)**, `infer_methodcall` **12,953
+  (+158)**, `marker_entries` **456 (+34)**, `clear_markers` **269 (+16)**,
+  `check_stmt1_let` **792 (+14)**, `marker_key_matches` **108 (+12)**, new
+  helpers `stime_expr_like` 121, `is_stime_var` 25; others unchanged
+  (14,594 / 9,919 / 2,787 / 4,305 / 1,922 / 3,673 / 965 / 1,477 / 3,323 /
+  59). Regression `systemtime_elapsed_local_result_rustc_parity` =
+  `1110101 1110101 1101101 1101101 24140 24140 7 7`. 1192 tests, release
+  fixpoint `c2 == c3` 26,105,945 B (c1 26,106,627; **76.0 s**; native
+  2,715 ms, guest1 35,108 ms, guest2 37,889 ms), selfhost `whole` 26,100,970
+  B, guest **213/1027/1,357 MiB** (peak 1,357 MiB, reserve 691 MiB), browser
+  big ok (Chrome 159, gz 3.87 MB, compiler 24.9 MB), J5 454 / 8,116 ms /
+  1,357 MiB, J1 1259 tests / 24 suites, dashboard 1203 tests (1192/11),
+  audit 240/240 (593 skipped), dist 26,106,627 B (SHA `f0003394…`), gate
+  `--extended` ALL GREEN.
+- **C10: overflowing_* arithmetic tuples (v2.954):**
+  `overflowing_add`, `overflowing_sub`, `overflowing_mul`, `overflowing_div`,
+  `overflowing_rem`, `overflowing_neg`, `overflowing_abs`, `overflowing_shl`
+  and `overflowing_shr` for i32/i64 return the Rust tuple `(T, bool)` and
+  work as `let (v, o) = x.overflowing_*(..)` as well as unannotated tuple
+  locals `let c = x.overflowing_*(..)` with `c.0`/`c.1`. Results match rustc
+  exactly (wrapping result + overflow flag, incl. MIN/-1 special cases for
+  div/rem without trap, neg/abs MIN flag, shl/shr mask and flag
+  `rhs < 0 || rhs >= bits`; division/rem by zero still traps like rustc).
+  Example: f1/f2/f3 `-1812727638 -181128821 63220310 -550011614 -76344504
+  -2143434242 7597185733695961 -819610738232329 40083501386510629`.
+  `lib.rs` appends 18 subset-compatible helpers `__wrs_ovf_<op>_<i32|i64>`
+  on demand via `src_has_overflowing` (needle `.` + `overflowing_`, no
+  self-trigger) and `overflowing_helpers` (240 slots host function) in
+  `prepare`. New free helper `overflowing_op_name` (55 slots) validates
+  method name/arity; `infer_methodcall` (12,795 slots, +136) checks a single
+  local i32/i64 receiver and the argument type (shl/shr argument i32) and
+  returns `TExpr::Call` to the helper with `rets=[T, Bool]`;
+  `check_let_unnannotated` (3,525 slots, +123) synthesizes a `@tret(T,bool)`
+  tuple local via `ensure_tup_local_struct` for `let c = x.overflowing_*(..)`
+  (`c.0`/`c.1`), while `let (v, o) = x.overflowing_*(..)` uses the existing
+  `check_lettuple_call` path. Limits: receiver must be a local scalar
+  variable i32/i64 (like `checked_*`/`wrapping_*`); methods on
+  literals/expressions/fields not supported; shl/shr argument is i32 (`u32`
+  in the subset, negative values set the overflow flag); helpers are
+  appended only for sources containing `.overflowing_`. Hot frames:
+  `infer_methodcall` **12,795 (+136)**, `check_let_unnannotated` **3,525
+  (+123)**, new helper `overflowing_op_name` 55; others unchanged (14,594 /
+  9,919 / 2,787 / 4,305 / 1,922 / 3,673 / 965 / 1,477 / 2,646 / 762 / 652
+  / 642 / 3,315 / 59). Regression `int_overflowing_ops_rustc_parity` =
+  `-1812727638 -181128821 63220310 -550011614 -76344504 -2143434242
+  7597185733695961 -819610738232329 40083501386510629`. 1191 tests, release
+  fixpoint `c2 == c3` 26,076,110 B (c1 26,076,792; **82.2 s**; native
+  2,647 ms, guest1 39,844 ms, guest2 39,410 ms), selfhost `whole` 26,071,135
+  B, guest **213/1026/1,356 MiB** (peak 1,356 MiB, reserve 692 MiB), browser
+  big ok (Chrome 159, gz 3.87 MB, compiler 24.9 MB), J5 454 / 8,330 ms /
+  1,356 MiB, J1 1258 tests / 24 suites, dashboard 1202 tests (1191/11),
+  audit 240/240 (592 skipped), dist 26,076,792 B (SHA `55b1a43f…`), gate
+  `--extended` ALL GREEN.
+- **C4: find-map named results from calls/fields/variables/blocks (v2.953):**
+  `v.iter().map(|q| mkp(q)).find(|p| ...)`, `map(|q| q.mk())`
+  (function/method calls with struct/enum return), `map(|q| q.inner)`/
+  `q.inner.clone()` (struct/enum fields, also nested), `map(|q| q.k.clone())`
+  (enum field), `map(|q| p0.clone())` (outer variable clone), `map(|p| p.clone())`
+  (identity/clone of a named element) and block closures
+  `map(|q| { let z = ...; P { x: z, y: q.b } })`, `{ let z = ...; mkpv(z, q.b) }`
+  and String blocks `{ let y = *x * 2; format!("v{}", y) }` now work in
+  annotated/unannotated lets, direct `if let` forms, `match` expressions and
+  `.is_some_and(..)`/`.is_none_or(..)` chains — incl. `filter` before/after
+  `map`. Examples: f1 `13444100`, f2 `1322287`, f3 `53058`, f4 `5261`.
+  `pos_map_named_name` (89, +41) takes source element info and delegates to
+  `pos_map_named_expr_name` (154, new): StructLit/EnumLit, `Call`/`MethodCall`
+  via `call_ret_name` (method calls on the map param via source named ID +
+  `fn_idx_get`), `Var` via `pos_map_var_named` (26, new: map param from source
+  named element, else `env_multi` struct/enum or `env_enum_hint`), `FieldGet`/
+  `FieldMethodCall clone` via `pos_map_field_named` (36, new:
+  `struct_field_pos_opt` + `struct_custom_name` + `pos_map_named_kind`),
+  `MethodCall`/`Chain clone` and block tail via `closure_tail_ast`.
+  `pos_map_named_expr` (85, new) normalizes clone forms
+  (`FieldMethodCall`/`MethodCall`/`Chain`) to `FieldGet`/`Var`/recursively for
+  `composite_values`/`enum_assign`. `pos_map_body_is_str` (202, +19) unwraps
+  block tails. `emit_position_scan` (1,477, +214) runs prefix statements for
+  named/String block bodies via `block_stmts`, materializes the tail and
+  restores the block env before unbinding (String block via
+  `clos_str_value_slots`). Limits: named map results now via literals, calls
+  (function/method with known return type), field access/clone,
+  variables/identity clone and block tail; `if`/`match` expressions as map
+  body remain outside; String blocks via prefix statements + String tail;
+  `position()` with String/named map stays rejected; struct literals in `if`
+  conditions still require parentheses `(P { .. })`; `Option<&str>` is
+  `Option<String>` in the subset. Hot frames: `emit_position_scan` **1,477
+  (+214)**, `pos_map_named_name` **89 (+41)**, `pos_map_body_is_str` **202
+  (+19)**, new helpers `pos_map_named_expr_name` 154, `pos_map_named_expr` 85,
+  `pos_map_field_named` 36, `pos_map_var_named` 26; others unchanged (14,594 /
+  9,919 / 12,659 / 2,787 / 4,305 / 1,922 / 965 / 3,673 / 3,402 / 279 / 255 /
+  23 / 17 / 17 / 31 / 3,315 / 59). Regression
+  `iter_find_map_named_call_field_var_rustc_parity` = `13444100 13444100
+  1322287 1322287 53058 53058 5261 5261`. 1190 tests, release fixpoint
+  `c2 == c3` 26,056,026 B (c1 26,056,708; **84.9 s**; native 2,718 ms, guest1
+  39,509 ms, guest2 42,475 ms), selfhost `whole` 26,051,051 B, guest
+  **213/1025/1,355 MiB** (peak 1,355 MiB, reserve 693 MiB), browser big ok
+  (Chrome 159, gz 3.86 MB, compiler 24.8 MB), J5 454 / 8,229 ms / 1,355 MiB,
+  J1 1257 tests / 24 suites, dashboard 1201 tests (1190/11), audit 240/240
+  (591 skipped), dist 26,056,708 B (SHA `08328e82…`), gate `--extended` ALL
+  GREEN.
+- **C4: find with map and Option<String>/named payload (v2.952):**
+  `v.iter().map(|s| s.as_str()).find(|s| ...)`, `map(|s| s.clone())`,
+  `map(|x| format!("v{}", x))`, `map(|p| p.name.clone())`/`as_str()`
+  (String field), `map(|q| P { x: .., y: .. })` (struct literal) and
+  `map(|k| K::B)` (enum literal) now work in annotated and unannotated
+  option lets, direct `if let Some(x) = chain.map(..).find(..)` forms,
+  `match` expressions and `.is_some_and(..)`/`.is_none_or(..)` on the
+  chain — incl. `filter` before and after `map` (map/filter evaluation
+  order like rustc) and String sources such as Vec<String>/Vec<Struct>/
+  Vec<i32>. Examples: f1 `43413376`, f2 `30200`, f3 `1867085`, f4
+  `37312`, f5 `344333`. `emit_position_scan` (1,263 slots, +291) takes
+  `multi_ok` and supports String/named map results: String via
+  `clos_str_value_slots` (`map_tys=[I32,I32]`, `map_kind=CompositeId::Str`,
+  `map_is_str`, 2 slots `ys`/`ys+1`, filter-after-map binds
+  `f_tys=map_tys`/`f_kind=map_kind`, out copy/zero init per `map_tys`
+  slot), named via `pos_map_named_name` (48, StructLit/EnumLit) +
+  `pos_map_named_kind` (23) + `pos_map_named_slots` (17)/
+  `pos_map_named_cid` (17): struct literal via `composite_values` in
+  `ys..ys+n` (`CompositeId::Struct`), enum literal via `enum_assign`
+  (`CompositeId::Enum`), return `Ty::Unit`; scalar path unchanged, all
+  other callers `multi_ok=false`. New helpers `pos_map_body_is_str`
+  (183, String classification for unannotated/if-let forms) and
+  `named_field_is_str` (31). `iter_find_string_named_temp` (255, +11)
+  classifies map results and builds the matching option enum
+  (`opt_enum_idx(true,name)` or `opt_enum_idx(false,"",Ty::Str)`),
+  enabling `match`/`is_some_and`/`is_none_or` on map find chains (String
+  sets `base+3=0`). `check_let_opt` (3,673, +73) checks the map result
+  type `Ty::Str` for annotated `Option<String>`/`Option<&str>` (sets
+  `base+3=0`) and the map name against `opt_name` plus slot count
+  `nsl0+1 == info.slots.len()` for `Option<P>`/`Option<E>`.
+  `check_let_unnannotated` (3,402, +71) classifies map String/named in the
+  `fu_hm` branch (named option enum or `__opt_String` 4 slots).
+  `check_iflet_find_scalar` (279, +73) binds direct `if let Some(x) =
+  chain.map(..).find(..)` forms as Str/named multi. Limits: named map
+  result only via struct/enum literals (no call/variable/`if`/`match` map
+  body); unannotated String map result only via recognized String
+  expressions (literal, `format!`, String methods on String param/field,
+  String field, String variable); `position()` with String/named map
+  result stays rejected; struct literals in `if` conditions still require
+  parentheses `(P { .. })`; `Option<&str>` is `Option<String>` in the
+  subset. Hot frames: `emit_position_scan` **1,263 (+291)**,
+  `check_let_opt` **3,673 (+73)**, `check_let_unnannotated` **3,402
+  (+71)**, `check_iflet_find_scalar` **279 (+73)**,
+  `iter_find_string_named_temp` **255 (+11)**, new helpers
+  `pos_map_named_name` 48, `pos_map_body_is_str` 183,
+  `named_field_is_str` 31, `pos_map_named_kind` 23, `pos_map_named_slots`
+  17, `pos_map_named_cid` 17; others unchanged (14,594 / 9,919 / 12,659
+  / 2,787 / 4,305 / 1,922 / 965 / 2,176 / 1,243 / 972 / 146 / 486 / 26 /
+  2,646 / 140 / 762 / 652 / 642 / 3,315 / 59). Regression
+  `iter_find_map_option_string_named_rustc_parity` = `43413376 43413376
+  30200 30200 1867085 1867085 37312 37312 344333 344333`. 1189 tests,
+  release fixpoint `c2 == c3` 26,020,026 B (c1 26,020,708; **105.7 s**;
+  native 3,521 ms, guest1 57,776 ms, guest2 44,160 ms), selfhost `whole`
+  26,015,051 B, guest **212/1024/1,353 MiB** (peak 1,353 MiB, reserve
+  695 MiB), browser big ok (Chrome 159, gz 3.86 MB, compiler 24.8 MB), J5
+  454 / 7,966 ms / 1,353 MiB, J1 1256 tests / 24 suites, dashboard 1200
+  tests (1189/11), audit 240/240 (590 skipped), dist 26,020,708 B
+  (SHA `e60f61a8…`), gate `--extended` ALL GREEN.
+- **D4: Duration::from_secs_f64/f32 exact rounding and traps (v2.951):**
+  Both constructors now use the same exact half-to-even rounding as
+  `try_from_secs_f64/f32` (ties such as `1.5e-9` -> 1, `5e-10` -> 1,
+  `1.0000000005` -> 1000000001, `976562.5e-9` -> 976562) and trap on
+  invalid values (negative, NaN, infinity; overflow beyond the
+  i64-nanosecond limit `> 9223372036.854774` s as documented
+  representation limit). They work in unannotated/annotated `let`, direct
+  chains (`as_nanos`/`as_micros`/`as_millis`/`as_secs`), `+`, comparisons,
+  `saturating_add`/`saturating_sub`/`checked_add`. Examples: f64mix
+  `754406576` (24 values), f32mix `807608676` (11 values), traps
+  `1500000000 TRAP TRAP TRAP TRAP`. The parser normalizes
+  `Duration::from_secs_f64(`/`from_secs_f32(` (also via `std::time::`/
+  `time::` paths) to the synthetic wrappers
+  `__wrs_dur_from_secs_f64`/`__wrs_dur_from_secs_f32` (`-> i64`), which
+  call `__wrs_dur_try_secs_f64/f32` and return `unwrap()` on `is_ok()`,
+  otherwise `panic!("invalid duration")` (trap). `lib::dur_try_helpers` is
+  extended by both wrappers; `src_has_dur_try` additionally triggers on
+  `::from_secs_f64(`/`::from_secs_f32(` (needle construction without
+  self-trigger). `typecheck::dur_expr_like` recognizes the wrapper calls
+  as Duration expressions. Limits: subset Duration is i64 nanoseconds;
+  values above `9223372036.854774` s trap whereas rustc accepts up to u64
+  seconds (documented representation limit); trap via
+  `panic!("invalid duration")`; old `duration_call` branches for
+  `from_secs_f64/f32` remain as dead fallback. Hot frames: `dur_expr_like`
+  **59 (+4)**, `Parser::parse_primary_ident` **3,323 (+8)**; others
+  unchanged (14,594 / 9,919 / 12,659 / 2,787 / 4,305 / 1,922 / 3,600 /
+  965 / 3,331 / 2,176 / 1,243 / 972 / 146 / 486 / 26 / 2,646 / 140 / 762
+  / 652 / 642 / 463 / 564 / 149 / 86). Regressions
+  `duration_from_secs_f64_f32_rustc_parity` = `754406576 754406576
+  807608676 807608676` and `duration_from_secs_f64_invalid_traps` =
+  `1500000000 TRAP TRAP TRAP TRAP`. 1188 tests, release fixpoint
+  `c2 == c3` 25,939,337 B (c1 25,940,023; **82.4 s**; native 2,714 ms,
+  guest1 41,613 ms, guest2 37,795 ms), selfhost `whole` 25,934,366 B,
+  guest **212/1021/1,350 MiB** (peak 1,350 MiB, reserve 698 MiB), browser
+  big ok (Chrome 159, gz 3.85 MB, compiler 24.7 MB), J5 454 / 13,766 ms /
+  1,350 MiB, J1 1255 tests / 24 suites, dashboard 1199 tests (1188/11),
+  audit 240/240 (589 skipped), dist 25,940,023 B (SHA `9fb12123…`), gate
+  `--extended` ALL GREEN.
+- **C4: scan with map/filter/rev before scan (v2.950):**
+  `v.iter().rev().scan(..)`, `v.iter().map(f).scan(..)`,
+  `v.iter().filter(p).scan(..)` and combinations in any order
+  (`filter(p).map(f)`, `map(f).filter(p)`, `rev()` at any position, double
+  `rev` = identity, `copied`/`cloned`) now work for all scan terminals
+  (`sum`, `count`, `any`, `all`, `for`, `collect`, `fold`) and for
+  `Vec<scalar>`/`Vec<String>`/`Vec<Struct>`; map output scalar/bool, filter
+  on source or map result, laziness/side-effect order like rustc (map/
+  filter only run until None/take stop, filter-before-map prevents map on
+  misses). Examples: f1 `3043012`, f2 `1692797445`, f3 `4274554`. New
+  helper `scan_prep_src` (564 slots) peels `copied`/`cloned` (identity),
+  `map` (max 1, output scalar/bool), `filter` (max 1, predicate on source
+  or map result) and `rev` (parity) in any order, analyzes the base vec
+  (`analyze_iter_base` + `scan_elem_info`), allocates source slots and an
+  optional map result slot (`env_define_elem_param` for source/map param),
+  infers map/filter closures with pending isolation (`saved_p`), orders
+  `pre_a` and `pre_b` as well as `pred` (Vec member for cloning without
+  FieldMethodCall) and `ix_slot` for rev. `scan_pre_loads` (86 slots) emits
+  `ix = len - 1 - ib` before the element loads when rev is active (logical
+  counter `ib` stays 0..len, `scan_elem_loads` uses `ix`). `scan_loop_body`
+  (149 slots) builds the loop body: loads, `pre_a`, optional filter gate
+  `If(pred){pre_b; body_pre; tag_if} else {ib += 1}`, otherwise `pre_b;
+  body_pre; tag_if`. All five scan functions use the helpers. Limits: at
+  most one `map` and one `filter` before `scan` (map output scalar/bool, no
+  String/named); `skip`/`take`/`skip_while`/`take_while` before `scan` not
+  supported; `scan(...).rev()` stays outside (not compilable in rustc,
+  `Scan` is not a `DoubleEndedIterator`); post-scan adapters unchanged.
+  Hot frames: new helper `scan_prep_src` 564, `scan_loop_body` 149,
+  `scan_pre_loads` 86, `infer_iter_scan_fold` **1,912 (-97)**,
+  `lower_scan_collect` **1,737 (-11)**, `check_for_scan` **1,727 (-3)**,
+  `infer_iter_scan_sum` **1,721 (-3)**, `infer_iter_scan_term` **1,950
+  (-3)**, `scan_elem_info` 72, `scan_elem_loads` 84; others unchanged
+  (14,594 / 9,919 / 12,659 / 2,787 / 4,305 / 1,922 / 3,600 / 965 / 3,331 /
+  2,176 / 1,243 / 972 / 146 / 486 / 26 / 2,646 / 140 / 762 / 652 / 642 /
+  3,315). Regression `scan_pre_map_filter_rev_rustc_parity` = `3043012
+  3043012 1692797445 1692797445 4274554 4274554`. 1186 tests, release
+  fixpoint `c2 == c3` 25,934,864 B (c1 25,935,550; **78.6 s**; native
+  2,603 ms, guest1 37,620 ms, guest2 38,082 ms), selfhost `whole`
+  25,929,893 B, guest **212/1021/1,350 MiB** (peak 1,350 MiB, reserve
+  698 MiB), browser big ok (Chrome 159, gz 3.85 MB, compiler 24.7 MB), J5
+  454 / 8,041 ms / 1,350 MiB, J1 1253 tests / 24 suites, dashboard 1197
+  tests (1186/11), audit 240/240 (587 skipped), dist 25,935,550 B
+  (SHA `635b4eae…`), gate `--extended` ALL GREEN.
+- **D1: checked_shl/checked_shr and match on checked integer expressions (v2.949):**
+  `i32`/`i64` methods `checked_shl(rhs)`/`checked_shr(rhs)` return
+  `Option<T>` (`None` when `rhs < 0` or `rhs >= 32`/`64`; shift argument
+  is `i32` like `wrapping_shl`/`u32` in the subset; i64 shift is
+  arithmetic) and work in unannotated/annotated `let`, `if let Some(v) =
+  ...`, `.unwrap_or(..)`/`.unwrap()`/`.is_some_and(..)` and direct `match
+  x.checked_shl(2) { Some(v) => .., None => .. }`; direct `match`
+  expressions on `x.checked_add/sub/mul/div/rem/neg/abs` now work as
+  well. Example: f `-1075836391` (`n=0`), `-1075826391` (`n=5`),
+  `-1075636391` (`n=100`). `opt_method_temp` (1,922 slots, +149) has a
+  `checked_shl`/`checked_shr` branch (receiver local single variable
+  i32/i64, shift argument forced to i32, overflow condition `rhs < 0 ||
+  rhs >= bits`, shift value `x << (rhs as rt)` / `x >> (rhs as rt)` via
+  `BinOp::Shl`/`Shr`, result via `checked_option_slots(ofv, rt, rexpr)`).
+  `try_let_checked_opt` (164, +4), `check_let_opt` (3,600, +4) and
+  `check_stmt` (965, +4) add `checked_shl`/`checked_shr` to their method
+  lists. New helper `is_int_checked_expr` (45 slots) detects
+  `checked_add/sub/mul/div/rem/shl/shr` (1 arg) and `checked_neg/abs`
+  (0 args) on i32/i64 single variables and is added to the
+  `infer_matchcall_scalar_opt` guard. Limits: receiver must be a local
+  scalar variable (like `checked_add`), shift argument `i32` (`u32` in the
+  subset); no `overflowing_*`; direct `match` only with scalar Option
+  payload; shift result without trap (wasm masks the shift amount, the
+  result is discarded on `None`). Hot frames: `opt_method_temp` **1,922
+  (+149)**, `check_let_opt` **3,600 (+4)**, `check_stmt` **965 (+4)**,
+  `try_let_checked_opt` **164 (+4)**, new helper `is_int_checked_expr` 45;
+  others unchanged (14,594 / 9,919 / 12,659 / 2,787 / 4,305 / 5,046 /
+  8,045 / 3,331 / 2,176 / 1,243 / 972 / 146 / 486 / 26 / 72 / 84 / 2,009 /
+  1,724 / 1,953 / 1,730 / 1,748 / 206 / 105 / 96 / 244 / 2,646 / 140 /
+  762 / 652 / 642 / 108 / 3,315). Regression
+  `int_checked_shl_shr_match_rustc_parity` = `-1075836391 -1075826391
+  -1075636391`. 1185 tests, release fixpoint `c2 == c3` 25,909,213 B
+  (c1 25,909,899; **83.0 s**; native 2,613 ms, guest1 39,425 ms, guest2
+  40,641 ms), selfhost `whole` 25,904,242 B, guest **211/1020/1,348 MiB**
+  (peak 1,348 MiB, reserve 700 MiB), browser big ok (Chrome 159, gz 3.85
+  MB, compiler 24.7 MB), J5 454 / 7,985 ms / 1,348 MiB, J1 1252 tests /
+  24 suites, dashboard 1196 tests (1185/11), audit 240/240 (586 skipped),
+  dist 25,909,899 B (SHA `ccc97e48…`), gate `--extended` ALL GREEN.
+- **D4: Duration::try_from_secs_f64/f32 (v2.948):**
+  Both constructors now return `Result<Duration, E>` (in the subset
+  `Result<i64, i32>` with Duration = i64 nanoseconds) and work with all
+  generic Result forms: `let r = Duration::try_from_secs_f64(x);`
+  (unannotated or `Result<i64, i32>`), `.is_ok()`/`.is_err()`/`.unwrap()`/
+  `.unwrap_or(..)`, `match ... { Ok(d) => .., Err(_) => .. }` (value and
+  statement) as well as `if let Ok(d) = r` statements and direct chains.
+  Rounding matches Rust's `try_from_secs!` macro exactly (round half to
+  even, incl. ties such as `1.5e-9` -> 1, `2.5e-9` -> 3, `1.0000000005`
+  -> 1000000001, `976562.5e-9` -> 976562, subnormals, `-0.0` -> Ok(0));
+  errors on negative/NaN/infinite/overflow. Examples: f64mix `254046976`
+  (26 values), f32mix `151906725` (11 values), edges `255` (NaN/inf/
+  negative/2e19 overflow). The parser normalizes
+  `Duration::try_from_secs_f64(`/`f32(` (also via `std::time::`/`time::`
+  paths) to the synthetic functions `__wrs_dur_try_secs_f64`/
+  `__wrs_dur_try_secs_f32` (`Result<i64, i32>`); `lib::prepare` appends the
+  helpers (`src_has_dur_try`/`dur_try_helpers`, trigger
+  `try_from_secs_f64(`/`try_from_secs_f32(` via needle construction without
+  self-trigger) only when needed. The helpers round exactly: bit
+  decomposition via `f64::to_bits` (53-bit mantissa, `*1953125`, hi/lo
+  32-bit split in i64, no u128), `exp < -31` -> 0, shift and
+  round-half-to-even branches for `s <= 32` and `s > 32`, `f32` exactly
+  widened to f64. Limits: subset Duration is i64 nanoseconds; values
+  above the i64-nanosecond limit (`x > 9223372036.854774` s, about 292
+  years) return `Err`, whereas rustc accepts up to u64 seconds
+  (documented representation limit); `Result<i64, i32>` annotation is a
+  subset form (the rustc type is `Result<Duration, TryFromFloatSecsError>`);
+  no `?` propagation special case (error type i32). Hot frame:
+  `Parser::parse_primary_ident` **3,315 (+8)**; typecheck hot frames
+  unchanged (14,594 / 9,919 / 12,659 / 2,787 / 4,305 / 5,046 / 8,045 /
+  961 / 3,596 / 3,331 / 2,176 / 1,243 / 972 / 146 / 486 / 26 / 72 / 84 /
+  2,009 / 1,724 / 1,953 / 1,730 / 1,748 / 1,773 / 206 / 105 / 96 / 244 /
+  2,646 / 140 / 762 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49 / 7,416 / 161 / 200 / 125). Regression
+  `duration_try_from_secs_f64_f32_rustc_parity` = `254046976 254046976
+  151906725 151906725 255 255`. 1184 tests, release fixpoint
+  `c2 == c3` 25,895,803 B (c1 25,896,489; **87.8 s**; native 2,653 ms,
+  guest1 45,427 ms, guest2 39,449 ms), selfhost `whole` 25,890,832 B,
+  guest **211/1019/1,347 MiB** (peak 1,347 MiB, reserve 701 MiB), browser
+  big ok (Chrome 159, gz 3.85 MB, compiler 24.7 MB), J5 454 / 8,399 ms /
+  1,347 MiB, J1 1251 tests / 24 suites, dashboard 1195 tests (1184/11),
+  audit 240/240 (585 skipped), dist 25,896,489 B (SHA `d4267ef2…`), gate
+  `--extended` ALL GREEN.
+- **C4: match and predicates on find chains with String/named payload (v2.947):**
+  `match v.iter().find(|s| ...) { Some(s) => ..., None => ... }` (String
+  element, incl. guards, `filter` before `find`), the same for named
+  elements (`Some(p) => p.x`, `Some(k) if *k == ...`) and
+  `v.iter().find(...).is_some_and(|s| ...)`/`.is_none_or(...)` with
+  String/Struct/Enum payload (hit/miss/None, short-circuit) now work.
+  Examples: f1 `2420233` (Vec<String>), f2 `11304352` (Vec<Struct>), f3
+  `25132` (Vec<Enum> with `derive(PartialEq)`). New helper
+  `iter_find_string_named_temp` (244 slots) detects `find` with String
+  element (`opt_enum_idx(false,"",Ty::Str)`, payload kind
+  `CompositeId::Str`) or named element (`opt_enum_idx(true,&fname,Ty::I32)`,
+  kind `composite_of_named_id(fid)`), peels adapters via
+  `peel_pos_adapters` (without `map` only), builds the option slots
+  (`enum_slots_idx(eidx)`) with `emit_position_scan` directly into `base+1`
+  and zeroes `base+3` for `__opt_String` (4 slots). `infer_chain` (14,594
+  slots, +31) has an early iterator find branch in the
+  `is_option_chain_terminal` block for `is_some_and`/`is_none_or`
+  (`opt_pred_slots` with `CompositeId::Enum(eidx)`).
+  `scalar_opt_match_build` (762 slots, +25) now takes `kind: CompositeId`:
+  `CompositeId::Str` binds `Some(s)` as Str multi (`vec![I32,I32]`),
+  `Struct(si)`/`Enum(ei)` bind via `env_define_elem_param`, scalar unchanged
+  (`CompositeId::Vec(tt)`), `SomeLit` remains scalar-only.
+  `infer_matchcall_scalar_opt` (140 slots, +63) checks
+  `iter_find_string_named_temp` first for iterator option chains and builds
+  the match via `scalar_opt_match_build(mb,Ty::I32,mk,...)` (scan statements
+  before the If in `pending`); `infer_matchcall` (2,646 slots, +2). Limits:
+  `find` with `map` and String/named payload remains rejected (map output
+  scalar/bool; map-to-String/named output is not supported pipeline-wide);
+  statement match arms without value on chains (also scalar) remain
+  outside; `Some` literal patterns only for scalar payloads; `Option<&str>`
+  annotation not supported; enum comparison in rustc requires
+  `#[derive(PartialEq)]`. Hot frames: new helper
+  `iter_find_string_named_temp` 244, `infer_matchcall_scalar_opt` **140
+  (+63)**, `scalar_opt_match_build` **762 (+25)**, `infer_chain` **14,594
+  (+31)**, `infer_matchcall` **2,646 (+2)**; others unchanged (9,919 /
+  12,659 / 2,787 / 4,305 / 5,046 / 8,045 / 961 / 3,596 / 3,331 / 2,176 /
+  1,243 / 972 / 146 / 486 / 26 / 72 / 84 / 2,009 / 1,724 / 1,953 / 1,730 /
+  1,748 / 1,773 / 206 / 105 / 96 / 652 / 642 / 108 / 1,561 / 2,073 / 351 /
+  302 / 6,198 / 49 / 7,416 / 161 / 200 / 125). Regression
+  `iter_find_chain_match_pred_string_named_rustc_parity` = `2420233 2420233
+  11304352 11304352 25132 25132`. 1183 tests, release fixpoint
+  `c2 == c3` 25,877,919 B (c1 25,878,605; **73.1 s**; native 2,700 ms,
+  guest1 35,711 ms, guest2 34,391 ms), selfhost `whole` 25,872,948 B,
+  guest **211/1018/1,346 MiB** (peak 1,346 MiB, reserve 702 MiB), browser
+  big ok (Chrome 159, gz 3.84 MB, compiler 24.7 MB), J5 454 / 7,474 ms /
+  1,346 MiB, J1 1250 tests / 24 suites, dashboard 1194 tests (1183/11),
+  audit 240/240 (584 skipped), dist 25,878,605 B (SHA `8ff638f0…`), gate
+  `--extended` ALL GREEN.
+- **C4: Option returns for String and named elements in find (v2.946):**
+  `let o: Option<String> = v.iter().find(|s| ...)` and unannotated
+  `let o = v.iter().filter(...).find(|s| ...)` (String element, incl.
+  `unwrap`/`unwrap_or`/`is_some`/`is_none`/`match Some/None`) as well as
+  `Option<P>`/`Option<E>` (named element, incl. `unwrap` with field access,
+  `unwrap_or(P {..})`, `match`/`if let Some(q)`) now work in annotated and
+  unannotated option lets. Examples: f1 `-88669` (Vec<String>), f2
+  `-6874749` (Vec<Struct>), f3 `1205` (Vec<Enum> with `derive(PartialEq)`).
+  `check_let_opt` (3,596 slots, +271) has new paths in its `find_hit`
+  branch for `Option<String>` (element `Ty::Str` via `emit_position_scan`
+  directly into the option slots `base+1`/`base+2`, then `base+3 = 0`;
+  without `map` only) and named elements (`Option<P>`/`Option<E>`: `fo_hm`
+  rejected, name checked against `opt_name`, slot count
+  `named_elem_slots(fid).len()+1 == info.slots.len()`, `emit_position_scan`
+  with `out_base=base+1`). `check_let_unnannotated` (3,331 slots, +227) has
+  new paths in its `find_hit0` branch for String elements (option enum
+  `opt_enum_idx(false,"",Ty::Str)`, slots `fbase`, `emit_position_scan`
+  with `out_base=fbase+1`, `fbase+3 = 0` when 4 slots) and named elements
+  (`opt_enum_idx(true,&fname,Ty::I32)`, `fbase`/`fbase+1` directly). Both
+  paths use `peel_pos_adapters` + `analyze_iter_base` and skip the
+  `option_scalar_parts` route. Limits: `find` with `map` and
+  `Option<String>`/`Option<Struct>`/`Option<Enum>` rejected; direct
+  `match <find-chain>` scrutinee with String/named payload and
+  `is_some_and`/`is_none_or` on String/named `find` still outside; at most
+  one `map` + one `filter` (`peel_pos_adapters`), map output scalar/bool;
+  `Option<&str>` annotation not supported (only `Option<String>`); enum
+  comparison in rustc requires `#[derive(PartialEq)]`. Hot frames:
+  `check_let_opt` **3,596 (+271)**, `check_let_unnannotated` **3,331
+  (+227)**; others unchanged (14,563 / 9,919 / 12,659 / 2,787 / 4,305 /
+  5,046 / 8,045 / 961 / 2,176 / 1,243 / 972 / 146 / 486 / 26 / 72 / 84 /
+  2,009 / 1,724 / 1,953 / 1,730 / 1,748 / 1,773 / 206 / 105 / 96 / 2,644 /
+  652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 7,416 / 161 /
+  200 / 125). Regression `iter_find_option_string_named_rustc_parity` =
+  `-88669 -88669 -6874749 -6874749 1205 1205`. 1182 tests, release
+  fixpoint `c2 == c3` 25,849,125 B (c1 25,849,811; **68.2 s**; native
+  2,637 ms, guest1 31,899 ms, guest2 33,311 ms), selfhost `whole`
+  25,844,154 B, guest **211/1017/1,345 MiB** (peak 1,345 MiB, reserve
+  703 MiB), browser big ok (Chrome 159, gz 3.84 MB, compiler 24.7 MB), J5
+  454 / 8,436 ms / 1,345 MiB, J1 1249 tests / 24 suites, dashboard 1193
+  tests (1182/11), audit 240/240 (583 skipped), dist 25,849,811 B
+  (SHA `5f041b9d…`), gate `--extended` ALL GREEN.
+- **C4: scan terminals for String and named elements (v2.945):**
+  `sum()`, `count()`, `any(..)`, `all(..)`, `for x in ...scan(...)` and
+  `collect()` now work with String and named source elements (previously
+  numeric `Vec<scalar>` only), including `None` stops, adapters after
+  `scan` (`filter`/`take`/`skip`/`map`; map output scalar/bool) and field
+  access/`len()` in the scan closure. Examples: f1 `1037104`, f2
+  `16004794`. New helpers `scan_elem_info` (72 slots) and
+  `scan_elem_loads` (84 slots) encapsulate element setup (String as
+  two-slot view `CompositeId::Str` with `Load` off 0/4, named as
+  multi-slot `LoadAt` with stride/offsets from `named_offs_ok` and
+  `composite_of_named_id`, numeric scalar as before) and element loads.
+  `infer_iter_scan_sum` (1,724 slots, -9), `infer_iter_scan_term` (1,953
+  slots, -11; count/any/all), `check_for_scan` (1,730 slots, -9; for loop)
+  and `lower_scan_collect` (1,748 slots, -2; collect) use both helpers and
+  bind scan closure parameter `x` via `env_define_elem_param`. Limits:
+  scan closure `Some` value and adapters still see the scalar/bool scanner
+  value (map output scalar/bool), `scan` must be the source, no `rev`,
+  state/`Some` value scalar/bool; `scan` terminals `sum`/`count`/`any`/
+  `all`/`for`/`collect` and `scan`+`fold` are covered for String/named
+  source elements. Hot frames: `scan_elem_info` 72 (new), `scan_elem_loads`
+  84 (new), `check_for_scan` **1,730 (-9)**, `infer_iter_scan_sum`
+  **1,724 (-9)**, `infer_iter_scan_term` **1,953 (-11)**,
+  `lower_scan_collect` **1,748 (-2)**; others unchanged (14,563 / 9,919 /
+  12,659 / 2,787 / 4,305 / 5,046 / 8,045 / 961 / 2,009 / 2,176 / 3,325 /
+  3,104 / 1,773 / 1,243 / 972 / 146 / 486 / 26 / 206 / 105 / 96 / 2,644 /
+  652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 7,416 / 161
+  / 200 / 125). Regression `iter_scan_terminals_string_named_rustc_parity`
+  = `1037104 1037104 16004794 16004794`. 1181 tests, release fixpoint
+  `c2 == c3` 25,820,997 B (c1 25,821,683; **84.8 s**; native 3,414 ms,
+  guest1 43,254 ms, guest2 37,709 ms), selfhost `whole` 25,816,026 B,
+  guest **211/1016/1,344 MiB** (peak 1,344 MiB, reserve 704 MiB), browser
+  big ok (Chrome 159, gz 3.83 MB, compiler 24.6 MB), J5 454 / 7,427 ms /
+  1,344 MiB, J1 1248 tests / 24 suites, dashboard 1192 tests (1181/11),
+  audit 240/240 (582 skipped), dist 25,821,683 B (SHA `9d4f39a2…`), gate
+  `--extended` ALL GREEN.
+- **C4: scan+fold for String and named elements (v2.944):**
+  `v.iter().scan(init, |st, x| ...).fold(acc, |a, y| ...)` now supports
+  String and named source elements (previously numeric `Vec<scalar>` only):
+  String elements are a two-slot view (ptr/len, `x.len()`/`x.as_str()`),
+  named elements are multi-slot bindings with field access (`q.x`, `q.y`),
+  including `None` stops, counters/pre-statements and adapters after `scan`
+  (`map`/`filter`/`take`/`skip`/`take_while`/`skip_while`; map output
+  scalar/bool). Examples: f1 `102163`, f2 `16030091`. `infer_iter_scan_fold`
+  (2,009 slots, +79) builds element slots/types generically (`el_tys`/
+  `el_kind`/`el_stride`/`el_offs`, `el_is_str`/`el_is_named`): String
+  elements load two slots via `Load` off 0/4 (binder `CompositeId::Str`),
+  named elements via `LoadAt` with stride/offsets from `named_offs_ok`
+  (binder via `env_define_elem_param`), numeric scalar as before. Scan
+  closure parameter `x` binds via `env_define_elem_param`, adapter closures
+  bind to `val_tys`/`val_kind` (map output remains scalar/bool, then
+  `val_tys=[mty]`), fold closure parameter `x` binds to the final adapter
+  value via `env_define_elem_param`; element loads are emitted per iteration
+  from `loads` in the loop body. Limits: `scan`+`fold` (only this chain) for
+  String/named source elements; scan closure `Some` value and map output
+  remain scalar/bool (no String/named payload), `scan` must be the source,
+  no `rev`, accumulator scalar/bool; the other scan terminals (`sum`/
+  `count`/`any`/`all`/`for`/`collect`) remain numeric for now. Hot frame:
+  `infer_iter_scan_fold` **2,009 (+79)**; others unchanged (14,563 / 9,919 /
+  12,659 / 2,787 / 4,305 / 5,046 / 8,045 / 961 / 2,176 / 3,325 / 3,104 /
+  1,773 / 1,243 / 972 / 146 / 486 / 26 / 206 / 105 / 96 / 2,644 / 652 /
+  642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,733 / 1,964 /
+  1,739 / 1,750 / 7,416 / 161 / 200 / 125). Regression
+  `iter_scan_fold_string_named_rustc_parity` = `102163 102163 16030091
+  16030091`. 1180 tests, release fixpoint `c2 == c3` 25,817,591 B
+  (c1 25,818,277; **70.1 s**; native 2,573 ms, guest1 31,754 ms, guest2
+  35,500 ms), selfhost `whole` 25,812,620 B, guest **211/1016/1,344 MiB**
+  (peak 1,344 MiB, reserve 704 MiB), browser big ok (Chrome 159, gz 3.83
+  MB, compiler 24.6 MB), J5 454 / 8,067 ms / 1,344 MiB, J1 1247 tests /
+  24 suites, dashboard 1191 tests (1180/11), audit 240/240 (581 skipped),
+  dist 25,818,277 B (SHA `b560ccd8…`), gate `--extended` ALL GREEN.
+- **C4: single-field struct bindings in iterator pipelines (v2.943):**
+  Closure parameters for `Vec<Struct>` elements are now bound as a
+  multi-slot binding with `CompositeId::Struct` even when the struct has
+  only one field (`struct P { x: i32 }`); previously `infer_filter_pred`,
+  `emit_position_scan` (map/predicate closure) and `infer_iter_filter_anyall`
+  bound a single slot as scalar `Single`, so `q.x` failed with
+  `unbekannte struct-variable` or a wrong slot binding. Single-slot enum
+  elements bind as `Single` with `enum_hint = 1 + ei`. Single-field structs
+  therefore work in `map`/`filter`/`position`/`find`/`any`/`all`/`count`
+  chains including `if let Some(p) = v.iter().find(..)`, `match`,
+  `.is_some_and(..)` and unannotated option lets. Example: f `5550135`.
+  New helper method `env_define_elem_param` (26 slots) encapsulates element
+  parameter binding and replaces five `if tys.len() == 1` bindings in
+  `infer_filter_pred` (146 slots, -7), `emit_position_scan` (972 slots, -14;
+  map and predicate closure) and `infer_iter_filter_anyall` (486 slots, -14;
+  filter and any/all predicate). Limits: affects closure parameter bindings
+  for named elements (one-slot struct, one-slot enum); named option returns
+  (`Option<Struct>`/`Option<Enum>` from `find`) and String-element `find` as
+  option remain outside, at most one `map` and one `filter`, map output
+  scalar/bool. Hot frames: `env_define_elem_param` 26 (new),
+  `emit_position_scan` **972 (-14)**, `infer_filter_pred` **146 (-7)**,
+  `infer_iter_filter_anyall` **486 (-14)**; others unchanged (14,563 /
+  9,919 / 12,659 / 2,787 / 4,305 / 5,046 / 8,045 / 961 / 2,176 / 3,325 /
+  3,104 / 1,773 / 1,243 / 206 / 105 / 96 / 2,644 / 652 / 642 / 108 / 1,561 /
+  2,073 / 351 / 302 / 6,198 / 49 / 1,733 / 1,964 / 1,930 / 1,739 / 1,750 /
+  7,416 / 161 / 200 / 125). Regression
+  `iter_single_field_struct_pipeline_rustc_parity` = `5550135 5550135`.
+  1179 tests, release fixpoint `c2 == c3` 25,812,984 B (c1 25,813,670;
+  **92.7 s**; native 2,695 ms, guest1 43,419 ms, guest2 46,240 ms),
+  selfhost `whole` 25,808,013 B, guest **211/1016/1,343 MiB** (peak
+  1,343 MiB, reserve 705 MiB), browser big ok (Chrome 159, gz 3.83 MB,
+  compiler 24.6 MB), J5 454 / 8,416 ms / 1,343 MiB, J1 1246 tests /
+  24 suites, dashboard 1190 tests (1179/11), audit 240/240 (580 skipped),
+  dist 25,813,670 B (SHA `3df84ffb…`), gate `--extended` ALL GREEN.
+- **C4: match, unannotated lets and predicates on find/position chains (v2.942):**
+  `match v.iter().map(m).find(p) { Some(x) => ..., None => ... }`,
+  `match v.iter().position(p) { Some(i) => ..., None => ... }` (also
+  `rposition`, `filter.map.find`, `map.filter.find`, `map.position` and
+  named elements with `map`), unannotated
+  `let o = v.iter().map(m).filter(f).find(p);` (scalar payload) and
+  `.is_some_and(..)`/`.is_none_or(..)` on `find`/`position` chains now work
+  including counters/pre-statements, hit and None cases. Examples: f1
+  `241219989`, f2 `1140`. New helper `is_iter_option_chain_expr` (96 slots)
+  detects iterator `find` (via `is_iter_find_expr`) and `position`/
+  `rposition` chains (via `analyze_iter_position().ok`). `opt_method_temp`
+  (1,773 slots, +10) starts its chain branch with an iterator option branch
+  (`option_scalar_parts`, tag=so.base, payload=so.base+1, type=so.ty);
+  `infer_matchcall_scalar_opt` accepts `is_iter_option_chain_expr(init)`.
+  `check_let_unnannotated` (3,104 slots, +74) has a `find_hit0` branch
+  (after `option_scalar_parts` Option enum via `opt_enum_idx(false,"",so.ty)`,
+  allocated slots, `env_define_multi`, `InitGroup` of tag+payload; String
+  element rejected). `infer_chain` (14,563 slots, +37) has an iterator
+  option branch in the `is_some_and`/`is_none_or` block
+  (`option_scalar_parts` + synthetic Option enum + `opt_pred_slots`,
+  predicate parameter carries the scalar value). Limits: `match` arms with
+  scalar payload (no String/named payload match), unannotated `let` only
+  scalar payload and without String element; at most one `map` and one
+  `filter` (`peel_pos_adapters`), map output scalar/bool;
+  `.unwrap_or_default()`/`.unwrap_or_else(..)`/`.map_or(..)`/
+  `.map_or_else(..)`/`.map(..)`/`.and_then(..)` on `find` chains still
+  outside, `find_map`/`last` unchanged, `find` with String element not
+  supported. Hot frames: `check_let_unnannotated` **3,104 (+74)**,
+  `infer_chain` **14,563 (+37)**, `opt_method_temp` **1,773 (+10)**, new
+  helper `is_iter_option_chain_expr` 96; others unchanged (9,919 / 12,659 /
+  2,787 / 4,305 / 5,046 / 8,045 / 961 / 2,176 / 3,325 / 1,243 / 986 / 206 /
+  105 / 2,644 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 /
+  1,733 / 1,964 / 1,930 / 1,739 / 1,750 / 7,416 / 161 / 200 / 125).
+  Regression `iter_find_match_unannotated_pred_rustc_parity` = `241219989
+  241219989 1140 1140`. 1178 tests, release fixpoint `c2 == c3` 25,813,319 B
+  (c1 25,814,005; **91.9 s**; native 2,763 ms, guest1 43,138 ms, guest2
+  45,659 ms), selfhost `whole` 25,808,348 B, guest **211/1016/1,343 MiB**
+  (peak 1,343 MiB, reserve 705 MiB), browser big ok (Chrome 159, gz 3.83
+  MB, compiler 24.6 MB), J5 454 / 7,956 ms / 1,343 MiB, J1 1245 tests /
+  24 suites, dashboard 1189 tests (1178/11), audit 240/240 (579 skipped),
+  dist 25,814,005 B (SHA `40683dfa…`), gate `--extended` ALL GREEN.
+- **C4: map/filter adapters in find (v2.941):**
+  `v.iter().map(m).find(p)`, `v.iter().filter(f).find(p)`,
+  `v.iter().filter(f).map(m).find(p)` and `v.iter().map(m).filter(f).find(p)`
+  now work in `if let Some(x) = ...` (also over `Vec<Struct>` fields and
+  `Vec<String>` `len()`), as `let o: Option<T> = ...find(..)` (scalar) and in
+  chains `.unwrap()`/`.unwrap_or(..)`/`.is_some()`/`.is_none()`, including
+  counters/pre-statements in map/filter closures, None case and
+  `unwrap_or` default. Examples: f1 `86958`, f2 `68969`, f3 `736230`. New
+  helper `is_iter_find_expr` (105 slots) detects iterator `find` chains
+  (peels `filter`/`map`/`skip`/`take`/`skip_while`/`take_while`/`rev`/
+  `copied`/`cloned`/`enumerate`/`step_by`/`inspect`/`flat_map`/`chain`/
+  `scan` down to the `analyze_iter_base` source) and keeps iterator find
+  out of the string `find` path (`str_find_expr`, `infer_chain`
+  string-find branch). `emit_position_scan` (986 slots, +75) now returns
+  `Result<Ty,TError>` (map result type), copies `ys` into the output slot
+  when `has_out && has_map` (otherwise element slots) and zero-initializes
+  the output slot before the loop with `zero_texpr` (non-map: all element
+  slots). `check_iflet_find_scalar` (206 slots, +39) accepts `mclo`/`has_m`/
+  `map_first`: with map it runs `emit_position_scan` first (scan statements
+  buffered in `scan_stmts`, locals slot type corrected to the map type),
+  defines binding `x` as `Single` with the map type and checks `then`/`else`
+  afterwards; scan statements are placed before the `If` in `pending`.
+  `option_scalar_parts` (1,243 slots, +152) has a `find` branch (found/fidx
+  slots, output slot directly after found for `ScalarOpt{base:found,ty:out_ty}`,
+  `emit_position_scan` with `has_out=true`; without map only scalar element
+  type, named only with map, String element rejected). `check_let_opt`
+  (3,325 slots, +78) has `find_hit` for Option lets (`InitGroup` of
+  tag+payload, type check against annotation, `is_named`/`String` rejected);
+  the `infer_chain` option terminal accepts chain `find` (`is_some`/
+  `is_none`/`unwrap`/`unwrap_or`/`expect`). The `check_stmt1_iflet` find
+  dispatch (2,176 slots, +80) uses `peel_pos_adapters` instead of
+  `peel_iter_filter` for `find` and passes map arguments (`find_map`/`last`
+  unchanged). Limits: at most one `map` and one `filter`, map output
+  scalar/bool (no String/Struct), `find` with String element not supported,
+  unannotated `let o = ...find(..)` not supported (annotated `Option<T>`
+  is), direct `match <find-chain>` scrutinee still outside, `find_map`/`last`
+  without map adapters, `filter()`-only with named element in `if let`
+  unchanged via `check_iflet_find_named`. Hot frames: `check_stmt1_iflet`
+  **2,176 (+80)**, `check_let_opt` **3,325 (+78)**, `option_scalar_parts`
+  **1,243 (+152)**, `emit_position_scan` **986 (+75)**,
+  `check_iflet_find_scalar` **206 (+39)**, `check_iflet_find_named` **132
+  (+1)**, `infer_chain` **14,526 (+1)**, new helper `is_iter_find_expr`
+  105; others unchanged (9,919 / 12,659 / 2,787 / 4,305 / 5,046 / 8,045 /
+  961 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,733 /
+  1,964 / 1,930 / 1,739 / 1,750 / 7,416 / 161 / 200 / 125). Regression
+  `iter_find_map_filter_rustc_parity` = `86958 86958 68969 68969 736230
+  736230`. 1177 tests, release fixpoint `c2 == c3` 25,796,085 B
+  (c1 25,796,771; **65.2 s**; native 2,518 ms, guest1 32,024 ms, guest2
+  30,501 ms), selfhost `whole` 25,791,114 B, guest **211/1016/1,343 MiB**
+  (peak 1,343 MiB, reserve 705 MiB), browser big ok (Chrome 159, gz 3.83
+  MB, compiler 24.6 MB), J5 454 / 7,159 ms / 1,343 MiB, J1 1244 tests /
+  24 suites, dashboard 1188 tests (1177/11), audit 240/240 (578 skipped),
+  dist 25,796,771 B (SHA `cfc70219…`), gate `--extended` ALL GREEN.
+- **C4: map/filter adapters in position/rposition (v2.940):**
+  `v.iter().map(m).position(p)`, `v.iter().filter(f).map(m).position(p)`,
+  `v.iter().map(m).filter(f).position(p)` and `v.iter().map(m).rposition(p)`
+  now work (also over `Vec<Struct>` elements with field access and
+  `Vec<String>` with `len()`), including counters/pre-statements in
+  map/filter closures, `Option<usize>` lets, `if let Some(i) = ...` and
+  `unwrap_or(...)`. `filter().rposition()` remains rejected (not
+  ExactSize). Examples: f1 `119112`, f2 `21163`, f3 `20121`. New peeler
+  `peel_pos_adapters` (125 slots) detects up to one `filter` and one `map`
+  (outer-to-inner) with a `map_first` flag for map-before-filter;
+  `PosInfo`/`PosLoc` carry `has_map`/`mclo` (or `mclo_id`)/`map_first`;
+  `analyze_iter_position` (161, +21) and `analyze_iter_position_loc`
+  (200, +28) use it. `emit_position_scan` (911 slots, +319) analyzes the
+  map closure (parameter bound to element slots, scalar/bool result in ys
+  slot, pre-statements) and binds the position predicate to the final
+  value; with `map_first` the map closure runs before the filter (filter
+  predicate binds ys, map runs for every element), otherwise inside the
+  filter branch (filter binds xs). `idx_src` stays fc with filter
+  (filtered index) or ib. Limits: at most one `map` and one `filter`; map
+  output scalar/bool (no String/Struct), `filter`+`rposition` and
+  `map`+`filter`+`rposition` rejected (ExactSize), `find` with `map` not
+  extended, direct `match <position-chain>` scrutinee still outside. Hot
+  frames: `emit_position_scan` **911 (+319)**, `option_scalar_parts`
+  **1,091 (+41)**, `analyze_iter_position_loc` **200 (+28)**,
+  `analyze_iter_position` **161 (+21)**, `check_stmt1_iflet` **2,096
+  (+21)**, `infer_binary` **3,483 (+21)**, `option_if_assign` **1,005
+  (+21)**, `option_map_assign` **450 (+21)**, `check_iflet_find_scalar`
+  **167 (+19)**, `check_iflet_find_named` **131 (+19)**, new peeler
+  `peel_pos_adapters` 125; others unchanged (14,525 / 9,919 / 12,659 /
+  2,787 / 4,305 / 5,046 / 8,045 / 961 / 652 / 642 / 108 / 1,561 / 2,073 /
+  351 / 302 / 6,198 / 49 / 1,733 / 1,964 / 1,930 / 1,739 / 1,750 / 7,416).
+  Regression `iter_position_map_filter_rustc_parity` = `119112 119112
+  21163 21163 20121 20121`. 1176 tests, release fixpoint `c2 == c3`
+  25,770,029 B (c1 25,770,707; **66.8 s**; native 2,490 ms, guest1
+  31,475 ms, guest2 32,540 ms), selfhost `whole` 25,765,050 B, guest
+  **210/1015/1,341 MiB** (peak 1,341 MiB, reserve 707 MiB), browser big
+  ok (Chrome 159, gz 3.83 MB, compiler 24.6 MB), J5 454 / 8,556 ms /
+  1,341 MiB, J1 1243 tests / 24 suites, dashboard 1187 tests (1176/11),
+  audit 240/240 (577 skipped), dist 25,770,707 B (SHA `e7963e30…`), gate
+  `--extended` ALL GREEN.
+- **D4: Duration checked forms and checked_mul overflow fix (v2.939):**
+  `match a.checked_*() { Some(d) => .., None => .. }` now works
+  (MethodCall on a Duration variable and direct chain receivers such as
+  `Duration::from_secs(10).checked_div(3)`), as well as
+  `if let Some(d) = Duration::from_secs(1).checked_add(...)`,
+  `let o: Option<Duration> = Duration::from_secs(3).checked_add(...)` and
+  unannotated `let o = Duration::from_secs(10).checked_div(4)`. Examples:
+  f1 `165`, f2 `1103`, f3 `1987`, f4 `35147`. Fixes: `checked_mul` on
+  Duration now uses `mof` (`mul_overflow_expr`) for the overflow tag
+  instead of `a == MAX`: `Duration::MAX.checked_mul(0)` -> `Some(0)`,
+  `MAX.checked_mul(1)` -> `Some(MAX)`, `MAX.checked_mul(2)` -> `None`
+  (previously MAX*0/MAX*1 wrongly `None`). `checked_sub` on a Duration
+  variable with a non-call argument now uses the Duration underflow rule
+  `a < b` -> `None` (previously integer saturating -> wrongly
+  `Some(negative)`). Existing regression
+  `env_io_instant_and_duration_checked_edges` now expects `7855 7855`
+  instead of `6855 6855` (rustc-correct: `3s.checked_mul(u32::MAX).is_none()`
+  is true). New helpers `is_duration_checked_chain` (50 slots) and
+  `is_duration_checked_expr` (32 slots), used in the
+  `infer_matchcall_scalar_opt` guard, in `check_let_opt` `tr_hit` (chain
+  branch), in `try_let_checked_opt` (chain branch) and in the `check_stmt`
+  if-let dispatcher (chain `is_tp`). Limits: Duration remains i64
+  nanoseconds with `Duration::MAX` sentinel (MAX+ZERO checked_add stays a
+  sentinel boundary), `checked_div` argument as i32/i64 instead of u32,
+  `checked_rem` not extended, `Instant` checked_* bindings without inst
+  marker. Hot frames: `check_stmt` **961 (+20)**, `check_let_opt`
+  **3,247 (+20)**, `try_let_checked_opt` **160 (+74)**, `opt_method_temp`
+  **1,763 (-16)**, new helpers 50/32; others unchanged (14,525 / 9,919 /
+  12,659 / 2,787 / 4,305 / 5,046 / 8,045 / 652 / 642 / 108 / 1,561 /
+  2,073 / 351 / 302 / 6,198 / 49 / 1,733 / 1,964 / 1,930 / 1,739 / 1,750 /
+  7,416). Regression `duration_checked_forms_rustc_parity` =
+  `165 165 1103 1103 1987 1987 35147 35147`. 1175 tests, release fixpoint
+  `c2 == c3` 25,748,133 B (c1 25,748,811; **68.8 s**; native 2,510 ms,
+  guest1 33,176 ms, guest2 32,811 ms), selfhost `whole` 25,743,154 B,
+  guest **210/1014/1,340 MiB** (peak 1,340 MiB, reserve 708 MiB), browser
+  big ok (Chrome 159, gz 3.82 MB, compiler 24.6 MB), J5 454 / 7,910 ms /
+  1,340 MiB, J1 1242 tests / 24 suites, dashboard 1186 tests (1175/11),
+  audit 240/240 (576 skipped), dist 25,748,811 B (SHA `322e2363…`), gate
+  `--extended` ALL GREEN.
+- **D4: env::args_os rest forms (v2.938):**
+  `for a in env::args_os()` (`env::`/`std::env::`) binds to a synthetic
+  empty `Vec<String>` (0 iterations, body never runs),
+  `let v: Vec<String> = env::args_os().collect()` yields an empty Vec,
+  `let o: Option<String> = env::args_os().next()` and `.nth(k)` yield
+  `None`, `env::args_os().skip(n).count()` yields 0. `.count()`,
+  `.is_empty()` and `.next().is_none()` already existed. `OsString`
+  remains outside the subset (String alias mock; rustc yields real
+  `OsString` values, so this is a direct mock test without rustc value
+  comparison); the mock is consistently empty. Example: `255`. The
+  existing `env::args` branches in `check_for_iter`, `infer_chain`,
+  `check_let_opt` and `check_let_vec` also accept `env::args_os`/
+  `std::env::args_os`. Hot frames: `infer_chain` **14,525 (+4)**,
+  `check_for_iter` **5,046 (+4)**, `check_let_opt` **3,227 (+4)**,
+  `check_let_vec` **7,416 (+4)**; others unchanged (9,919 / 12,659 /
+  2,787 / 4,305 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 /
+  302 / 6,198 / 49 / 1,733 / 1,964 / 1,930 / 1,739 / 1,750). Limits:
+  empty mock (no real process arguments), `OsString` not in the subset,
+  `.skip(n)` only in the `count` form, no `for` over
+  `env::args_os().skip(n)`. Regression `env_args_os_rest_forms_empty_mock`
+  = `255 255`. 1174 tests, release fixpoint `c2 == c3` 25,738,470 B
+  (c1 25,739,148; **66.6 s**; native 2,562 ms, guest1 32,546 ms, guest2
+  31,282 ms), selfhost `whole` 25,733,491 B, guest **210/1013/1,340 MiB**
+  (peak 1,340 MiB, reserve 708 MiB), browser big ok (Chrome 159, gz 3.82
+  MB, compiler 24.5 MB), J5 454 / 7,494 ms / 1,340 MiB, J1 1241 tests /
+  24 suites, dashboard 1185 tests (1174/11), audit 240/240 (575 skipped),
+  dist 25,739,148 B (SHA `d37bb905…`), gate `--extended` ALL GREEN.
+- **C4: scan adapters for fold (v2.937):**
+  `v.iter().scan(init, |st, y| ...)` with `map`/`filter`/`skip(n)`/`take(n)`/
+  `skip_while`/`take_while` before `.fold(start, |acc, x| ...)` now works
+  in any order (also `copied`/`cloned`), including `None` stops,
+  counters/pre-statements, `take(0)` (scan closure never called),
+  `take_while` stop and bool payload/accumulator. The fold closure
+  parameter `x` binds to the final adapter value; fold init is evaluated
+  after the adapter arguments. Examples: f1 `40052449`, f2 `9081681`.
+  `infer_iter_scan_fold` (1,930 slots, +1,041) peels `copied`/`cloned`
+  and the adapters after `scan` (outer-to-inner, reversed inner-to-outer),
+  analyzes them in a preparation phase (map into fresh scalar/bool slot,
+  filter bool predicate, skip/take i32 argument once before the loop into
+  limit + counter slots, skip_while persistent skip/proceed slots,
+  take_while done slot in while condition) and wraps them backwards
+  around the fold kernel (`fold_pre` + `acc = fold_val`). `ib += 1` stays
+  unconditional behind the pipeline in the `Some` branch; `None` sets
+  `done`. Limits: `scan` must be the source, no `rev` between, source
+  `Vec<scalar>` numeric, scan payload/map output/accumulator scalar/bool,
+  fold closure must return the accumulator type; `fold` with String/named
+  elements still outside. Hot frame: `infer_iter_scan_fold` **1,930
+  (+1,041)**; others unchanged (14,521 / 9,919 / 12,659 / 2,787 / 4,305 /
+  5,042 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49 / 1,733 / 1,964 / 1,739 / 1,750 / 7,412). Regression
+  `iter_scan_fold_adapters_rustc_parity` = `40052449 40052449 9081681
+  9081681`. 1173 tests, release fixpoint `c2 == c3` 25,738,145 B
+  (c1 25,738,823; **68.4 s**; native 2,703 ms, guest1 35,155 ms, guest2
+  30,312 ms), selfhost `whole` 25,733,166 B, guest **210/1013/1,340 MiB**
+  (peak 1,340 MiB, reserve 708 MiB), browser big ok (Chrome 159, gz 3.82
+  MB, compiler 24.5 MB), J5 454 / 7,222 ms / 1,340 MiB, J1 1240 tests /
+  24 suites, dashboard 1184 tests (1173/11), audit 240/240 (574 skipped),
+  dist 25,738,823 B (SHA `074e2938…`), gate `--extended` ALL GREEN.
+- **C4: scan with fold (v2.936):**
+  `v.iter().scan(init, |st, y| ...).fold(start, |acc, x| ...)` now works
+  directly on the scan over `Vec<scalar>`: 2-param scan closure with
+  mutable state and Option body (`Some`/`None`, `if`, block with
+  pre-statements), fold init evaluated after the scan init, fold closure
+  `|acc, x|` with per-item pre-statements and a freely chosen scalar/bool
+  accumulator type, result is the accumulator slot. A `None` from the scan
+  closure ends the fold loop; the accumulator keeps its current value.
+  Example: `1412473`. New helper `infer_iter_scan_fold` (889 slots) with
+  dispatch in the `fold` branch of `infer_chain` for Chain receivers
+  (before `peel_iter_map_loc`); it binds mutable `st` to the state slot,
+  `x` to the element load, builds the while loop with `done` flag (`None`
+  sets `done=1`), `ib += 1` in the Some branch, and returns the accumulator
+  slot. Limits: only a direct `fold` right after `scan` (no `map`/`filter`/
+  `take`/`skip`/`take_while`/`skip_while` adapters between `scan` and
+  `fold`), `scan` must be the source, no `rev`, source `Vec<scalar>`
+  numeric, payload scalar/bool, accumulator scalar/bool, fold closure must
+  return the accumulator type. Hot frames: `infer_chain` **14,521 (+40)**,
+  new helper 889; others unchanged (9,919 / 12,659 / 2,787 / 4,305 / 5,042 /
+  8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 /
+  1,733 / 1,964 / 1,739 / 1,750 / 7,412). Regression
+  `iter_scan_fold_rustc_parity` = `1412473 1412473`. 1172 tests, release
+  fixpoint `c2 == c3` 25,683,331 B (c1 25,684,009; **67.7 s**; native
+  2,554 ms, guest1 33,327 ms, guest2 31,451 ms), selfhost `whole`
+  25,678,352 B, guest **210/1011/1,337 MiB** (peak 1,337 MiB, reserve
+  711 MiB), browser big ok (Chrome 159, gz 3.81 MB, compiler 24.5 MB),
+  J5 454 / 7,598 ms / 1,337 MiB, J1 1239 tests / 24 suites, dashboard
+  1183 tests (1172/11), audit 240/240 (573 skipped), dist 25,684,009 B
+  (SHA `68127e03…`), gate `--extended` ALL GREEN.
+- **C4: scan with skip/take for collect and for-loops (v2.935):**
+  `v.iter().scan(init, |st, y| ...)` with `skip(n)`/`take(n)` before
+  `.collect()` and in `for` loops now works in any order with
+  `map`/`filter`/`copied`/`cloned`/`take_while`/`skip_while`. `skip(n)`
+  discards the first n items, `take(n)` runs at most n items and stops
+  without further scan closure calls (`take(0)` never calls the scan
+  closure); `skip(>len)` yields empty output. `continue`/`break`/counters/
+  `None` stops and filter/map combinations match rustc. Examples:
+  f1 `162020`, f2 `4607180`. `lower_scan_collect` (1,750 slots, +274)
+  and `check_for_scan` (1,739 slots, +270) accept kinds 5 (`skip`) and 6
+  (`take`); `skip`/`take` evaluate their i32 argument once before the
+  loop (limit slot in `init_flags`, counter slot init 0); `skip` wraps
+  `if ctr < lim { ctr += 1 } else { body }`, `take` wraps
+  `if ctr < lim { ctr += 1; body }` and adds `ctr < lim` to the while
+  condition. `check_for_iter` dispatcher peels `skip`/`take` as well.
+  Limits: `scan` must be the source, no `rev` between, source
+  `Vec<scalar>` numeric, collect target `Vec<scalar/bool>`, for exactly
+  1 pattern name; n as i32 (negative unchecked). Hot frames:
+  `check_for_scan` **1,739 (+270)**, `lower_scan_collect` **1,750
+  (+274)**; others unchanged (14,481 / 9,919 / 12,659 / 2,787 / 4,305 /
+  5,042 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49 / 1,733 / 1,964 / 7,412). Regression
+  `iter_scan_skip_take_collect_for_rustc_parity` = `162020 162020
+  4607180 4607180`. 1171 tests, release fixpoint `c2 == c3` 25,622,072 B
+  (c1 25,622,750; **67.5 s**; native 2,588 ms, guest1 30,318 ms, guest2
+  34,284 ms), selfhost `whole` 25,617,093 B, guest **209/1009/1,334 MiB**
+  (peak 1,334 MiB, reserve 714 MiB), browser big ok (Chrome 159, gz 3.80
+  MB, compiler 24.4 MB), J5 454 / 8,081 ms / 1,334 MiB, J1 1238 tests /
+  24 suites, dashboard 1182 tests (1171/11), audit 240/240 (572 skipped),
+  dist 25,622,750 B (SHA `1553504f…`), gate `--extended` ALL GREEN.
+- **C4: scan with skip/take for sum/count/any/all (v2.934):**
+  `v.iter().scan(init, |st, y| ...)` with `skip(n)`/`take(n)` before
+  `.sum()`, `.count()`, `.any(|z| ...)` and `.all(|z| ...)` now works in
+  any order with `map`/`filter`/`copied`/`cloned`/`take_while`/`skip_while`.
+  `skip(n)` discards the first n items (scan closure still runs,
+  downstream adapters do not), `take(n)` runs at most n items and stops
+  without further scan closure calls (`take(0)` never calls the scan
+  closure); `skip(>len)` yields an empty chain. Counters/pre-statements,
+  `None` stops and `any`/`all` short-circuit match rustc. Examples:
+  f1 `1620212`, f2 `223311`. `infer_iter_scan_sum` (1,733 slots, +270)
+  and `infer_iter_scan_term` (1,964 slots, +271) accept kinds 5 (`skip`)
+  and 6 (`take`); `skip`/`take` evaluate their i32 argument once before
+  the loop (limit slot in `init_flags`, counter slot init 0); `skip`
+  wraps `if ctr < lim { ctr += 1 } else { body }`, `take` wraps
+  `if ctr < lim { ctr += 1; body }` and adds `ctr < lim` to the while
+  condition. Limits: `scan` must be the source, no `rev` between, source
+  `Vec<scalar>` numeric, map output numeric/sum or scalar/bool/terminal;
+  `skip(n)`/`take(n)` with `scan` in `collect()`/`for` not yet
+  supported; n as i32 (negative unchecked). Hot frames:
+  `infer_iter_scan_sum` **1,733 (+270)**, `infer_iter_scan_term`
+  **1,964 (+271)**; others unchanged (14,481 / 9,919 / 12,659 / 2,787 /
+  4,305 / 5,042 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 /
+  302 / 6,198 / 49 / 1,469 / 1,476 / 7,412). Regression
+  `iter_scan_skip_take_terminals_rustc_parity` = `1620212 1620212 223311
+  223311`. 1170 tests, release fixpoint `c2 == c3` 25,593,428 B
+  (c1 25,594,106; **86.3 s**; native 3,328 ms, guest1 43,127 ms, guest2
+  39,560 ms), selfhost `whole` 25,588,449 B, guest **209/1007/1,333 MiB**
+  (peak 1,333 MiB, reserve 715 MiB), browser big ok (Chrome 159, gz 3.80
+  MB, compiler 24.4 MB), J5 454 / 8,249 ms / 1,333 MiB, J1 1237 tests /
+  24 suites, dashboard 1181 tests (1170/11), audit 240/240 (571 skipped),
+  dist 25,594,106 B (SHA `5243517b…`), gate `--extended` ALL GREEN.
+- **C4: scan with take_while/skip_while for collect (v2.933):**
+  `v.iter().scan(init, |st, y| ...)` with `take_while`/`skip_while`
+  before `.collect()` now works, alone and combined with
+  `map`/`filter`/`copied`/`cloned` in any order, including `None` stops,
+  counters/pre-statements and `Vec<i32>` targets. `skip_while` skips the
+  prefix (predicate evaluated only there) and collects from the first
+  `false` onward without further predicate calls; `take_while` stops
+  collecting at the first `false` (item not pushed, scan closure not
+  polled again). Example: `310318576`. `lower_scan_collect` (1,476
+  slots, +282) accepts kinds 7 (`skip_while`) and 8 (`take_while`);
+  `skip_while` keeps persistent `skip` (init 1) + per-iteration
+  `proceed` (init 1) slots; `take_while` uses the existing scan `done`
+  slot (sets `done=1` on `false`). `ib += 1` stays unconditional behind
+  the pipeline. Limits: `scan` must be the source, no `rev` between,
+  source `Vec<scalar>` numeric, target `Vec<scalar/bool>`. Hot frame:
+  `lower_scan_collect` **1,476 (+282)**; others unchanged (14,481 /
+  9,919 / 12,659 / 2,787 / 4,305 / 5,042 / 8,045 / 941 / 652 / 642 / 108 /
+  1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,463 / 1,693 / 1,469 / 7,412).
+  Regression `iter_scan_take_skip_while_collect_rustc_parity` =
+  `310318576 310318576`. 1169 tests, release fixpoint `c2 == c3`
+  25,564,800 B (c1 25,565,478; **85.2 s**; native 3,295 ms, guest1
+  40,669 ms, guest2 40,971 ms), selfhost `whole` 25,559,821 B, guest
+  **209/1006/1,331 MiB** (peak 1,331 MiB, reserve 717 MiB), browser big
+  ok (Chrome 159, gz 3.79 MB, compiler 24.4 MB), J5 454 / 9,860 ms /
+  1,331 MiB, J1 1236 tests / 24 suites, dashboard 1180 tests (1169/11),
+  audit 240/240 (570 skipped), dist 25,565,478 B (SHA `d646b3b2…`), gate
+  `--extended` ALL GREEN.
+- **C4: scan with take_while/skip_while for sum/count/any/all (v2.932):**
+  `v.iter().scan(init, |st, y| ...)` with `take_while`/`skip_while`
+  before `.sum()`, `.count()`, `.any(|z| ...)` and `.all(|z| ...)` now
+  works, alone and combined with `map`/`filter`/`copied`/`cloned` in any
+  order. `skip_while` evaluates pre-statements/predicate only while
+  skipping the prefix and passes all elements from the first `false`
+  onward without further predicate calls. `take_while` ends the chain at
+  the first `false` (item not added/counted/evaluated, scan closure not
+  polled again); `any`/`all` short-circuit, counters/pre-statements and
+  `None` stops match rustc. Examples: f1 `31031979`, f2 `41334545`.
+  `infer_iter_scan_sum` (1,463 slots, +323) and `infer_iter_scan_term`
+  (1,693 slots, +282) accept kinds 7 (`skip_while`) and 8
+  (`take_while`); `skip_while` keeps persistent `skip` (init 1) and
+  per-iteration `proceed` (init 1) slots; sum-path `take_while` keeps
+  persistent `done` (init 0, `done==0` in while condition); terminal-path
+  `take_while` sets the existing `stop` slot (short-circuit stops scan
+  closure immediately). Limits: `scan` must be the source, no `rev`
+  between, source `Vec<scalar>` numeric, map output numeric/sum or
+  scalar/bool/terminal; `collect()` with `take_while`/`skip_while` after
+  `scan` not yet supported. Hot frames: `infer_iter_scan_sum`
+  **1,463 (+323)**, `infer_iter_scan_term` **1,693 (+282)**; others
+  unchanged (14,481 / 9,919 / 12,659 / 2,787 / 4,305 / 5,042 / 8,045 / 941 /
+  652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,469 /
+  1,194 / 7,412). Regression
+  `iter_scan_take_skip_while_terminals_rustc_parity` = `31031979 31031979
+  41334545 41334545`. 1168 tests, release fixpoint `c2 == c3`
+  25,550,536 B (c1 25,551,214; **81.2 s**; native 3,207 ms, guest1
+  38,594 ms, guest2 39,093 ms), selfhost `whole` 25,545,557 B, guest
+  **208/1005/1,330 MiB** (peak 1,330 MiB, reserve 718 MiB), browser big
+  ok (Chrome 159, gz 3.79 MB, compiler 24.4 MB), J5 454 / 9,969 ms /
+  1,330 MiB, J1 1235 tests / 24 suites, dashboard 1179 tests (1168/11),
+  audit 240/240 (569 skipped), dist 25,551,214 B (SHA `a35f378a…`), gate
+  `--extended` ALL GREEN.
+- **C4: for-loops over scan with take_while/skip_while (v2.931):**
+  `for x in v.iter().scan(init, |st, y| ...).take_while(...)` and
+  `.skip_while(...)` now work, alone and combined with
+  `map`/`filter`/`copied`/`cloned` in any order. `skip_while` evaluates
+  pre-statements/predicate only while skipping the prefix, locks
+  skipping permanently at the first `false` and passes that item and all
+  later ones to the body without further predicate calls. `take_while`
+  ends the loop at the first `false` (item not passed to the body, scan
+  closure not polled again). `continue`/`break`/counters/`None` stops
+  match rustc. Example: `1153872701`. `check_for_scan` (1,469 slots,
+  +323) accepts `take_while` (kind 8) and `skip_while` (kind 7) plus
+  `map`/`filter`/`copied`/`cloned`; `skip_while` keeps persistent `skip`
+  (init 1) and per-iteration `proceed` (init 1) slots; `take_while` keeps
+  persistent `done` (init 0) and adds `done==0` to the while condition;
+  `ib += 1` stays unconditional behind the pipeline. `check_for_iter`
+  dispatcher peels `take_while`/`skip_while` as well. Limits: `scan`
+  must be the source, no `rev` between `scan` and `for`, source
+  `Vec<scalar>` numeric, map output scalar/bool, exactly 1 pattern name;
+  `take_while`/`skip_while` in sum/collect/count/any/all chains not yet
+  supported. Hot frame: `check_for_scan` **1,469 (+323)**; others
+  unchanged (5,042 / 14,481 / 9,919 / 12,659 / 2,787 / 4,305 / 8,045 /
+  941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,140 /
+  1,411 / 1,194 / 7,412). Regression
+  `for_scan_take_skip_while_rustc_parity` = `1153872701 1153872701`.
+  1167 tests, release fixpoint `c2 == c3` 25,519,444 B (c1 25,520,122;
+  **83.9 s**; native 3,206 ms, guest1 40,584 ms, guest2 39,822 ms),
+  selfhost `whole` 25,514,465 B, guest **208/1003/1,328 MiB** (peak
+  1,328 MiB, reserve 720 MiB), browser big ok (Chrome 159, gz 3.78 MB,
+  compiler 24.3 MB), J5 454 / 10,011 ms / 1,328 MiB, J1 1234 tests / 24
+  suites, dashboard 1178 tests (1167/11), audit 240/240 (568 skipped),
+  dist 25,520,122 B (SHA `b035600f…`), gate `--extended` ALL GREEN.
+- **C4: for-loops over scan adapters (map/filter) (v2.930):**
+  `for x in v.iter().scan(init, |st, y| ...).filter(...).map(...)` and
+  all `map`/`filter`/`copied`/`cloned` combinations after `scan` now
+  work. The for pattern binds to the final adapter value;
+  filter-rejected items skip the body but advance safely; `continue`
+  counts the index exactly once (rewrite + unconditional `ib += 1`),
+  `break` ends the loop, `None` from the scan closure also ends it.
+  Counter/pre-statements in scan and adapter closures match rustc.
+  Example: `3811094`. `check_for_scan` (1,146 slots, +434) peels
+  `copied`/`cloned` and `map`/`filter`, analyzes adapters (map into
+  fresh slot, filter bool predicate, pre-statements), binds the for
+  pattern to `val_slot`/`val_ty` and wraps the for-body backwards around
+  adapters; `check_for_iter` detects `scan` behind adapters and routes
+  to `check_for_scan`. Limits: `scan` must be the source, no
+  `take_while`/`skip_while`/`rev` between `scan` and `for`, source
+  `Vec<scalar>` numeric, map output scalar/bool, exactly 1 pattern name.
+  Hot frames: `check_for_iter` **5,042 (+64)**, `check_for_scan`
+  **1,146 (+434)**; others unchanged (14,481 / 9,919 / 12,659 / 2,787 /
+  4,305 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49 / 1,140 / 1,411 / 1,194 / 7,412). Regression
+  `for_scan_adapters_rustc_parity` = `3811094 3811094`. 1166 tests,
+  release fixpoint `c2 == c3` 25,502,544 B (c1 25,503,222; **83.6 s**;
+  native 3,330 ms, guest1 40,904 ms, guest2 39,080 ms), selfhost `whole`
+  25,497,565 B, guest **208/1002/1,327 MiB** (peak 1,327 MiB, reserve
+  721 MiB), browser big ok (Chrome 159, gz 3.77 MB, compiler 24.3 MB),
+  J5 454 / 9,778 ms / 1,327 MiB, J1 1233 tests / 24 suites, dashboard
+  1177 tests (1166/11), audit 240/240 (567 skipped), dist 25,503,222 B
+  (SHA `018abc09…`), gate `--extended` ALL GREEN.
+- **C4: scan adapters (map/filter) for sum (v2.929):**
+  `v.iter().scan(init, |st, x| ...)` with `map`/`filter` adapters after
+  `scan` before `.sum()` now works: `scan().map().sum()`,
+  `scan().filter().sum()`, `scan().filter().map().sum()`,
+  `scan().map().filter().sum()`, including `None` stops,
+  counters/pre-statements and `i32`/`f64`. Filter-rejected items advance
+  safely; accumulator type is the final map type (`val_ty`). Examples:
+  f1 `418056`, f2 `12441`. `infer_iter_scan_sum` (1,140 slots, +467)
+  peels `copied`/`cloned` identity and `map`/`filter`, analyzes adapters
+  (map into fresh numeric slot, filter bool predicate, pre-statements)
+  and wraps them backwards around `acc += val_slot`; new payload slot
+  `yv`; `ib += 1` sits unconditionally after the pipeline in the `Some`
+  branch, `None` sets `done`. Limits: `scan` must be the source (no
+  `filter`/`map` before `scan`), no `take_while`/`skip_while`/`rev`
+  between `scan` and `sum`, source `Vec<scalar>` numeric variable/field
+  (no temporary `vec![..].iter().scan`), map output numeric. Hot frame:
+  `infer_iter_scan_sum` **1,140 (+467)**; others unchanged (14,481 /
+  9,919 / 12,659 / 2,787 / 4,305 / 4,978 / 8,045 / 941 / 652 / 642 / 108 /
+  1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 1,411 / 712 / 1,194 / 7,412).
+  Regression `iter_scan_sum_adapters_rustc_parity` = `418056 418056
+  12441 12441`. 1165 tests, release fixpoint `c2 == c3` 25,477,944 B
+  (c1 25,478,622; **86.9 s**; native 3,292 ms, guest1 41,952 ms, guest2
+  41,317 ms), selfhost `whole` 25,472,965 B, guest **208/1001/1,326 MiB**
+  (peak 1,326 MiB, reserve 722 MiB), browser big ok (Chrome 159, gz 3.77
+  MB, compiler 24.3 MB), J5 454 / 9,578 ms / 1,326 MiB, J1 1232 tests /
+  24 suites, dashboard 1176 tests (1165/11), audit 240/240 (566 skipped),
+  dist 25,478,622 B (SHA `4d77696d…`), gate `--extended` ALL GREEN.
+- **C4: scan adapters (map/filter) for count/any/all (v2.928):**
+  `v.iter().scan(init, |st, x| ...)` with `map`/`filter` adapters after
+  `scan` before `.count()`, `.any(|y| ...)` and `.all(|y| ...)` now works
+  in any order: `scan().filter().count()`, `scan().map().count()`,
+  `scan().filter().map().count()`, `scan().filter().any()`,
+  `scan().map().any()`, `scan().filter().map().all()`, including `None`
+  stops, counters/pre-statements and short-circuit. Filter-rejected items
+  advance safely (no infinite loop); short-circuit stops the scan closure
+  immediately like rustc. Examples: f1 `2421`, f2 `144122443`.
+  `infer_iter_scan_term` (1,411 slots, +410) peels `copied`/`cloned`
+  identity and `map`/`filter`, analyzes adapters (map into fresh slot,
+  filter bool predicate, pre-statements) and wraps them backwards around
+  the terminal kernel; `ib += 1` sits unconditionally after the pipeline
+  in the `Some` branch. Limits: `scan` must be the source (no
+  `filter`/`map` before `scan`), no `take_while`/`skip_while`/`rev`
+  between `scan` and terminal, source `Vec<scalar>` numeric, payload
+  scalar/bool. Hot frames: `infer_chain` **14,481 (-7)**,
+  `infer_iter_scan_term` **1,411 (+410)**; others unchanged (9,919 /
+  12,659 / 2,787 / 4,305 / 4,978 / 8,045 / 941 / 652 / 642 / 108 / 1,561 /
+  2,073 / 351 / 302 / 6,198 / 49 / 673 / 712 / 1,194 / 7,412). Regression
+  `iter_scan_terminal_adapters_rustc_parity` = `2421 2421 144122443
+  144122443`. 1164 tests, release fixpoint `c2 == c3` 25,453,675 B
+  (c1 25,454,353; **69.9 s**; native 2,532 ms, guest1 32,923 ms, guest2
+  34,133 ms), selfhost `whole` 25,448,696 B, guest **208/1000/1,325 MiB**
+  (peak 1,325 MiB, reserve 723 MiB), browser big ok (Chrome 159, gz 3.77
+  MB, compiler 24.3 MB), J5 454 / 9,864 ms / 1,325 MiB, J1 1231 tests /
+  24 suites, dashboard 1175 tests (1164/11), audit 240/240 (565 skipped),
+  dist 25,454,353 B (SHA `d0740bb7…`), gate `--extended` ALL GREEN.
+- **C4: Iterator::scan for count/any/all (v2.927):**
+  `v.iter().scan(init, |st, x| ...).count()`, `.any(|y| ...)` and
+  `.all(|y| ...)` work over `Vec<scalar>` sources with numeric state and
+  scalar/bool `Some` payload. State persists across iterations; the
+  Option body is evaluated via `option_field_values` including
+  pre-statements. `count` counts `Some` payloads until the first `None`
+  (i32 result as usize substitute); `any`/`all` bind the payload,
+  evaluate the predicate including pre-statements and stop immediately
+  on the first match (`any` -> true) or mismatch (`all` -> false) — the
+  stop slot also ends further scan closure calls, so counters and side
+  effects match rustc. A `None` from the scan closure ends all three
+  terminals. Empty source: `count` 0, `any` false, `all` true. Examples:
+  f1 `4420`, f2 `10134442`. New helper `infer_iter_scan_term` (1,001
+  slots) with dispatch in the `any`/`all`/`count` branch of `infer_chain`.
+  Limits: only a direct terminal right after `scan` (no `map`/`filter`
+  adapters), source `Vec<scalar>` numeric, payload scalar/bool, no
+  `rev`/`filter` before `scan`. Hot frames: `infer_chain` **14,488 (+47)**,
+  new helper 1,001; others unchanged (9,919 / 12,659 / 2,787 / 4,305 /
+  4,978 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49 / 673 / 712 / 1,194 / 7,412). Regression
+  `iter_scan_count_any_all_rustc_parity` = `4420 4420 10134442 10134442`.
+  1163 tests, release fixpoint `c2 == c3` 25,431,667 B (c1 25,432,345;
+  **69.6 s**; native 2,603 ms, guest1 34,278 ms, guest2 32,471 ms),
+  selfhost `whole` 25,426,688 B, guest **208/1000/1,324 MiB** (peak
+  1,324 MiB, reserve 724 MiB), browser big ok (Chrome 159, gz 3.76 MB,
+  compiler 24.3 MB), J5 454 / 7,766 ms / 1,324 MiB, J1 1230 tests / 24
+  suites, dashboard 1174 tests (1163/11), audit 240/240 (564 skipped),
+  dist 25,432,345 B (SHA `64b14420…`), gate `--extended` ALL GREEN.
+- **D4: env::set_var/remove_var no-op mock (v2.926):**
+  Both functions (`env::` and `std::env::`) previously compiled to
+  `TExpr::Unreachable(Ty::Unit)` and trapped at runtime. They now
+  evaluate their arguments and return `TExpr::Unit` (no-op mock):
+  `set_var(key, value)` checks arity 2 and evaluates key and value as
+  string/path expressions (`is_str_operand` + `str_slots`, otherwise
+  `infer` with `Ty::Str`); `remove_var(key)` checks arity 1 and
+  evaluates the key. The mock environment remains statically empty
+  (`env::var` always `Err`, `env::var_os` always `None`); `set_var`
+  followed by `env::var` still yields `Err` (documented boundary).
+  Example `f(n) = 7` for n=0/5. Hot frame: `infer_call` **9,919 (+232)**;
+  others unchanged (14,441 / 12,659 / 2,787 / 4,305 / 4,978 / 8,045 / 941 /
+  652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 673 / 712 /
+  1,194 / 7,412). Regression
+  `env_set_remove_var_noop_rustc_parity` = `7 7`. 1162 tests, release
+  fixpoint `c2 == c3` 25,368,940 B (c1 25,369,618; **67.1 s**; native
+  2,516 ms, guest1 32,615 ms, guest2 31,628 ms), selfhost `whole`
+  25,363,961 B, guest **207/997/1,321 MiB** (peak 1,321 MiB, reserve
+  727 MiB), browser big ok (Chrome 159, gz 3.75 MB, compiler 24.2 MB),
+  J5 454 / 7,616 ms / 1,321 MiB, J1 1229 tests / 24 suites, dashboard
+  1173 tests (1162/11), audit 240/240 (563 skipped), dist 25,369,618 B
+  (SHA `20398ac4…`), gate `--extended` ALL GREEN.
+- **D4: thread::available_parallelism, yield_now and panicking (v2.925):**
+  `thread::available_parallelism()`/`std::thread::available_parallelism()`/
+  `core::thread::available_parallelism()` returns a mock
+  `Result<NonZeroUsize, Error>` with value `1`. Chains with rustc
+  parity: `.is_ok()` -> `true`, `.is_err()` -> `false`, `.unwrap()`/
+  `.expect("..")` -> `NonZeroUsize` value `1`, `.get()` on `unwrap()`/
+  `expect()` chains -> `1` (usize as i32). Examples: `is_ok`,
+  `is_err() == false`, `unwrap().get() >= 1`, `expect("cpu").get() >= 1`,
+  `unwrap().get() > 0`. `thread::yield_now()`/`std::thread::yield_now()`/
+  `core::thread::yield_now()` is a no-op (`Unit`); `thread::panicking()`/
+  `std::thread::panicking()`/`core::thread::panicking()` returns `false`.
+  Example `f(n) = 127` for n=0/3. New helper
+  `is_thread_avail_parallel_name`; branches in `infer_call`; early chain
+  block in `infer_chain` handles `is_ok`/`is_err`/`unwrap`/`expect` and
+  `get` on `unwrap()`/`expect()` chains (expected message evaluated).
+  Limits: mock `1` (not real CPU count), no `let` Result local, no
+  further Result methods, `thread::spawn` rejected. Hot frame:
+  `infer_chain` **14,441 (+204)**; others unchanged (12,659 / 2,787 /
+  4,305 / 4,978 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 /
+  302 / 6,198 / 49 / 673 / 712 / 1,194 / 7,412). Regression
+  `thread_available_parallelism_yield_panicking_rustc_parity` = `127
+  127`. 1161 tests, release fixpoint `c2 == c3` 25,353,549 B
+  (c1 25,354,227; **62.8 s**; native 2,489 ms, guest1 29,297 ms, guest2
+  30,735 ms), selfhost `whole` 25,348,570 B, guest **207/997/1,321 MiB**
+  (peak 1,321 MiB, reserve 727 MiB), browser big ok (Chrome 159, gz 3.75
+  MB, compiler 24.2 MB), J5 454 / 7,869 ms / 1,321 MiB, J1 1228 tests /
+  24 suites, dashboard 1172 tests (1161/11), audit 240/240 (562 skipped),
+  dist 25,354,227 B (SHA `06c64d38…`), gate `--extended` ALL GREEN.
+- **C4: scan collect with map/filter adapters (v2.924):**
+  `v.iter().scan(init, |st, x| ...).collect()` and chains with optional
+  `map`/`filter` adapters after `scan` (`.scan(..).map(..).collect()`,
+  `.scan(..).filter(..).map(..).collect()`, `.scan(..).map(..).filter(..).collect()`,
+  plus `.copied()`/`.cloned()` identity) work over `Vec<scalar>` sources
+  with numeric state and scalar/bool payload. State persists across
+  iterations; Option body evaluated via `option_field_values`; `Some`
+  binds payload and runs adapters in correct order; `None` sets `done`
+  and stops; Some payloads are collected. Examples: f1 `1788504`,
+  f2 `41060`. New helper `lower_scan_collect` (1,194 slots) with dispatch
+  in `check_let_vec` before `lower_iter_collect_chain`. Limits: `scan`
+  must be the source (no `filter`/`map` before `scan`), source/state/output
+  scalar/bool (no String/Named), no `rev`. Hot frames: previous hot
+  frames unchanged (14,237 / 12,659 / 2,787 / 4,305 / 4,978 / 8,045 / 941 /
+  652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 / 6,198 / 49 / 673 / 712);
+  new `lower_scan_collect` 1,194, `check_let_vec` 7,412. Regression
+  `iter_scan_collect_rustc_parity` = `1788504 1788504 41060 41060`.
+  1160 tests, release fixpoint `c2 == c3` 25,338,220 B (c1 25,338,898;
+  **74.7 s**; native 2,535 ms, guest1 36,388 ms, guest2 35,540 ms),
+  selfhost `whole` 25,333,241 B, guest **207/997/1,320 MiB** (peak
+  1,320 MiB, reserve 728 MiB), browser big ok (Chrome 159, gz 3.75 MB,
+  compiler 24.2 MB), J5 454 / 7,969 ms / 1,320 MiB, J1 1227 tests / 24
+  suites, dashboard 1171 tests (1160/11), audit 240/240 (561 skipped),
+  dist 25,338,898 B (SHA `ebd55665…`), gate `--extended` ALL GREEN.
+- **C4: Iterator::scan for sum and for-loops (v2.923):**
+  `v.iter().scan(init, |st, x| ...)` works for `.sum()` and
+  `for x in v.iter().scan(...)` over `Vec<scalar>` (`i32`/`i64`/`f64`).
+  The closure has two params `|st, x|`, state `st` is mutable
+  (`*st += *x`), the initial value `init` lives in a state slot across
+  iterations. Closure bodies return an Option (`Some(v)`/`None`,
+  `if cond { Some(v) } else { None }`, blocks with prefix statements +
+  tail option); `Some` yields the payload (sum or for-body with bound
+  pattern), `None` ends the loop early (done slot in the while
+  condition). `for`-scan supports `continue`/`break` and side-effect
+  counters. Examples: f1 `20`, f2 `4044`, f3 `1750`, f4 `3630`,
+  f5 `103`. New helpers `infer_iter_scan_sum` (673 slots; dispatch in
+  the `sum` branch) and `check_for_scan` (712 slots; early `scan`
+  branch in `check_for_iter`). Both bind mutable `st` to the state slot
+  and `x` to the element load, infer payload type from the first
+  `Some(..)` argument and use `option_field_values(body, pay_ty, "",
+  "scan")` including prefix statements. Limits: only direct `.sum()`
+  terminal and `for` (no map/filter/collect after scan), state/source
+  numeric, for-payload scalar/bool, no rev/filter before scan. Hot
+  frames: `infer_chain` **14,237 (+20)**, `check_for_iter` **4,978
+  (+14)**; new helpers 673/712; others unchanged (12,659 / 2,787 /
+  4,305 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 / 302 /
+  6,198 / 49). Regression `iter_scan_sum_and_for_rustc_parity` =
+  `20 20 4044 4044 1750 3630 103`. 1159 tests, release fixpoint
+  `c2 == c3` 25,268,527 B (c1 25,269,205; **78.6 s**; native 2,656 ms,
+  guest1 38,293 ms, guest2 37,363 ms), selfhost `whole` 25,263,548 B,
+  guest **207/994/1,317 MiB** (peak 1,317 MiB, reserve 731 MiB),
+  browser big ok (Chrome 159, gz 3.74 MB, compiler 24.1 MB), J5 454 /
+  8,116 ms / 1,317 MiB, J1 1226 tests / 24 suites, dashboard 1170
+  tests (1159/11), audit 240/240 (560 skipped), dist 25,269,205 B
+  (SHA `d3088bf8…`), gate `--extended` ALL GREEN.
+- **D4: env::set_current_dir Result methods (v2.922):**
+  `env::set_current_dir(path)`/`std::env::set_current_dir(path)` evaluates
+  its argument (string literal/variable/`Path::new(..)`/`PathBuf`) and
+  returns a mock `Result<(), Error>` with success. Chains with rustc
+  parity: `.is_ok()` -> `true`, `.is_err()` -> `false`, `.unwrap()`,
+  `.expect("..")`, `.unwrap_or(..)`, `.unwrap_or_default()` -> `()`;
+  arguments and the `.expect` message are evaluated. Example `f(n) = 7`
+  for n=0/5. New helper `is_env_set_current_dir_name`; `infer_call`
+  checks arity (exactly 1 argument), evaluates string/path expressions
+  via `str_slots` (otherwise `infer` with `Ty::Str`) and returns
+  `TExpr::Unit`. An early chain handler in `infer_chain` handles
+  `is_ok`/`is_err`/`unwrap`/`expect`/`unwrap_or`/`unwrap_or_default`
+  directly (unknown methods produce a German diagnostic). Limits: no
+  `let` Result local, no `unwrap_or_else`, no `unwrap_or(())`; the mock
+  always succeeds. Hot frames: `infer_chain` **14,217 (+226)** from the
+  early set_current_dir chain block; others unchanged (12,659 / 2,787 /
+  4,305 / 4,964 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073 / 351 /
+  302 / 6,198 / 49). Regression
+  `env_set_current_dir_result_methods_rustc_parity` = `7 7`. 1158 tests,
+  release fixpoint `c2 == c3` 25,177,596 B (c1 25,178,274; **71.1 s**;
+  native 2,620 ms, guest1 33,132 ms, guest2 35,031 ms), selfhost `whole`
+  25,172,617 B, guest **206/991/1,313 MiB** (peak 1,313 MiB, reserve
+  735 MiB), browser big ok (Chrome 159, gz 3.73 MB, compiler 24.0 MB),
+  J5 454 / 8,216 ms / 1,313 MiB, J1 1225 tests / 24 suites, dashboard
+  1169 tests (1158/11), audit 240/240 (559 skipped), dist 25,178,274 B
+  (SHA `51cbd79c…`), gate `--extended` ALL GREEN.
+- **D4: thread::current().name() (v2.921):**
+  Returns static `Some("main")` (`Option<&str>`). Supported chains with
+  rustc parity: `is_some()`, `is_none()`, `unwrap()`, `expect("name")`,
+  `unwrap_or("x")`, `unwrap_or_default()`, `== Some("main")`,
+  `!= Some("other")`, `unwrap().len()`, `map(|x| x.len()).unwrap_or(0)`,
+  `is_some_and(|x| x == "main")` and `is_none_or(|x| x == "main")`.
+  Example `f(n) = 7677` for n=0/5. New helper `is_thread_name_expr`
+  (49 slots) recognizes `Chain { recv: Call(thread::current|
+  std::thread::current|core::thread::current), method: "name", args: [] }`.
+  `str_opt_chain_src` accepts the source as an Option<String> chain;
+  `opt_str_chain_parts` (6,198 slots) returns tag `1` plus string slots
+  for `"main"`. Limits: only the direct chain (no separate handle);
+  `thread::spawn` stays rejected for the WASM target. Hot frames
+  unchanged (13,991 / 12,659 / 2,787 / 4,305 / 4,964 / 8,045 / 941 / 652 /
+  642 / 108 / 1,561 / 2,073 / 351 / 302). Regression
+  `thread_name_chain_rustc_parity` = `7677 7677`. 1157 tests, release
+  fixpoint `c2 == c3` 25,154,522 B (c1 25,155,198; **63.4 s**; native
+  2,523 ms, guest1 29,318 ms, guest2 31,353 ms), selfhost `whole`
+  25,149,541 B, guest **206/990/1,312 MiB** (peak 1,312 MiB, reserve
+  736 MiB), browser big ok (Chrome 159, gz 3.73 MB, compiler 24.0 MB),
+  J5 454 / 7,982 ms / 1,312 MiB, J1 1224 tests / 24 suites, dashboard
+  1168 tests (1157/11), audit 240/240 (558 skipped), dist 25,155,198 B
+  (SHA `cc56a79c…`), gate `--extended` ALL GREEN.
+- **C4: take_while/skip_while for-loops (v2.920):**
+  `for x in v.iter().take_while(|x| ...)` and `skip_while` work for
+  `Vec<i32>`/`Vec<String>`, including closure captures and `&mut`
+  counters, `break`/`continue`, and combinations with `filter`/`map`
+  in any order (`filter(...).take_while(...).map(...)`,
+  `take_while(...).filter(...).map(...)`, `skip_while(...).filter(...).map(...)`)
+  with rustc semantics: `take_while` evaluates the predicate up to and
+  including the first `false` and stops the loop; `skip_while` evaluates
+  only while skipping the prefix and processes all elements from the
+  first `false` without further predicate calls. Examples: f1 `7243985`,
+  f2 `411015`. `check_for_iter` peel accepts `take_while`/`skip_while`
+  alongside `map`/`filter`; `for_peel_map_closure` assigns kind 2/3,
+  `for_map_stage_prep` infers bool predicates (`for-take_while`/
+  `for-skip_while`). In the non-rt pipeline, `take_while` sets a shared
+  `done` slot on `false` (init 0, `done == 0` in the while condition,
+  pre-statements before the if); `skip_while` uses per-stage `skip` and
+  `proceed` slots (init `skip=1`), pre-statements/predicate run only
+  while `skip==1`, on `false` it sets `skip=0` and `proceed=1`, then the
+  body runs without further predicate calls. Combining with
+  `take`/`skip`/`enumerate`/`step_by` is rejected in German. Hot frames:
+  `check_for_iter` **4,964 (+301)**, `for_map_stage_prep` 351,
+  `for_runtime_wrap` 302; others unchanged (13,991 / 12,659 / 2,787 /
+  4,305 / 8,045 / 941 / 652 / 642 / 108 / 1,561 / 2,073). Regression
+  `iter_take_skip_while_for_rustc_parity` = `7243985 7243985 411015
+  411015`. 1156 tests, release fixpoint `c2 == c3` 25,149,935 B
+  (c1 25,150,611; **63.6 s**; native 2,424 ms, guest1 30,617 ms, guest2
+  30,309 ms), selfhost `whole` 25,144,954 B, guest **206/990/1,312 MiB**
+  (peak 1,312 MiB, reserve 736 MiB), browser big ok (Chrome 159, gz 3.73
+  MB, compiler 24.0 MB), J5 454 / 7,682 ms / 1,312 MiB, J1 1223 tests /
+  24 suites, dashboard 1167 tests (1156/11), audit 240/240 (557 skipped),
+  dist 25,150,611 B (SHA `58fcaaa8…`), gate `--extended` ALL GREEN.
+- **C4: take_while/skip_while collect (v2.919):**
+  `v.iter().take_while(|x| ...).map(|x| *x).collect()`, `skip_while` likewise,
+  plus `.copied()`/`.cloned()` chains and `Vec<String>` work. Combinations
+  with `filter`/`map` in any order (`filter(...).take_while(...).map(...)`,
+  `take_while(...).filter(...).map(...)`, `skip_while(...).filter(...).map(...)`) keep
+  rustc semantics: `take_while` evaluates the predicate up to and
+  including the first `false` (including side effects/pre-statements) and
+  only includes `true` elements; `skip_while` evaluates only while
+  skipping the prefix and includes all elements from the first `false`
+  without further predicate calls. Examples: f1 `3470424`, f2 `33462`,
+  f3 `313305226`. `lower_iter_collect_chain` gained adapter kinds 7
+  (`skip_while`) and 8 (`take_while`) plus `.copied()`/`.cloned()` identity
+  in the peel. `take_while` creates a `done` slot (init 0), adds
+  `done == 0` to the while condition and wraps the body as
+  `if pred { body } else { done = 1 }` (pre-statements before the if).
+  `skip_while` creates `skip` (init 1) and `proceed` slots; pre-statements
+  and predicate run inside `if skip == 1`, on `false` set `skip = 0` and
+  `proceed = 1`; `body` runs only when `proceed == 1`. Limits:
+  `Vec<scalar/String>` only, no `rev` with take_while/skip_while. Hot
+  frames unchanged (13,991 / 12,659 / 2,787 / 4,305 / 4,663 / 8,045 / 941 /
+  652 / 642 / 108 / 1,561 / 2,073). Regression
+  `iter_take_skip_while_collect_rustc_parity` = `3470424 3470424 33462
+  313305226`. 1155 tests, release fixpoint `c2 == c3` 25,134,103 B
+  (c1 25,134,779; **59.0 s**; native 2,492 ms, guest1 28,252 ms, guest2
+  27,979 ms), selfhost `whole` 25,129,122 B, guest **206/989/1,311 MiB**
+  (peak 1,311 MiB, reserve 737 MiB), browser big ok (Chrome 159, gz 3.72
+  MB, compiler 24.0 MB), J5 454 / 7,789 ms / 1,311 MiB, J1 1222 tests /
+  24 suites, dashboard 1166 tests (1155/11), audit 240/240 (556 skipped),
+  dist 25,134,779 B (SHA `b323ae0f…`), gate `--extended` ALL GREEN.
+- **C4: take_while/skip_while sum for Vec<scalar> (v2.918):**
+  `v.iter().take_while(|x| ...).sum()` and
+  `v.iter().skip_while(|x| ...).sum()` work for
+  `Vec<i32>`/`Vec<i64>`/`Vec<f64>`, including closure captures and
+  `&mut` counters (side effects like rustc: `take_while` calls the
+  predicate up to and including the first `false` and sums only the
+  `true` elements; `skip_while` skips until the first `false` whose
+  predicate still runs, then sums the rest including that element in a
+  second loop). Examples: `f1 = 72444`, i64 `130`, f64 `100`. New helpers
+  `infer_iter_while_sum` (642 slots) and `infer_iter_while_sum_opt` (108
+  slots, extracted from `infer_chain`); dispatch in the `sum` branch before
+  the filter peel. Limits: `.sum()` only (no `.collect()`/`for`/String/
+  Named), `Vec<scalar>` only. Hot frames: `infer_chain` 13,991 (+20),
+  `infer_methodcall` 12,659, `check_stmt1_expr` 2,787, `parse_stmt` 4,305,
+  `check_for_iter` 4,663, `str_slots` 8,045, `check_stmt` 941,
+  `check_iflet_find_map` 652, `parse_unary_and_cast` 1,561. Regression
+  `iter_take_skip_while_sum_rustc_parity` = `72444 72444 130 100`. 1154
+  tests, release fixpoint `c2 == c3` 25,116,704 B (c1 25,117,380;
+  **66.0 s**; native 2,514 ms, guest1 30,703 ms, guest2 32,586 ms),
+  selfhost `whole` 25,111,723 B, guest **206/988/1,310 MiB** (peak
+  1,310 MiB, reserve 738 MiB), browser big ok (Chrome 159, gz 3.72 MB,
+  compiler 24.0 MB), J5 454 / 8,125 ms / 1,310 MiB, J1 1221 tests / 24
+  suites, dashboard 1165 tests (1154/11), audit 240/240 (555 skipped),
+  dist 25,117,380 B (SHA `2936799a…`), gate `--extended` ALL GREEN.
+- **D4: env::current_exe and process::id (v2.917):**
+  `std::env::current_exe()` / `env::current_exe()` returns a static
+  `Result<PathBuf, Error>` with absolute mock path `/wrs_exe` (handled
+  alongside `current_dir` via `is_env_current_dir_exe` in `is_path_expr`,
+  `is_str_operand`, `str_slots` for `unwrap`/`expect`/`unwrap_or`/
+  `unwrap_or_default`/`unwrap_or_else` and `is_ok`/`is_err`). Parity for
+  `is_ok()`, `is_err() == false`, `unwrap().is_absolute()`,
+  `as_os_str().len() > 0`, `ends_with(..) == false`,
+  `unwrap_or_default()` (non-empty), `unwrap_or_else(|_| ...)` and
+  `unwrap_or(...)`. `std::process::id()` / `process::id()` returns
+  deterministic mock `1` (`i32`); `id > 0`, `process::id() == id` and
+  `let pid: u32 = process::id(); pid >= 1` match rustc; `thread::current().id()`
+  comparisons are covered too. Hot frames: `infer_chain` 13,971 (+2),
+  `infer_methodcall` 12,659, `check_stmt1_expr` 2,787, `parse_stmt` 4,305,
+  `check_for_iter` 4,663, `str_slots` **8,045** (+17 from current_exe
+  branches), `check_stmt` 941, `check_iflet_find_map` 652,
+  `parse_unary_and_cast` 1,561. Regression
+  `env_current_exe_process_id_rustc_parity` = `4095 4095 1 1`. 1153 tests,
+  release fixpoint `c2 == c3` 25,081,797 B (c1 25,082,473; **58.9 s**;
+  native 2,405 ms, guest1 29,418 ms, guest2 26,882 ms), selfhost `whole`
+  25,076,816 B, guest **205/986/1,308 MiB** (peak 1,308 MiB, reserve
+  740 MiB), browser big ok (Chrome 159, gz 3.72 MB, compiler 23.9 MB),
+  J5 454 / 7,745 ms / 1,308 MiB, J1 1220 tests / 24 suites, dashboard 1164
+  tests (1153/11), audit 240/240 (554 skipped), dist 25,082,473 B
+  (SHA `10cf6a58…`), gate `--extended` ALL GREEN.
+- **C4: Iterator::inspect via filter desugaring (v2.916):**
+  `it.inspect(|x| { ...; })` works across all existing filter chains:
+  `.inspect(..).sum()`, `.inspect(..).count()`, `.inspect(..).filter(..).count()`,
+  `.inspect(..).map(..).collect()`, `for` loops incl. `break`/laziness,
+  `.filter(..).inspect(..).sum()` (double filter), `.inspect(..).any(..)`/
+  `.all(..)`/`.position(..)` and struct elements
+  (`ps.iter().inspect(|q| { h += q.a; })`). Side effects run per element
+  like rustc (`110519`, `3034580`, rustc-identical, break behavior
+  included). Parser desugaring in the chain postfix of
+  `parse_unary_and_cast`: `inspect` with one closure becomes `filter`
+  whose closure body is wrapped by new free helper `inspect_wrap_true`
+  as a block ending in `Tail BoolLit(true)` (block bodies reused; an
+  existing tail expression is converted via `split_last_tail`). This
+  reuses the entire filter infrastructure (laziness, early stop, double
+  filters, side-effect order, Vec/String/struct elements). Hot frames
+  unchanged (13,969 / 12,659 / 2,787 / 4,305 / 4,663 / 8,028 / 941);
+  `check_iflet_find_map` 652, `parse_unary_and_cast` 1,561. Regression
+  `iter_inspect_rustc_parity` = `110519 110519 3034580 3034580`. 1152
+  tests, release fixpoint `c2 == c3` 25,080,844 B (c1 25,081,520;
+  **64.6 s**; native 2,486 ms, guest1 29,574 ms, guest2 32,204 ms),
+  selfhost `whole` 25,075,863 B, guest **205/986/1,308 MiB** (peak
+  1,308 MiB, reserve 740 MiB), browser big ok (Chrome 159, gz 3.72 MB,
+  compiler 23.9 MB), J5 454 / 9,650 ms / 1,308 MiB, J1 1219 tests / 24
+  suites, dashboard 1163 tests (1152/11), audit 240/240 (553 skipped),
+  dist 25,081,520 B (SHA `7fc36c56…`), gate `--extended` ALL GREEN.
+- **C4: Iterator::find_map on iter/filter chains (v2.915):**
+  `if let Some(q) = v.iter().find_map(|x| ...)` with optional
+  `.filter(|x| ...)` works for `Vec<i32>`/`Vec<String>`/`Vec<Struct>`:
+  closure bodies `if cond { Some(e) } else { None }` (including nested
+  if/match desugaring and direct `Some(..)`) with scalar/bool/f64/String
+  payloads (`Some(*x * 10)`, `Some(*x > 3)`, `Some(*x as f64 / 2.0)`,
+  `Some(format!("v{}", *x))`, `Some(x.clone())`, `Some(p.a * 2)`).
+  Filter predicates reuse the element-load base, are lazy, stop early
+  after the first `Some`, and side-effect counters match rustc (`addc`:
+  22 + 2*1000 = 2022). New helpers `find_map_tail_expr`,
+  `find_map_some_arg_expr`, `alloc_find_elem_loads`,
+  `check_iflet_find_map` (652 slots); dispatch in `check_stmt1_iflet`.
+  Payload type comes from the first `Some(..)` argument (`is_str_operand`
+  or probe `infer`), then `option_field_values(body, pty, "", "find_map")`;
+  binds are 1 slot (scalar) or `CompositeId::Str` (2 slots); filter via
+  `infer_filter_pred`; loop condition `ib < len && found == 0`. Limits:
+  if-let form only, payload scalar/String only, block bodies with prefix
+  `let` statements not supported. Hot frames unchanged (13,969 / 12,659 /
+  2,787 / 4,305 / 4,663 / 8,028 / 941); new `check_iflet_find_map` 652.
+  Regression `iter_find_map_rustc_parity` = `161 5150 5150 25 2022` + 2
+  negative checks. 1151 tests, release fixpoint `c2 == c3` 25,074,867 B
+  (c1 25,075,543; **64.2 s**; native 2,531 ms, guest1 28,264 ms, guest2
+  33,187 ms), selfhost `whole` 25,069,886 B, guest **205/986/1,307 MiB**
+  (peak 1,307 MiB, reserve 741 MiB), browser big ok (Chrome 159, gz 3.71
+  MB, compiler 23.9 MB), J5 454 / 6,975 ms / 1,307 MiB, J1 1218 tests /
+  24 suites, dashboard 1162 tests (1151/11), audit 240/240 (552 skipped),
+  dist 25,075,543 B (SHA `7efdc32b…`), gate `--extended` ALL GREEN.
+- **D4: process::exit and env::temp_dir (v2.914):**
+  `std::process::exit(code)` / `process::exit(code)` evaluate `code` as
+  `i32` (including side effects) and end in a trap (`TExpr::Unreachable`
+  with the expected result type); tail forms like
+  `fn die(n: i32) -> i32 { std::process::exit(n) }` and
+  `if n > 0 { std::process::exit(1) } else { 2 }` work. Wrong arity and
+  non-i32 code are rejected in German. Trap parity with rustc exit codes
+  (like `process::abort`). `std::env::temp_dir()` / `env::temp_dir()`
+  returns a static PathBuf `/tmp` (Path is a String alias), handled in
+  `str_slots`, `is_str_operand`, `is_path_expr` and `check_let_str_fill`;
+  `src_has_path_ends` detects `env::temp_dir(`. Works with `is_absolute()`,
+  `as_os_str().len()`, `join(format!(..))`, `ends_with(..)`,
+  `display().to_string()`, `to_str().is_some()`,
+  `to_string_lossy().to_string()`, `file_name().is_some()` and
+  `fs::write`/`fs::read_to_string`/`fs::remove_file` on
+  `env::temp_dir().join(..)`. Hot frames: `infer_chain` 13,969,
+  `infer_methodcall` 12,659, `check_stmt1_expr` 2,787, `parse_stmt` 4,305,
+  `check_for_iter` 4,663, `str_slots` **8,028** (+55 from the temp_dir
+  branch), `check_stmt` 941. Regression
+  `env_temp_dir_and_process_exit_rustc_parity` = `127 127 3 3 6 0 -6 TRAP
+  TRAP TRAP` + 2 negative checks. 1150 tests, release fixpoint
+  `c2 == c3` 25,015,152 B (c1 25,015,828; **63.3 s**; native 2,528 ms,
+  guest1 29,463 ms, guest2 31,033 ms), selfhost `whole` 25,010,171 B,
+  guest **205/983/1,304 MiB** (peak 1,304 MiB, reserve 744 MiB), browser
+  big ok (Chrome 159, gz 3.70 MB, compiler 23.9 MB), J5 454 / 7,634 ms /
+  1,304 MiB, J1 1217 tests / 24 suites, dashboard 1161 tests (1150/11),
+  audit 240/240 (551 skipped), dist 25,015,828 B (SHA `78f14c5d…`),
+  gate `--extended` ALL GREEN.
+- **C3: supertrait bounds in generic calls (v2.913):**
+  `trait B: A` bounds in `fn call<T: B>` and `where T: B` check all methods
+  including the super chain and allow calling inherited methods
+  (`t.a()`/`t.da()`), default methods, multiple supertraits (`D: A + B`),
+  transitive chains (`C: B`) and dyn dispatch (`&dyn B`). Negative cases
+  report the missing direct or super method (`methode 'a' fehlt`).
+  `FnCx::bound_check_named` now uses `trait_all_methods(tr)` instead of raw
+  `tr_req_meta` markers (`\u{1}super:A`). Hot frames unchanged (13,969 /
+  12,659 / 2,787 / 4,305 / 4,663 / 7,973 / 941). Regression
+  `supertrait_bounds_rustc_parity` = rustc-identical `10 11 30 40 110 110` /
+  `20 21 45 55 120 125` (n=0/5) + 2 negative checks. 1149 tests, release
+  fixpoint `c2 == c3` 25,003,440 B (c1 25,004,116; **61.4 s**; native
+  2,471 ms, guest1 29,613 ms, guest2 29,070 ms), selfhost `whole`
+  24,998,459 B, guest **205/976/1,294 MiB** (peak 1,294 MiB, reserve
+  754 MiB), browser big ok (Chrome 159, gz 3.70 MB), J5 454 / 7,391 ms /
+  1,294 MiB, J1 1216 tests / 24 suites, dashboard 1160 tests (1149/11),
+  audit 240/240 (550 skipped), dist 25,004,116 B (SHA `3fbcaed3…`), gate
+  `--extended` ALL GREEN.
+- **D3: debug for nested containers (v2.912):**
+  `Vec<Vec<i32>>` (`[[1, 2], [3]]`, pretty multiline, `{:8?}`
+  `[[       1,        2], [       3]]`, `{:+8?}`, `{:#8?}` with 15 spaces),
+  `Vec<Vec<String>>` (strings ignore width), `Vec<Option<i32>>`
+  (`[Some(5), None]`, pretty, `{:8?}` `[Some(       5), None]`), 
+  `Vec<Option<String>>`, `Option<Vec<i32>>` (`Some([1, 2])`, `None`, pretty,
+  `{:8?}`, `{:#8?}`) and `Option<Vec<String>>`. Struct fields (`S1` a..f)
+  and enum tuple/struct variants (`E1::A..G`, `E2::N`) work
+  compact/pretty/width. Edge cases: `[[], [4]]`, `{:*>8?}`
+  `[[], [*******4]]`, `{:08?}` `[[], [00000004]]`, `{:.2?}`
+  `[[], [4]]`/`[[], ["ab"]]`, `Some([])`/pretty `Some(\n    [],\n)`.
+  `scan_container_types` detects nested keys `vec_@vvec(T)`,
+  `vec___opt_T`, `opt_@optvec(T)`; `container_helpers` emits `vecvec`
+  double-index loops, `vec-opt` via `let e: Option<T> = x[i]` + existing
+  `opt_<T>` helpers, `opt-vec` via `Some(v)` + existing `vec_<T>` helpers
+  with spec variants. New `dbg_slug`/`dbg_tag_slug` sanitize helper names;
+  `dbg_struct_ok`/`dbg_enum_field_class` accept nested tags (w=3/w=4);
+  `container_debug_tag`/pretty struct ctag prefer field names over element
+  fallback. Hot frames unchanged (13,969 / 12,659 / 2,787 / 4,305 / 4,663 /
+  7,973 / 941). Regression `nested_container_debug_rustc_parity` =
+  31/15/15/7/31/31/7/8191/8191 (9 exports). 1148 tests, release fixpoint
+  `c2 == c3` 25,003,088 B (c1 25,003,764; **62.3 s**; native 2,530 ms,
+  guest1 30,524 ms, guest2 29,029 ms), selfhost `whole` 24,998,107 B, guest
+  **205/976/1,294 MiB** (peak 1,294 MiB, reserve 754 MiB), browser big ok
+  (Chrome 159, gz 3.70 MB), J5 454 / 7,345 ms / 1,294 MiB, J1 1215 tests /
+  24 suites, dashboard 1159 tests (1148/11), audit 240/240 (549 skipped),
+  dist 25,003,764 B (SHA `54916692…`), gate `--extended` ALL GREEN.
+- **D3: debug for Vec/Option payloads and fields in enum variants (v2.911):**
+  `#[derive(Debug)]` enums with `Vec<i32>`, `Vec<String>`, `Vec<P>`,
+  `Option<i32>`, `Option<String>` and `Option<P>` in tuple and struct
+  variants now work in `{:?}`/`{:#?}` and with width propagation
+  `{:8?}`/`{:#8?}`: `V([1, 2])`, `S(["a", "b"])`, `O(Some(5))`, `O(None)`,
+  `OS(Some("x"))`, `N { xs: [3, 4], o: Some(7) }`, `M([1, 2], Some("a"))`,
+  `VP([P { x: 3 }, P { x: 4 }])`, `OP(Some(P { x: 5 }))`; pretty
+  `V(\n    [\n        1,\n        2,\n    ],\n)`, `O(\n    Some(\n        5,\n    ),\n)`,
+  `N {\n    xs: [\n        3,\n        4,\n    ],\n    o: Some(\n        7,\n    ),\n}`,
+  `{:#8?}` padded multiline and `{:8?}` compact. `dbg_enum_field_class`/
+  `dbg_enum_class_at` classify fields by width/metadata (`F`/`N:`/`C:` tags),
+  `dbg_enum_ok` checks field count (`nn == nf`) and classes, the enum
+  generator binds one pattern argument per declared field (`nf`) and pretty
+  arms call `__dbgp_<tag>`/`__dbgp_<tag>__<hex>` with `ind + 4`.
+  `Option<Vec<...>>` in enum payloads stays rejected. Hot frames unchanged
+  (13,969 / 12,659 / 2,787 / 4,305 / 4,663 / 7,973 / 941). Regression
+  `enum_payload_vec_option_debug_rustc_parity` = 16383/511 (14+9 checks).
+  1147 tests, release fixpoint `c2 == c3` 24,993,495 B (c1 24,994,171;
+  **61.7 s**; native 2,427 ms, guest1 29,855 ms, guest2 29,126 ms), selfhost
+  `whole` 24,988,514 B, guest **204/975/1,294 MiB** (peak 1,294 MiB, reserve
+  754 MiB), browser big ok (Chrome 159, gz 3.70 MB), J5 454 / 7,187 ms /
+  1,294 MiB, J1 1214 tests / 24 suites, dashboard 1158 tests (1147/11),
+  audit 240/240 (548 skipped), dist 24,994,171 B (SHA `a04801e8…`), gate
+  `--extended` ALL GREEN.
+- **D3: debug for named Option<Struct/Enum> (v2.910):**
+  `Option<P>` and `Option<E>` with `#[derive(Debug)]` now work in `{:?}`
+  (`Some(P { x: 5, s: "ab" })`, `Some(B(7))`, `Some(A)`,
+  `Some(C { y: 3 })`, `None`), `{:#?}` (multiline) and width propagation
+  `{:8?}` (`Some(P { x:        5, s: "ab" })`, `Some(B(       7))`,
+  `Some(C { y:        3 })`) / `{:#8?}` (`Some(\n    B(\n               7,\n    ),\n)`).
+  The `if kind == "opt" && named { supported = false; }` guard in
+  `container_helpers` was removed; the existing named branches emit
+  `__dbg_opt_<T>`/`__dbgp_opt_<T>` plus spec variants
+  `__dbg_opt_<T>__<hex>`/`__dbgp_opt_<T>__<hex>`. Hot frames unchanged
+  (13,969 / 12,659 / 2,787 / 4,305 / 4,663 / 7,973 / 941). Regression
+  `option_named_debug_rustc_parity` = 31/511 (5+9 checks);
+  `format::debug_option_named_positiv`; `debug_width_align_rustc_parity`
+  negative check switched to a derive-less type. 1146 tests, release
+  fixpoint `c2 == c3` 24,988,226 B (c1 24,988,902; **64.7 s**; native
+  2,432 ms, guest1 31,250 ms, guest2 30,794 ms), selfhost `whole`
+  24,983,245 B, guest **204/974/1,293 MiB** (peak 1,293 MiB, reserve
+  755 MiB), browser big ok (Chrome 159, gz 3.70 MB), J5 454 / 7,372 ms /
+  1,293 MiB, J1 1213 tests / 24 suites, dashboard 1157 tests (1146/11),
+  audit 240/240 (547 skipped), dist 24,988,902 B (SHA `3b088e26…`),
+  gate `--extended` ALL GREEN.
 - **D3: debug width propagation for derived types, containers and custom Debug (v2.909):**
   format modifiers (`{:8?}`, `{:+8?}`, `{:08?}`, `{:.2?}`, `{:8.2?}`,
   `{:#8?}`) now reach the leaves of `#[derive(Debug)]` structs
@@ -3873,10 +7846,10 @@ A change is done when:
   pattern.
 - C-vs-WASM differential **61 examples** (0 skips); oracle differential
   **327/434**, fuzz **360/360** (seed 10), bench **20/20**.
-- Fixpoint **24,988,267 B / 74.1 s** release profile (c2==c3, c1 24,988,943);
-  selfhost `whole` **24,983,286 B**; dist **24,988,943 B**
-  (SHA `f953a87c…`).
-- Guest **974/1293 MiB**, reserve **~755 MiB** (budget 2 GiB).
+- Fixpoint **27,829,960 B / 81.9 s** release profile (c2==c3, c1 27,830,644);
+  selfhost `whole` **27,824,987 B**; dist **27,830,644 B**
+  (SHA `1d5d8482…`).
+- Guest **228/1098/1444 MiB**, reserve **~604 MiB** (budget 2 GiB).
 - Toolchain: managed Zig **0.13.0**, platform matrix **7/9 shared+link**
   (2 MSVC skips), release self-test **21/21**, repro **72 files**.
 - Browser P0: standard/offline/stress green; Firefox 159 green.

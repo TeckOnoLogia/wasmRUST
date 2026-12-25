@@ -520,6 +520,30 @@ fn vec_view_kind(elem: &VecElem) -> CompositeId {
     CompositeId::Vec(Ty::I32)
 }
 
+struct ScanElem {
+    tys: Vec<Ty>,
+    kind: CompositeId,
+    stride: u32,
+    offs: Vec<u32>,
+    is_str: bool,
+    is_named: bool,
+}
+
+struct ScanPrep {
+    base: u32,
+    src_el: ScanElem,
+    rev: bool,
+    ix_slot: u32,
+    loads_slot: u32,
+    x_slot: u32,
+    x_tys: Vec<Ty>,
+    x_kind: CompositeId,
+    pre_a: Vec<TStmt>,
+    pre_b: Vec<TStmt>,
+    has_filter: bool,
+    pred: Vec<TExpr>,
+}
+
 fn get_expr_err(msg: String) -> GetExprInfo {
     GetExprInfo {
         ok: false,
@@ -667,6 +691,78 @@ struct OptAdEval {
     temps: Vec<String>,
 }
 
+#[derive(Clone)]
+struct OptIterStage {
+    method: String,
+    args: Vec<crate::ast::Expr>,
+}
+
+struct OptIterItem {
+    single: bool,
+    ty: Ty,
+    base: u32,
+    slots: Vec<Ty>,
+    kind: CompositeId,
+    env_hint: usize,
+}
+
+struct OptIterEval {
+    pre: Vec<TStmt>,
+    val: TExpr,
+    ty: Ty,
+}
+
+struct OptIterFM {
+    pre: Vec<TStmt>,
+    tag: u32,
+    val: u32,
+    ty: Ty,
+}
+
+#[derive(Clone)]
+struct OptScMatchArm {
+    pre: Vec<TStmt>,
+    tag: u32,
+    val: u32,
+    ty: Ty,
+    vidx: usize,
+    none_lit: bool,
+}
+
+#[derive(Clone)]
+struct OptNamedValArm {
+    pre: Vec<TStmt>,
+    gpre: Vec<TStmt>,
+    guard: TExpr,
+    has_guard: bool,
+    vidx: usize,
+    wild: bool,
+    has_inner: bool,
+    inner_off: u32,
+    inner_tag: i64,
+}
+
+#[derive(Clone)]
+struct OptNamedOptArm {
+    pre: Vec<TStmt>,
+    tag: u32,
+    base: u32,
+    gpre: Vec<TStmt>,
+    guard: TExpr,
+    has_guard: bool,
+    vidx: usize,
+    wild: bool,
+    has_inner: bool,
+    inner_off: u32,
+    inner_tag: i64,
+}
+
+struct OptIterOut {
+    hit: bool,
+    val: TExpr,
+    ty: Ty,
+}
+
 struct OptChainTerm {
     ok: bool,
     var: String,
@@ -726,6 +822,8 @@ struct HmLayout {
     stride: u32,
     voff: u32,
     vslots: Vec<Ty>,
+    kstr: bool,
+    kty: Ty,
 }
 
 struct HmScan {
@@ -853,6 +951,8 @@ struct PosLoc {
     clo_id: u32,
     last: bool,
     fclo_id: u32,
+    mclo_id: u32,
+    map_first: bool,
     err: String,
 }
 
@@ -864,6 +964,8 @@ fn pos_loc_err(msg: String) -> PosLoc {
         clo_id: 0,
         last: false,
         fclo_id: 0,
+        mclo_id: 0,
+        map_first: false,
         err: msg,
     }
 }
@@ -1619,6 +1721,12 @@ fn is_thread_now_name(n: &str) -> bool {
         || n == "core::thread::current"
 }
 
+fn is_thread_avail_parallel_name(n: &str) -> bool {
+    n == "thread::available_parallelism"
+        || n == "std::thread::available_parallelism"
+        || n == "core::thread::available_parallelism"
+}
+
 fn is_env_fn(n: &str, f: &str) -> bool {
     let mut a: String = String::from("env::");
     a.push_str(f);
@@ -1628,6 +1736,25 @@ fn is_env_fn(n: &str, f: &str) -> bool {
     let mut b: String = String::from("std::env::");
     b.push_str(f);
     n == b
+}
+
+fn is_env_temp_dir_name(n: &str) -> bool {
+    n == "env::temp_dir" || n == "std::env::temp_dir"
+}
+
+fn is_env_set_current_dir_name(n: &str) -> bool {
+    n == "env::set_current_dir" || n == "std::env::set_current_dir"
+}
+
+fn is_env_current_dir_exe(n: &str) -> bool {
+    n == "env::current_dir"
+        || n == "std::env::current_dir"
+        || n == "env::current_exe"
+        || n == "std::env::current_exe"
+}
+
+fn is_env_current_exe_name(n: &str) -> bool {
+    n == "env::current_exe" || n == "std::env::current_exe"
 }
 
 fn str_field_ret_method(m: &str, n: usize) -> bool {
@@ -2539,6 +2666,9 @@ struct PosInfo {
     last: bool,
     has_filter: bool,
     fclo: Expr,
+    has_map: bool,
+    mclo: Expr,
+    map_first: bool,
     _err: String,
 }
 
@@ -2551,6 +2681,9 @@ fn pos_info_err(msg: String) -> PosInfo {
         last: false,
         has_filter: false,
         fclo: Expr::Unreachable,
+        has_map: false,
+        mclo: Expr::Unreachable,
+        map_first: false,
         _err: msg,
     }
 }
@@ -4093,6 +4226,41 @@ fn mul_overflow_expr(rt: Ty, a: TExpr, b: TExpr, r: TExpr, minv: i64) -> TExpr {
     }
 }
 
+fn overflowing_op_name(method: &str, nargs: usize) -> String {
+    if nargs == 1 {
+        if method == "overflowing_add" {
+            return String::from("add");
+        }
+        if method == "overflowing_sub" {
+            return String::from("sub");
+        }
+        if method == "overflowing_mul" {
+            return String::from("mul");
+        }
+        if method == "overflowing_div" {
+            return String::from("div");
+        }
+        if method == "overflowing_rem" {
+            return String::from("rem");
+        }
+        if method == "overflowing_shl" {
+            return String::from("shl");
+        }
+        if method == "overflowing_shr" {
+            return String::from("shr");
+        }
+    }
+    if nargs == 0 {
+        if method == "overflowing_neg" {
+            return String::from("neg");
+        }
+        if method == "overflowing_abs" {
+            return String::from("abs");
+        }
+    }
+    String::new()
+}
+
 impl FnCx {
     fn ast_of(&self, id: u32) -> crate::ast::Expr {
         let e: crate::ast::Expr = self.exprs[id as usize].clone();
@@ -4709,6 +4877,31 @@ impl FnCx {
                 kind,
             },
         );
+    }
+
+    fn env_define_elem_param(&mut self, name: String, base: u32, tys: &Vec<Ty>, kind: CompositeId) {
+        if tys.len() == 1 {
+            if let CompositeId::Struct(_) = kind {
+                self.env_define_multi(name, base, tys.clone(), false, kind);
+                return;
+            }
+            let t0: Ty = ty_at(tys, 0);
+            let mut eh: usize = 0;
+            if let CompositeId::Enum(ei) = kind {
+                eh = 1 + ei;
+            }
+            self.env_define(
+                name,
+                VarEntry::Single {
+                    idx: base,
+                    ty: t0,
+                    mutable: false,
+                    enum_hint: eh,
+                },
+            );
+            return;
+        }
+        self.env_define_multi(name, base, tys.clone(), false, kind);
     }
 
     fn env_define(&mut self, name: String, v: VarEntry) {
@@ -12030,7 +12223,8 @@ impl FnCx {
                     crate::ast::Expr::Call { name, args }
                         if (is_path_ctor_name(name) && args.len() == 1)
                             || ((name == "PathBuf::new" || name == "std::path::PathBuf::new")
-                                && args.is_empty()) =>
+                                && args.is_empty())
+                            || (is_env_temp_dir_name(name) && args.is_empty()) =>
                     {
                         let (p, l) = self.str_slots(e0, ctx)?;
                         return Ok(TStmt::InitGroup {
@@ -13290,6 +13484,126 @@ impl FnCx {
         self.env_has(&mk)
     }
 
+    fn is_iter_find_expr(&self, e: &crate::ast::Expr) -> bool {
+        if self.opt_iter_chain_is_next(e) {
+            return false;
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "find" && args.len() == 1 {
+                let mut cur: crate::ast::Expr = self.ast_of(*recv);
+                let mut steps: usize = 0;
+                loop {
+                    let mut peeled: bool = false;
+                    if let crate::ast::Expr::Chain { recv: r2, method: m2, .. } = &cur {
+                        if steps < 32
+                            && (m2 == "filter"
+                                || m2 == "map"
+                                || m2 == "skip"
+                                || m2 == "take"
+                                || m2 == "skip_while"
+                                || m2 == "take_while"
+                                || m2 == "rev"
+                                || m2 == "copied"
+                                || m2 == "cloned"
+                                || m2 == "enumerate"
+                                || m2 == "step_by"
+                                || m2 == "inspect"
+                                || m2 == "flat_map"
+                                || m2 == "chain"
+                                || m2 == "scan")
+                        {
+                            let nxt: crate::ast::Expr = self.ast_of(*r2);
+                            cur = nxt;
+                            steps += 1;
+                            peeled = true;
+                        }
+                    }
+                    if !peeled {
+                        break;
+                    }
+                }
+                let loc: VecLoc = self.analyze_iter_base(&cur);
+                return loc.ok;
+            }
+        }
+        false
+    }
+
+    fn is_iter_option_chain_expr(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Chain { method, args, .. } = e {
+            if (method == "position" || method == "rposition") && args.len() == 1 {
+                let pi_t: PosInfo = self.analyze_iter_position(e);
+                if pi_t.ok {
+                    return true;
+                }
+            }
+            if method == "find" && args.len() == 1 && self.is_iter_find_expr(e) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_duration_checked_chain(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "checked_add"
+                || method == "checked_sub"
+                || method == "checked_mul"
+                || method == "checked_div")
+                && args.len() == 1
+            {
+                let rc: crate::ast::Expr = self.ast_of(*recv);
+                if self.dur_expr_like(&rc) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn is_duration_checked_expr(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "checked_add"
+                || method == "checked_sub"
+                || method == "checked_mul"
+                || method == "checked_div")
+                && args.len() == 1
+            {
+                if self.is_dur_var(var) {
+                    return true;
+                }
+            }
+        }
+        self.is_duration_checked_chain(e)
+    }
+
+    fn is_int_checked_expr(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            let mut one_arg: bool = method == "checked_add"
+                || method == "checked_sub"
+                || method == "checked_mul"
+                || method == "checked_div"
+                || method == "checked_rem"
+                || method == "checked_shl"
+                || method == "checked_shr";
+            if one_arg && args.len() == 1 && self.env_has_single(var) {
+                let rt: Ty = self.env_single_ty(var);
+                if rt == Ty::I32 || rt == Ty::I64 {
+                    return true;
+                }
+            }
+            one_arg = method == "checked_neg" || method == "checked_abs"
+                || method == "checked_next_power_of_two";
+            if one_arg && args.is_empty() && self.env_has_single(var) {
+                let rt2: Ty = self.env_single_ty(var);
+                if rt2 == Ty::I32 || rt2 == Ty::I64 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn is_stime_err_var(&self, name: &str) -> bool {
         let mk: String = format!("\u{1}stime_err:{}", name);
         self.env_has(&mk)
@@ -13298,6 +13612,9 @@ impl FnCx {
     fn dur_expr_like(&self, e: &crate::ast::Expr) -> bool {
         if let crate::ast::Expr::Call { name, .. } = e {
             if name.starts_with("Duration::") || name.starts_with("std::time::Duration::") {
+                return true;
+            }
+            if name == "__wrs_dur_from_secs_f64" || name == "__wrs_dur_from_secs_f32" {
                 return true;
             }
         }
@@ -13325,6 +13642,31 @@ impl FnCx {
         self.env_has(&mk)
     }
 
+    fn is_inst_opt_var(&self, name: &str) -> bool {
+        let mk: String = format!("\u{1}instopt:{}", name);
+        self.env_has(&mk)
+    }
+
+    fn inst_opt_expr_like(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Var(v) = e {
+            return self.is_inst_opt_var(v);
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "checked_add" || method == "checked_sub") && args.len() == 1 {
+                let rv: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                return self.inst_expr_like(&rv);
+            }
+            return self.is_inst_opt_var(var);
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "checked_add" || method == "checked_sub") && args.len() == 1 {
+                let rv: crate::ast::Expr = self.ast_of(*recv);
+                return self.inst_expr_like(&rv);
+            }
+        }
+        false
+    }
+
     fn inst_expr_like(&self, e: &crate::ast::Expr) -> bool {
         if let crate::ast::Expr::Call { name, args } = e {
             if args.is_empty() && (name == "Instant::now" || name.ends_with("::Instant::now")) {
@@ -13333,6 +13675,32 @@ impl FnCx {
         }
         if let crate::ast::Expr::Var(v) = e {
             return self.is_inst_var(v);
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "unwrap" && args.is_empty())
+                || (method == "expect" && args.len() == 1)
+                || (method == "unwrap_or" && args.len() == 1)
+                || (method == "unwrap_or_else" && args.len() == 1)
+                || (method == "unwrap_or_default" && args.is_empty())
+            {
+                let ov: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                if self.inst_opt_expr_like(&ov) {
+                    return true;
+                }
+            }
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "unwrap" && args.is_empty())
+                || (method == "expect" && args.len() == 1)
+                || (method == "unwrap_or" && args.len() == 1)
+                || (method == "unwrap_or_else" && args.len() == 1)
+                || (method == "unwrap_or_default" && args.is_empty())
+            {
+                let ov: crate::ast::Expr = self.ast_of(*recv);
+                if self.inst_opt_expr_like(&ov) {
+                    return true;
+                }
+            }
         }
         if let crate::ast::Expr::Binary { op, lhs, rhs } = e {
             let mut okop: bool = false;
@@ -13343,6 +13711,47 @@ impl FnCx {
                 let le: crate::ast::Expr = self.ast_of(*lhs);
                 let re: crate::ast::Expr = self.ast_of(*rhs);
                 if self.inst_expr_like(&le) || self.inst_expr_like(&re) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn is_stime_var(&self, name: &str) -> bool {
+        let mk: String = format!("\u{1}stime:{}", name);
+        self.env_has(&mk)
+    }
+
+    fn stime_expr_like(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Call { name, args } = e {
+            if args.is_empty() {
+                if name == "SystemTime::now" || name.ends_with("::SystemTime::now") {
+                    return true;
+                }
+                if name == "SystemTime::UNIX_EPOCH" || name.ends_with("::SystemTime::UNIX_EPOCH") {
+                    return true;
+                }
+            }
+        }
+        if let crate::ast::Expr::Var(v) = e {
+            if v == "UNIX_EPOCH" || v == "SystemTime::UNIX_EPOCH" {
+                return true;
+            }
+            return self.is_stime_var(v);
+        }
+        if let crate::ast::Expr::Binary { op, lhs, rhs } = e {
+            if *op == BinOp::Add {
+                let le: crate::ast::Expr = self.ast_of(*lhs);
+                let re: crate::ast::Expr = self.ast_of(*rhs);
+                if self.stime_expr_like(&le) || self.stime_expr_like(&re) {
+                    return true;
+                }
+            }
+            if *op == BinOp::Sub {
+                let le2: crate::ast::Expr = self.ast_of(*lhs);
+                let re2: crate::ast::Expr = self.ast_of(*rhs);
+                if self.stime_expr_like(&le2) && !self.stime_expr_like(&re2) {
                     return true;
                 }
             }
@@ -13428,7 +13837,10 @@ impl FnCx {
     }
 
     fn is_path_expr(&self, e: &crate::ast::Expr) -> bool {
-        if let crate::ast::Expr::Call { name, .. } = e {
+        if let crate::ast::Expr::Call { name, args } = e {
+            if is_env_temp_dir_name(name) && args.is_empty() {
+                return true;
+            }
             if is_path_ctor_name(name) {
                 return true;
             }
@@ -13470,7 +13882,7 @@ impl FnCx {
             if (method == "unwrap" || method == "expect") && args.len() <= 1 {
                 let rc: crate::ast::Expr = self.ast_of(*recv);
                 if let crate::ast::Expr::Call { name: en, .. } = &rc {
-                    if en == "env::current_dir" || en == "std::env::current_dir" {
+                    if is_env_current_dir_exe(en) {
                         return true;
                     }
                 }
@@ -13603,6 +14015,9 @@ impl FnCx {
             return false;
         }
         if let crate::ast::Expr::Call { name, args } = e {
+            if is_env_temp_dir_name(name) && args.is_empty() {
+                return true;
+            }
             if is_path_ctor_name(name) && args.len() == 1 {
                 return true;
             }
@@ -13625,7 +14040,7 @@ impl FnCx {
                     fu = true;
                 }
                 if let crate::ast::Expr::Call { name: en, .. } = &r0 {
-                    if en == "env::current_dir" || en == "std::env::current_dir" {
+                    if is_env_current_dir_exe(en) {
                         fu = true;
                     }
                 }
@@ -13646,7 +14061,7 @@ impl FnCx {
                     if en == "env::var" || en == "std::env::var" {
                         fu = true;
                     }
-                    if en == "env::current_dir" || en == "std::env::current_dir" {
+                    if is_env_current_dir_exe(en) {
                         fu = true;
                     }
                 }
@@ -13801,7 +14216,9 @@ impl FnCx {
             }
             if (method == "map_or" || method == "map_or_else") && args.len() == 2 {
                 let rv0: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
-                if self.opt_str_map_or_src_ok(&rv0) {
+                if self.opt_str_map_or_src_ok(&rv0)
+                    && self.map_or_result_is_str(method, args)
+                {
                     return true;
                 }
             }
@@ -13810,7 +14227,9 @@ impl FnCx {
         if let crate::ast::Expr::Chain { recv, method, args } = e {
             if (method == "map_or" || method == "map_or_else") && args.len() == 2 {
                 let rc0: crate::ast::Expr = self.ast_of(*recv);
-                if self.opt_str_map_or_src_ok(&rc0) {
+                if self.opt_str_map_or_src_ok(&rc0)
+                    && self.map_or_result_is_str(method, args)
+                {
                     return true;
                 }
             }
@@ -17672,6 +18091,10 @@ impl FnCx {
                 let fopt = self.struct_field_pos_opt(si, field);
                 if let Some(fi) = fopt {
                     let fv: Ty = self.structs[si].field_vec[fi];
+                    let fvn: String = self.structs[si].field_vec_name[fi].clone();
+                    if !fvn.is_empty() {
+                        return format!("vec_{}", fvn);
+                    }
                     if fv != Ty::Unit {
                         let mut tag: String = format!("{}", Ty::name(fv));
                         if fv == Ty::Str {
@@ -17679,21 +18102,17 @@ impl FnCx {
                         }
                         return format!("vec_{}", tag);
                     }
-                    let fvn: String = self.structs[si].field_vec_name[fi].clone();
-                    if !fvn.is_empty() {
-                        return format!("vec_{}", fvn);
-                    }
                     let fo: Ty = self.structs[si].field_opt_elem[fi];
+                    let fon: String = self.structs[si].field_opt_name[fi].clone();
+                    if !fon.is_empty() {
+                        return format!("opt_{}", fon);
+                    }
                     if fo != Ty::Unit {
                         let mut tag: String = format!("{}", Ty::name(fo));
                         if fo == Ty::Str {
                             tag = String::from("String");
                         }
                         return format!("opt_{}", tag);
-                    }
-                    let fon: String = self.structs[si].field_opt_name[fi].clone();
-                    if !fon.is_empty() {
-                        return format!("opt_{}", fon);
                     }
                 }
             }
@@ -20793,10 +21212,11 @@ impl FnCx {
         }
         let ctag: String = self.container_debug_tag(ae);
         if !ctag.is_empty() {
+            let cslug: String = dbg_tag_slug(ctag.as_str());
             let hname: String = if alt {
-                format!("__dbgp_{}__{}", ctag, dbg_spec_hex(spec))
+                format!("__dbgp_{}__{}", cslug, dbg_spec_hex(spec))
             } else {
-                format!("__dbg_{}__{}", ctag, dbg_spec_hex(spec))
+                format!("__dbg_{}__{}", cslug, dbg_spec_hex(spec))
             };
             if self.fn_idx_get(&hname).is_some() {
                 let mut cargs: Vec<crate::ast::Expr> = Vec::new();
@@ -21495,7 +21915,7 @@ impl FnCx {
         if spec == "#?" {
             let ctag: String = self.container_debug_tag(ae);
             if !ctag.is_empty() {
-                let cfname: String = format!("__dbgp_{ctag}");
+                let cfname: String = format!("__dbgp_{}", dbg_tag_slug(ctag.as_str()));
                 if self.fn_idx_get(&cfname).is_some() {
                     let mut cargs: Vec<crate::ast::Expr> = Vec::new();
                     cargs.push(ae.clone());
@@ -21590,7 +22010,7 @@ impl FnCx {
             }
             let ctag: String = self.container_debug_tag(ae);
             if !ctag.is_empty() {
-                let cfname: String = format!("__dbg_{ctag}");
+                let cfname: String = format!("__dbg_{}", dbg_tag_slug(ctag.as_str()));
                 if self.fn_idx_get(&cfname).is_some() {
                     let mut cargs: Vec<crate::ast::Expr> = Vec::new();
                     cargs.push(ae.clone());
@@ -23907,7 +24327,7 @@ impl FnCx {
         };
         let mut k: i64 = 9;
         while k <= 13 {
-            if k == 11 || k == 12 {
+            if k == 11 {
                 k += 1;
                 continue;
             }
@@ -31977,6 +32397,19 @@ impl FnCx {
                 rhs: Box::new(TExpr::IntLit(Ty::I32, 13)),
             }),
         };
+        ws = TExpr::Bin {
+            op: BinOp::Or,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(ws),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(byte.clone()),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 12)),
+            }),
+        };
         let mut body: Vec<TStmt> = Vec::new();
         body.push(TStmt::Void(Box::new(TExpr::If {
             cond: Box::new(ws),
@@ -33964,6 +34397,12 @@ impl FnCx {
 
     fn str_slots(&mut self, e: &crate::ast::Expr, ctx: &str) -> Result<(TExpr, TExpr), TError> {
         if let crate::ast::Expr::Call { name, args } = e {
+            if is_env_temp_dir_name(name) && args.is_empty() {
+                let e0: crate::ast::Expr = crate::ast::Expr::StrLit {
+                    value: String::from("/tmp"),
+                };
+                return self.str_slots(&e0, ctx);
+            }
             if is_utf8_lossy_name(name) && args.len() == 1 {
                 let b0: crate::ast::Expr = args[0].clone();
                 return self.utf8_lossy_slots(&b0, ctx);
@@ -34012,11 +34451,13 @@ impl FnCx {
                     return self.split_chain_unwrap_slots(&r0, ctx);
                 }
                 let mut cd_hit: bool = false;
+                let mut cd_exe: bool = false;
                 if let crate::ast::Expr::Call { name: en, args: ea } = &r0 {
-                    if (en == "env::current_dir" || en == "std::env::current_dir")
-                        && ea.is_empty()
-                    {
+                    if is_env_current_dir_exe(en) && ea.is_empty() {
                         cd_hit = true;
+                        if is_env_current_exe_name(en) {
+                            cd_exe = true;
+                        }
                     }
                 }
                 if cd_hit {
@@ -34026,8 +34467,12 @@ impl FnCx {
                     if method == "unwrap" && !args.is_empty() {
                         return Err(err(format!("{ctx}: 'unwrap' erwartet keine argumente")));
                     }
+                    let mut mock_s: String = String::new();
+                    if cd_exe {
+                        mock_s = String::from("/wrs_exe");
+                    }
                     let e0: crate::ast::Expr = crate::ast::Expr::StrLit {
-                        value: String::new(),
+                        value: mock_s,
                     };
                     return self.str_slots(&e0, ctx);
                 }
@@ -34850,11 +35295,13 @@ impl FnCx {
                         };
                         return self.str_slots(&e0, ctx);
                     }
-                    if (en == "env::current_dir" || en == "std::env::current_dir")
-                        && ea.is_empty()
-                    {
+                    if is_env_current_dir_exe(en) && ea.is_empty() {
+                        let mut mock_s: String = String::new();
+                        if is_env_current_exe_name(en) {
+                            mock_s = String::from("/wrs_exe");
+                        }
                         let e0: Expr = crate::ast::Expr::StrLit {
-                            value: String::new(),
+                            value: mock_s,
                         };
                         return self.str_slots(&e0, ctx);
                     }
@@ -34910,9 +35357,13 @@ impl FnCx {
                     return self.split_chain_or_else_slots(&rc, args, ctx);
                 }
                 if let crate::ast::Expr::Call { name: en, args: _ } = &rc {
-                    if en == "env::current_dir" || en == "std::env::current_dir" {
+                    if is_env_current_dir_exe(en) {
+                        let mut mock_s: String = String::new();
+                        if is_env_current_exe_name(en) {
+                            mock_s = String::from("/wrs_exe");
+                        }
                         let e0: Expr = crate::ast::Expr::StrLit {
-                            value: String::new(),
+                            value: mock_s,
                         };
                         return self.str_slots(&e0, ctx);
                     }
@@ -34973,9 +35424,13 @@ impl FnCx {
                         let d0: Expr = args[0].clone();
                         return self.str_slots(&d0, ctx);
                     }
-                    if en == "env::current_dir" || en == "std::env::current_dir" {
+                    if is_env_current_dir_exe(en) {
+                        let mut mock_s: String = String::new();
+                        if is_env_current_exe_name(en) {
+                            mock_s = String::from("/wrs_exe");
+                        }
                         let e0: Expr = crate::ast::Expr::StrLit {
-                            value: String::new(),
+                            value: mock_s,
                         };
                         return self.str_slots(&e0, ctx);
                     }
@@ -36915,9 +37370,12 @@ impl FnCx {
             }
             return ad;
         }
-        if let crate::ast::Expr::Chain { recv, .. } = e {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
             let inner: crate::ast::Expr = self.ast_of(*recv);
             if self.opt_ad_src_ok(&inner) {
+                if (method == "clone" || method == "to_owned") && args.is_empty() {
+                    return true;
+                }
                 return self.opt_ad_has_adapter(e);
             }
             return false;
@@ -36990,6 +37448,21 @@ impl FnCx {
                 var_n = ev.name.clone();
                 temps = ev.temps.clone();
                 done = true;
+            }
+            if !done {
+                let tn_ct: String = self.opt_iter_named_term_typename(&inner);
+                if !tn_ct.is_empty() {
+                    let mut var_ct: String = String::new();
+                    let mut base_ct: u32 = 0;
+                    let mut ei_ct: usize = 0;
+                    if self.opt_iter_named_term_env(
+                        &inner, "let-unwrap", &mut var_ct, &mut base_ct, &mut ei_ct,
+                    )? {
+                        var_n = var_ct.clone();
+                        temps.push(var_ct);
+                        done = true;
+                    }
+                }
             }
             if done {
                 return Ok(OptChainTerm {
@@ -53269,6 +53742,37 @@ impl FnCx {
                 )?;
                 have_vals = true;
             }
+            if !have_vals && is_named {
+                let tn_nt: String = self.opt_iter_named_term_typename(expr);
+                if !tn_nt.is_empty() {
+                    if tn_nt != optname {
+                        return Err(err(format!(
+                            "tail: Option-payload '{}' passt nicht zu '{}' (in fn '{}')",
+                            tn_nt, optname, self.name
+                        )));
+                    }
+                    let mut nt_tag: u32 = 0;
+                    let mut nt_base: u32 = 0;
+                    if self.opt_iter_named_term_temp(
+                        expr, &optname, "tail", &mut nt_tag, &mut nt_base,
+                    )? {
+                        vals.push(TExpr::Var {
+                            slot: nt_tag,
+                            ty: Ty::I32,
+                        });
+                        let mut pj: usize = 0;
+                        while pj < payload_slots.len() {
+                            let pt: Ty = payload_slots[pj];
+                            vals.push(TExpr::Var {
+                                slot: nt_base + pj as u32,
+                                ty: pt,
+                            });
+                            pj += 1;
+                        }
+                        have_vals = true;
+                    }
+                }
+            }
             if !have_vals {
                 let e = self.infer(expr, None)?;
                 let mut okc: bool = false;
@@ -56625,6 +57129,414 @@ impl FnCx {
     }
 
     #[allow(unused_assignments)]
+    fn find_map_tail_expr(&self, block: &Vec<Stmt>) -> Option<crate::ast::Expr> {
+        let n: usize = block.len();
+        if n == 0 {
+            return None;
+        }
+        let last: Stmt = block[n - 1].clone();
+        let mut te: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_tail: bool = false;
+        if let Stmt::Tail { expr } = last {
+            te = *expr;
+            have_tail = true;
+        }
+        if have_tail {
+            return Some(te);
+        }
+        None
+    }
+
+    fn find_map_some_arg_expr(&self, e: &crate::ast::Expr) -> Option<crate::ast::Expr> {
+        use crate::ast::Expr as E;
+        if let E::OptLit { some, arg } = e {
+            if *some && *arg != crate::ast::NO_EXPR {
+                return Some(self.ast_of(*arg));
+            }
+            return None;
+        }
+        if let E::If { then_block, else_block, else_has, .. } = e {
+            let t0 = self.find_map_tail_expr(then_block);
+            if let Some(x0) = t0 {
+                let r0 = self.find_map_some_arg_expr(&x0);
+                if let Some(r1) = r0 {
+                    return Some(r1);
+                }
+            }
+            if *else_has {
+                let t1 = self.find_map_tail_expr(else_block);
+                if let Some(x1) = t1 {
+                    return self.find_map_some_arg_expr(&x1);
+                }
+            }
+            return None;
+        }
+        if let E::Block { body } = e {
+            let t2 = self.find_map_tail_expr(body);
+            if let Some(x2) = t2 {
+                return self.find_map_some_arg_expr(&x2);
+            }
+        }
+        None
+    }
+
+    fn alloc_find_elem_loads(
+        &mut self,
+        base: u32,
+        elem: &VecElem,
+        ib: u32,
+        pname: &str,
+        ctx: &str,
+    ) -> Result<(Vec<TStmt>, u32, Vec<Ty>, CompositeId), TError> {
+        let mut loads: Vec<TStmt> = Vec::new();
+        let mut tys: Vec<Ty> = Vec::new();
+        if let VecElem::Scalar(Ty::Str) = elem {
+            let xs: u32 = self.next_slot;
+            self.next_slot += 2;
+            self.locals.push(Ty::I32);
+            self.locals.push(Ty::I32);
+            tys.push(Ty::I32);
+            tys.push(Ty::I32);
+            let kind: CompositeId = CompositeId::Str;
+            let mut j: u32 = 0;
+            while j < 2 {
+                let off: u32 = j * 4;
+                loads.push(TStmt::Assign {
+                    slot: xs + j,
+                    value: Box::new(TExpr::Load {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                        elem: Ty::Str,
+                        off,
+                    }),
+                });
+                j += 1;
+            }
+            self.env_define_multi(
+                pname.to_string(),
+                xs,
+                vec![Ty::I32, Ty::I32],
+                false,
+                CompositeId::Str,
+            );
+            return Ok((loads, xs, tys, kind));
+        }
+        if let VecElem::Scalar(t) = elem {
+            let xs: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(*t);
+            tys.push(*t);
+            let kind: CompositeId = CompositeId::Vec(*t);
+            loads.push(TStmt::Assign {
+                slot: xs,
+                value: Box::new(TExpr::Load {
+                    base,
+                    idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    elem: *t,
+                    off: 0,
+                }),
+            });
+            self.env_define(
+                pname.to_string(),
+                VarEntry::Single {
+                    idx: xs,
+                    ty: *t,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+            return Ok((loads, xs, tys, kind));
+        }
+        if let VecElem::Named(id) = elem {
+            let slots: Vec<Ty> = self.named_elem_slots(*id);
+            let offs = self.named_offs_ok(*id, ctx)?;
+            let mut stride: u32 = 0;
+            let mut si: usize = 0;
+            while si < slots.len() {
+                let ts: Ty = slots[si];
+                stride = stride + elem_bytes(ts) as u32;
+                si += 1;
+            }
+            let xs: u32 = self.next_slot;
+            self.next_slot += slots.len() as u32;
+            let mut li: usize = 0;
+            while li < slots.len() {
+                let off: u32 = offs[li];
+                let t: Ty = slots[li];
+                self.locals.push(t);
+                tys.push(t);
+                let nsl: u32 = tys.len() as u32;
+                loads.push(TStmt::Assign {
+                    slot: xs + nsl - 1,
+                    value: Box::new(TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                        stride,
+                        off,
+                        ty: t,
+                    }),
+                });
+                li += 1;
+            }
+            let kind: CompositeId = composite_of_named_id(*id);
+            self.env_define_multi(pname.to_string(), xs, tys.clone(), false, kind);
+            return Ok((loads, xs, tys, kind));
+        }
+        Err(err("find_map: element-typ nicht unterstützt"))
+    }
+
+    fn check_iflet_find_map(
+        &mut self,
+        base: u32,
+        elem: VecElem,
+        clo: &crate::ast::Expr,
+        bname: &str,
+        then_body: &Vec<Stmt>,
+        else_body: &Vec<Stmt>,
+        ret: Ty,
+        fclo: &crate::ast::Expr,
+        has_f: bool,
+    ) -> Result<TStmt, TError> {
+        if self.env_has(bname) {
+            return Err(err(format!(
+                "variable '{bname}' doppelt in '{}'",
+                self.name
+            )));
+        }
+        let cp = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err("find_map: closure mit genau 1 parameter erwartet"));
+        }
+        let pname: String = cp.params[0].clone();
+        let body: crate::ast::Expr = self.ast_of(cp.body);
+        let outer: Vec<TStmt> = self.take_pending();
+        let found = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let ib = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let (loads, xs, tys, kind) =
+            self.alloc_find_elem_loads(base, &elem, ib, pname.as_str(), "find_map")?;
+        let mut have_hint: bool = false;
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&body);
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            self.env_unbind(&pname);
+            self.pending = outer;
+            return Err(err(
+                "find_map-closure braucht ein 'Some(..)'-ergebnis mit wert",
+            ));
+        }
+        let mut pty: Ty = Ty::Str;
+        if !self.is_str_operand(&hint_e) {
+            let saved: Vec<TStmt> = self.take_pending();
+            let pv: TExpr = self.infer(&hint_e, None)?;
+            let _pp: Vec<TStmt> = self.take_pending();
+            self.pending = saved;
+            pty = TExpr::ty_of(&pv);
+        }
+        if !(Ty::is_num(pty) || pty == Ty::Bool || pty == Ty::Str) {
+            self.env_unbind(&pname);
+            self.pending = outer;
+            return Err(err(format!(
+                "find_map: ergebnis-payload '{}' nicht unterstützt (nur skalar/String)",
+                Ty::name(pty)
+            )));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&body, pty, "", "find_map")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        self.env_unbind(&pname);
+        let want_n: usize = if pty == Ty::Str { 4 } else { 2 };
+        if vals.len() != want_n {
+            self.pending = outer;
+            return Err(err(
+                "find_map-closure liefert kein passendes Some/None-ergebnis",
+            ));
+        }
+        let res_base: u32= self.next_slot;
+        if pty == Ty::Str {
+            self.next_slot += 2;
+            self.locals.push(Ty::I32);
+            self.locals.push(Ty::I32);
+            self.env_define_multi(
+                bname.to_string(),
+                res_base,
+                vec![Ty::I32, Ty::I32],
+                false,
+                CompositeId::Str,
+            );
+        } else {
+            self.next_slot += 1;
+            self.locals.push(pty);
+            self.env_define(
+                bname.to_string(),
+                VarEntry::Single {
+                    idx: res_base,
+                    ty: pty,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+        }
+        let tb: Vec<TStmt> = self.check_block(then_body, ret, false)?;
+        self.env_unbind(bname);
+        let else_t: Vec<TStmt> = self.check_block(else_body, ret, false)?;
+        let mut has_fp: bool = false;
+        let mut fpred: TExpr = TExpr::BoolLit(false);
+        let mut fpre: Vec<TStmt> = Vec::new();
+        if has_f {
+            let fp = self.infer_filter_pred(fclo, true, xs, &tys, kind)?;
+            if fp.has {
+                has_fp = true;
+                fpred = fp.pred;
+                fpre = fp.pre;
+            }
+        }
+        let mut eval: Vec<TStmt> = Vec::new();
+        for st in body_pre.into_iter() {
+            eval.push(st);
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_p1: TExpr = vals[1].clone();
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut then_ev: Vec<TStmt> = Vec::new();
+        if pty == Ty::Str {
+            let v_p2: TExpr = vals[2].clone();
+            then_ev.push(TStmt::Assign {
+                slot: res_base,
+                value: Box::new(v_p1),
+            });
+            then_ev.push(TStmt::Assign {
+                slot: res_base + 1,
+                value: Box::new(v_p2),
+            });
+        } else {
+            then_ev.push(TStmt::Assign {
+                slot: res_base,
+                value: Box::new(v_p1),
+            });
+        }
+        then_ev.push(TStmt::Assign {
+            slot: found,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        eval.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(tag_cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: then_ev,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut lb: Vec<TStmt> = loads;
+        if has_fp {
+            for st in fpre.into_iter() {
+                lb.push(st);
+            }
+            lb.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(fpred),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: eval,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        } else {
+            for st in eval.into_iter() {
+                lb.push(st);
+            }
+        }
+        lb.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let in_range: TExpr = TExpr::Bin {
+            op: BinOp::Lt,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::FieldGet {
+                base: base + 1,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        };
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(in_range),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: found, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+        };
+        self.pending = outer;
+        self.pending.push(TStmt::Assign {
+            slot: found,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        let fcond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet {
+                base: found,
+                field: 0,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        Ok(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(fcond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: tb,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: else_t,
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })))
+    }
+
     fn check_iflet_find_scalar(
         &mut self,
         base: u32,
@@ -56637,6 +57549,9 @@ impl FnCx {
         fclo: &crate::ast::Expr,
         has_f: bool,
         last: bool,
+        mclo: &crate::ast::Expr,
+        has_m: bool,
+        map_first: bool,
     ) -> Result<TStmt, TError> {
         if self.env_has(name) {
             return Err(err(format!(
@@ -56650,9 +57565,90 @@ impl FnCx {
         let fidx = self.next_slot;
         self.next_slot += 1;
         self.locals.push(Ty::I32);
-        let mut xs: u32 = 0;
-        if let VecElem::Scalar(Ty::Str) = elem {
-            xs = self.next_slot;
+        let mut xs: u32 = self.next_slot;
+        let mut scan_stmts: Vec<TStmt> = Vec::new();
+        if has_m {
+            let mut mm_name: String = self.pos_map_named_name(mclo, elem);
+            let mut mm_str: bool = false;
+            if !mm_name.is_empty() {
+                let (mk0, _mi0) = self.pos_map_named_kind(&mm_name);
+                if mk0 == 0 {
+                    mm_name = String::new();
+                }
+            }
+            if mm_name.is_empty() && self.pos_map_body_is_str(mclo, elem) {
+                mm_str = true;
+            }
+            if !mm_name.is_empty() {
+                let (mk1, mi1) = self.pos_map_named_kind(&mm_name);
+                let mslots: Vec<Ty> = self.pos_map_named_slots(mk1, mi1);
+                let mcid: CompositeId = self.pos_map_named_cid(mk1, mi1);
+                xs = self.next_slot;
+                self.next_slot += mslots.len() as u32;
+                let mut mli: usize = 0;
+                while mli < mslots.len() {
+                    let t0m: Ty = mslots[mli];
+                    self.locals.push(t0m);
+                    mli += 1;
+                }
+                self.env_define_multi(
+                    name.to_string(),
+                    xs,
+                    mslots.clone(),
+                    false,
+                    mcid,
+                );
+                let saved_outer: Vec<TStmt> = self.take_pending();
+                let rt_m: Ty = self.emit_position_scan(
+                    base, elem, clo, found, fidx, last, fclo, has_f, xs, true, mclo, has_m, map_first, true,
+                )?;
+                scan_stmts = self.take_pending();
+                self.pending = saved_outer;
+                if rt_m != Ty::Unit {
+                    return Err(err("if-let-find-map: ergebnis passt nicht"));
+                }
+            } else if mm_str {
+                xs = self.next_slot;
+                self.next_slot += 2;
+                self.locals.push(Ty::I32);
+                self.locals.push(Ty::I32);
+                self.env_define_multi(
+                    name.to_string(),
+                    xs,
+                    vec![Ty::I32, Ty::I32],
+                    false,
+                    CompositeId::Str,
+                );
+                let saved_outer: Vec<TStmt> = self.take_pending();
+                let rt_s: Ty = self.emit_position_scan(
+                    base, elem, clo, found, fidx, last, fclo, has_f, xs, true, mclo, has_m, map_first, true,
+                )?;
+                scan_stmts = self.take_pending();
+                self.pending = saved_outer;
+                if rt_s != Ty::Str {
+                    return Err(err("if-let-find-map: ergebnis muss String sein"));
+                }
+            } else {
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                let saved_outer: Vec<TStmt> = self.take_pending();
+                let mt: Ty = self.emit_position_scan(
+                    base, elem, clo, found, fidx, last, fclo, has_f, xs, true, mclo, has_m, map_first, false,
+                )?;
+                scan_stmts = self.take_pending();
+                self.pending = saved_outer;
+                self.locals[xs as usize] = mt;
+                self.env_define(
+                    name.to_string(),
+                    VarEntry::Single {
+                        idx: xs,
+                        ty: mt,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+        } else if let VecElem::Scalar(Ty::Str) = elem {
             self.next_slot += 2;
             self.locals.push(Ty::I32);
             self.locals.push(Ty::I32);
@@ -56664,7 +57660,6 @@ impl FnCx {
                 CompositeId::Str,
             );
         } else if let VecElem::Scalar(t) = elem {
-            xs = self.next_slot;
             self.next_slot += 1;
             self.locals.push(t);
             self.env_define(
@@ -56682,7 +57677,13 @@ impl FnCx {
         let tb: Vec<TStmt> = self.check_block(then_body, ret, false)?;
         self.env_unbind(name);
         let else_t: Vec<TStmt> = self.check_block(else_body, ret, false)?;
-        self.emit_position_scan(base, elem, clo, found, fidx, last, fclo, has_f, xs, true)?;
+        if has_m {
+            for st0 in scan_stmts.into_iter() {
+                self.pending.push(st0);
+            }
+        } else {
+            self.emit_position_scan(base, elem, clo, found, fidx, last, fclo, has_f, xs, true, &crate::ast::Expr::Unreachable, false, false, false)?;
+        }
         let mut then_t: Vec<TStmt> = Vec::new();
         for st in tb.into_iter() {
             then_t.push(st);
@@ -56751,7 +57752,7 @@ impl FnCx {
         let tb: Vec<TStmt> = self.check_block(then_body, ret, false)?;
         self.env_unbind(bname);
         let else_t: Vec<TStmt> = self.check_block(else_body, ret, false)?;
-        self.emit_position_scan(base, VecElem::Named(vid), clo, found, fidx, last, fclo, has_f, eb, true)?;
+        self.emit_position_scan(base, VecElem::Named(vid), clo, found, fidx, last, fclo, has_f, eb, true, &crate::ast::Expr::Unreachable, false, false, false)?;
         let mut then_t: Vec<TStmt> = Vec::new();
         for st in tb.into_iter() {
             then_t.push(st);
@@ -56793,6 +57794,9 @@ impl FnCx {
         last: bool,
         fclo: &crate::ast::Expr,
         has_f: bool,
+        mclo: &crate::ast::Expr,
+        has_m: bool,
+        map_first: bool,
     ) -> Result<TStmt, TError> {
         let found = self.next_slot;
         self.next_slot += 1;
@@ -56815,7 +57819,7 @@ impl FnCx {
         let then_t = self.check_block(then_body, ret, false)?;
         self.env_unbind(name);
         let else_t = self.check_block(else_body, ret, false)?;
-        self.emit_position_scan(base, elem, clo, found, fidx, last, fclo, has_f, 0, false)?;
+        self.emit_position_scan(base, elem, clo, found, fidx, last, fclo, has_f, 0, false, mclo, has_m, map_first, false)?;
         let cond = TExpr::Bin {
             op: BinOp::Eq,
             ty: Ty::Bool,
@@ -56847,6 +57851,6224 @@ impl FnCx {
             }
         }
         false
+    }
+
+    fn opt_iter_bind_param(&mut self, item: &OptIterItem, pname: &str) -> bool {
+        if pname.is_empty() || pname == "_" {
+            return false;
+        }
+        if item.single {
+            self.env_define(
+                pname.to_string(),
+                VarEntry::Single {
+                    idx: item.base,
+                    ty: item.ty,
+                    mutable: false,
+                    enum_hint: item.env_hint,
+                },
+            );
+            return true;
+        }
+        self.env_define_multi(
+            pname.to_string(),
+            item.base,
+            item.slots.clone(),
+            false,
+            item.kind,
+        );
+        true
+    }
+
+    fn opt_iter_cur_item(
+        &self,
+        base: u32,
+        ty: Ty,
+        hint: usize,
+        is_str: bool,
+        named: bool,
+        slots: &Vec<Ty>,
+        kind: CompositeId,
+    ) -> OptIterItem {
+        if named {
+            return OptIterItem {
+                single: false,
+                ty,
+                base,
+                slots: slots.clone(),
+                kind,
+                env_hint: hint,
+            };
+        }
+        let mut item_slots: Vec<Ty> = Vec::new();
+        if is_str {
+            item_slots.push(Ty::I32);
+            item_slots.push(Ty::I32);
+            return OptIterItem {
+                single: false,
+                ty: Ty::Str,
+                base,
+                slots: item_slots,
+                kind: CompositeId::Str,
+                env_hint: 0,
+            };
+        }
+        item_slots.push(ty);
+        OptIterItem {
+            single: true,
+            ty,
+            base,
+            slots: item_slots,
+            kind: CompositeId::Enum(0),
+            env_hint: hint,
+        }
+    }
+
+    fn opt_named_match_temp(
+        &mut self,
+        scrutinee: &str,
+        arms: &Vec<crate::ast::MArm>,
+        wild: &Vec<crate::ast::MArm>,
+        id: u32,
+        ctx: &str,
+        tag_out: &mut u32,
+        base_out: &mut u32,
+    ) -> Result<bool, TError> {
+        if arms.is_empty() && wild.is_empty() {
+            return Ok(false);
+        }
+        let el0 = self.scrutinee_enum_loc(scrutinee, ctx)?;
+        let base: u32 = el0.base;
+        let eidx: usize = el0.eidx;
+        let slots: Vec<Ty> = self.named_elem_slots(id);
+        let n: usize = slots.len();
+        let eslots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let en: usize = eslots.len();
+        let outer_p: Vec<TStmt> = self.take_pending();
+        let mut codes: Vec<OptNamedOptArm> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < arms.len() {
+            let arm: crate::ast::MArm = arms[ai].clone();
+            let vo = self.enum_variant_pos_opt(eidx, &arm.variant);
+            if vo.is_none() {
+                return Err(err(format!("unbekannte variante '{}'", arm.variant)));
+            }
+            let vidx: usize = vo.unwrap_or(0);
+            let mut has_inner: bool = false;
+            let mut inner_off: u32 = 0;
+            let mut inner_tag: i64 = 0;
+            let mut names: Vec<String> = Vec::new();
+            let mut gpre: Vec<TStmt> = Vec::new();
+            if !arm.at_bind.is_empty() {
+                let ab_base: u32 = self.next_slot;
+                self.next_slot += en as u32;
+                let mut ek: usize = 0;
+                while ek < en {
+                    let et: Ty = eslots[ek];
+                    self.locals.push(et);
+                    gpre.push(TStmt::Assign {
+                        slot: ab_base + ek as u32,
+                        value: Box::new(TExpr::Var {
+                            slot: base + ek as u32,
+                            ty: et,
+                        }),
+                    });
+                    ek += 1;
+                }
+                self.env_define_elem_param(
+                    arm.at_bind.clone(),
+                    ab_base,
+                    &eslots,
+                    CompositeId::Enum(eidx),
+                );
+                names.push(arm.at_bind.clone());
+            }
+            if let Some(iv) = &arm.inner {
+                let mut ipei: usize = 0;
+                let mut iivv: usize = 0;
+                self.enum_inner_pei_ivv(eidx, vidx, &arm.variant, iv, &mut ipei, &mut iivv)?;
+                has_inner = true;
+                inner_off = self.enums[eidx].pbase[vidx];
+                inner_tag = iivv as i64;
+                self.str_match_binds_define(
+                    base + inner_off, ipei, iivv, &arm.binds, &mut names,
+                )?;
+            } else {
+                self.str_match_binds_define(base, eidx, vidx, &arm.binds, &mut names)?;
+            }
+            let mut has_guard: bool = false;
+            let mut guard: TExpr = TExpr::Unit;
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let gv: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gv) != Ty::Bool {
+                    return Err(err(format!("{ctx}: match-guard muss bool liefern")));
+                }
+                guard = gv;
+                has_guard = true;
+            }
+            let gp: Vec<TStmt> = self.take_pending();
+            let mut gpi: usize = 0;
+            while gpi < gp.len() {
+                let xg: TStmt = gp[gpi].clone();
+                gpre.push(xg);
+                gpi += 1;
+            }
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                for nnm in names.into_iter() {
+                    self.env_unbind(&nnm);
+                }
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let pmark: usize = self.pending.len();
+            let mut atag: u32 = 0;
+            let mut abase: u32 = 0;
+            let hit_a: bool =
+                self.opt_named_option_materialize(&v, id, ctx, &mut atag, &mut abase)?;
+            let pend: Vec<TStmt> = self.take_pending_from(pmark);
+            for nnm in names.into_iter() {
+                self.env_unbind(&nnm);
+            }
+            if !hit_a {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let mut pi2: usize = 0;
+            while pi2 < pend.len() {
+                let x2: TStmt = pend[pi2].clone();
+                pre.push(x2);
+                pi2 += 1;
+            }
+            codes.push(OptNamedOptArm {
+                pre,
+                tag: atag,
+                base: abase,
+                gpre,
+                guard,
+                has_guard,
+                vidx,
+                wild: false,
+                has_inner,
+                inner_off,
+                inner_tag,
+            });
+            ai += 1;
+        }
+        if !wild.is_empty() {
+            let arm: crate::ast::MArm = wild[0].clone();
+            let mut gpre: Vec<TStmt> = Vec::new();
+            let mut names: Vec<String> = Vec::new();
+            if !arm.at_bind.is_empty() {
+                let ab_base: u32 = self.next_slot;
+                self.next_slot += en as u32;
+                let mut ek: usize = 0;
+                while ek < en {
+                    let et: Ty = eslots[ek];
+                    self.locals.push(et);
+                    gpre.push(TStmt::Assign {
+                        slot: ab_base + ek as u32,
+                        value: Box::new(TExpr::Var {
+                            slot: base + ek as u32,
+                            ty: et,
+                        }),
+                    });
+                    ek += 1;
+                }
+                self.env_define_elem_param(
+                    arm.at_bind.clone(),
+                    ab_base,
+                    &eslots,
+                    CompositeId::Enum(eidx),
+                );
+                names.push(arm.at_bind.clone());
+            }
+            let mut has_guard: bool = false;
+            let mut guard: TExpr = TExpr::Unit;
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let gv: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gv) != Ty::Bool {
+                    return Err(err(format!("{ctx}: match-guard muss bool liefern")));
+                }
+                guard = gv;
+                has_guard = true;
+            }
+            let gp: Vec<TStmt> = self.take_pending();
+            let mut gpi: usize = 0;
+            while gpi < gp.len() {
+                let xg: TStmt = gp[gpi].clone();
+                gpre.push(xg);
+                gpi += 1;
+            }
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let pmark: usize = self.pending.len();
+            let mut atag: u32 = 0;
+            let mut abase: u32 = 0;
+            let hit_a: bool =
+                self.opt_named_option_materialize(&v, id, ctx, &mut atag, &mut abase)?;
+            let pend: Vec<TStmt> = self.take_pending_from(pmark);
+            for nnm in names.into_iter() {
+                self.env_unbind(&nnm);
+            }
+            if !hit_a {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let mut pi2: usize = 0;
+            while pi2 < pend.len() {
+                let x2: TStmt = pend[pi2].clone();
+                pre.push(x2);
+                pi2 += 1;
+            }
+            codes.push(OptNamedOptArm {
+                pre,
+                tag: atag,
+                base: abase,
+                gpre,
+                guard,
+                has_guard,
+                vidx: 0,
+                wild: true,
+                has_inner: false,
+                inner_off: 0,
+                inner_tag: 0,
+            });
+        }
+        let rtag: u32 = self.new_i32_slot();
+        let rbase: u32 = self.next_slot;
+        self.next_slot += n as u32;
+        let mut k0: usize = 0;
+        while k0 < n {
+            let t0: Ty = slots[k0];
+            self.locals.push(t0);
+            k0 += 1;
+        }
+        let mut have_else: bool = false;
+        let mut acc: Vec<TStmt> = Vec::new();
+        let mut ci: usize = codes.len();
+        while ci > 0 {
+            ci -= 1;
+            let cd: OptNamedOptArm = codes[ci].clone();
+            let mut blk: Vec<TStmt> = cd.pre;
+            blk.push(TStmt::Assign {
+                slot: rtag,
+                value: Box::new(TExpr::Var { slot: cd.tag, ty: Ty::I32 }),
+            });
+            let mut kj: usize = 0;
+            while kj < n {
+                let tk: Ty = slots[kj];
+                blk.push(TStmt::Assign {
+                    slot: rbase + kj as u32,
+                    value: Box::new(TExpr::Var {
+                        slot: cd.base + kj as u32,
+                        ty: tk,
+                    }),
+                });
+                kj += 1;
+            }
+            if cd.wild {
+                let mut wb: Vec<TStmt> = cd.gpre;
+                if cd.has_guard {
+                    let g0: TExpr = cd.guard;
+                    let trap: Vec<TStmt> = one_tstmt_vec(TStmt::Void(Box::new(
+                        TExpr::Unreachable(Ty::Unit),
+                    )));
+                    wb.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(g0),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: blk,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: trap,
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                } else {
+                    for st in blk.into_iter() {
+                        wb.push(st);
+                    }
+                }
+                acc = wb;
+                have_else = true;
+                continue;
+            }
+            if !have_else && !cd.has_guard {
+                let mut b2: Vec<TStmt> = cd.gpre;
+                for st in blk.into_iter() {
+                    b2.push(st);
+                }
+                acc = b2;
+                have_else = true;
+                continue;
+            }
+            let mut outer_else: Vec<TStmt> = acc;
+            if !have_else {
+                outer_else = one_tstmt_vec(TStmt::Void(Box::new(
+                    TExpr::Unreachable(Ty::Unit),
+                )));
+            }
+            let outer_else2: Vec<TStmt> = outer_else.clone();
+            let mut then_block: Vec<TStmt> = cd.gpre;
+            if cd.has_guard {
+                let g0: TExpr = cd.guard;
+                then_block.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(g0),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: outer_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for st in blk.into_iter() {
+                    then_block.push(st);
+                }
+            }
+            let mut cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::FieldGet {
+                    base,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, cd.vidx as i64)),
+            };
+            if cd.has_inner {
+                let icond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::FieldGet {
+                        base: base + cd.inner_off,
+                        field: 0,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, cd.inner_tag)),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(icond),
+                };
+            }
+            acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(cond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: outer_else2,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            have_else = true;
+        }
+        for op in outer_p.into_iter() {
+            self.pending.push(op);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        let mut kz: usize = 0;
+        while kz < n {
+            let tz: Ty = slots[kz];
+            self.pending.push(TStmt::Assign {
+                slot: rbase + kz as u32,
+                value: Box::new(zero_texpr(tz)),
+            });
+            kz += 1;
+        }
+        for st in acc.into_iter() {
+            self.pending.push(st);
+        }
+        *tag_out = rtag;
+        *base_out = rbase;
+        Ok(true)
+    }
+
+    fn opt_named_var_name(&self, e: &crate::ast::Expr) -> String {
+        if let crate::ast::Expr::Var(v) = e {
+            return v.clone();
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if args.is_empty() && (method == "clone" || method == "to_owned") {
+                return var.clone();
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if args.is_empty() && (method == "clone" || method == "to_owned") {
+                let r0: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Var(v) = &r0 {
+                    return v.clone();
+                }
+            }
+            return String::new();
+        }
+        String::new()
+    }
+
+    fn opt_named_option_materialize(
+        &mut self,
+        e: &crate::ast::Expr,
+        id: u32,
+        ctx: &str,
+        tag_out: &mut u32,
+        base_out: &mut u32,
+    ) -> Result<bool, TError> {
+        let vname: String = self.opt_named_var_name(e);
+        if !vname.is_empty() {
+            let v: &String = &vname;
+            let mut obase: u32 = 0;
+            let mut oei: usize = 0;
+            let mut have: bool = false;
+            if let Some((b0, CompositeId::Enum(ei))) = self.env_multi(v) {
+                obase = b0;
+                oei = ei;
+                have = true;
+            }
+            if !have {
+                return Ok(false);
+            }
+            let enm: String = self.enum_name_idx(oei);
+            if !enm.starts_with("__opt_") {
+                return Ok(false);
+            }
+            let sfx: String = enm[6..].to_string();
+            let want: String = self.named_name(id);
+            if sfx != want {
+                return Ok(false);
+            }
+            let slots: Vec<Ty> = self.named_elem_slots(id);
+            let n: usize = slots.len();
+            let tag: u32 = self.new_i32_slot();
+            let base: u32 = self.next_slot;
+            self.next_slot += n as u32;
+            let mut k: usize = 0;
+            while k < n {
+                let tk: Ty = slots[k];
+                self.locals.push(tk);
+                k += 1;
+            }
+            self.pending.push(TStmt::Assign {
+                slot: tag,
+                value: Box::new(TExpr::Var { slot: obase, ty: Ty::I32 }),
+            });
+            let mut j: usize = 0;
+            while j < n {
+                let tj: Ty = slots[j];
+                self.pending.push(TStmt::Assign {
+                    slot: base + j as u32,
+                    value: Box::new(TExpr::Var {
+                        slot: obase + 1 + j as u32,
+                        ty: tj,
+                    }),
+                });
+                j += 1;
+            }
+            *tag_out = tag;
+            *base_out = base;
+            return Ok(true);
+        }
+        if let crate::ast::Expr::MatchE { scrutinee, arms, wild, .. } = e {
+            return self.opt_named_match_temp(
+                scrutinee, arms, wild, id, ctx, tag_out, base_out,
+            );
+        }
+        if let crate::ast::Expr::Block { body } = e {
+            let n: usize = body.len();
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: Stmt = body[n - 1].clone();
+            let mut te: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut have_t: bool = false;
+            if let Stmt::Tail { expr } = last {
+                te = *expr;
+                have_t = true;
+            }
+            if !have_t {
+                return Ok(false);
+            }
+            let mark: usize = self.env_mark();
+            let mut head: Vec<Stmt> = Vec::new();
+            let mut hi: usize = 0;
+            while hi + 1 < n {
+                let st0: Stmt = body[hi].clone();
+                head.push(st0);
+                hi += 1;
+            }
+            if !head.is_empty() {
+                self.block_stmts(&head, ctx)?;
+            }
+            let hit0: bool =
+                self.opt_named_option_materialize(&te, id, ctx, tag_out, base_out)?;
+            self.env_restore(mark);
+            return Ok(hit0);
+        }
+        if let crate::ast::Expr::If { cond, then_block, else_block, else_has } = e {
+            if !*else_has {
+                return Err(err(format!("{ctx}: option-if braucht else-zweig")));
+            }
+            return self.opt_named_if_temp(
+                *cond, then_block, else_block, id, ctx, tag_out, base_out,
+            );
+        }
+        if let crate::ast::Expr::OptLit { some, arg } = e {
+            let slots: Vec<Ty> = self.named_elem_slots(id);
+            let n: usize = slots.len();
+            let tag: u32 = self.new_i32_slot();
+            let base: u32 = self.next_slot;
+            self.next_slot += n as u32;
+            let mut k: usize = 0;
+            while k < n {
+                let tk: Ty = slots[k];
+                self.locals.push(tk);
+                k += 1;
+            }
+            if !*some {
+                self.pending.push(TStmt::Assign {
+                    slot: tag,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut z: usize = 0;
+                while z < n {
+                    let tz: Ty = slots[z];
+                    self.pending.push(TStmt::Assign {
+                        slot: base + z as u32,
+                        value: Box::new(zero_texpr(tz)),
+                    });
+                    z += 1;
+                }
+                *tag_out = tag;
+                *base_out = base;
+                return Ok(true);
+            }
+            if *arg == crate::ast::NO_EXPR {
+                return Err(err(format!("{ctx}: 'Some(..)' ohne wert")));
+            }
+            let a0: crate::ast::Expr = self.ast_of(*arg);
+            let vals: Vec<TExpr> = self.named_value_slots(&a0, id, ctx)?;
+            if vals.len() != n {
+                return Err(err(format!(
+                    "{ctx}: Some-payload passt nicht zum vec-element"
+                )));
+            }
+            self.pending.push(TStmt::Assign {
+                slot: tag,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            let mut j: usize = 0;
+            while j < n {
+                let vj: TExpr = vals[j].clone();
+                self.pending.push(TStmt::Assign {
+                    slot: base + j as u32,
+                    value: Box::new(vj),
+                });
+                j += 1;
+            }
+            *tag_out = tag;
+            *base_out = base;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn opt_named_if_temp(
+        &mut self,
+        cond_id: u32,
+        then_block: &Vec<Stmt>,
+        else_block: &Vec<Stmt>,
+        id: u32,
+        ctx: &str,
+        tag_out: &mut u32,
+        base_out: &mut u32,
+    ) -> Result<bool, TError> {
+        let n: usize = then_block.len();
+        if n == 0 {
+            return Ok(false);
+        }
+        let m: usize = else_block.len();
+        if m == 0 {
+            return Ok(false);
+        }
+        let last_t: Stmt = then_block[n - 1].clone();
+        let mut then_tail: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_t: bool = false;
+        if let Stmt::Tail { expr } = last_t {
+            then_tail = *expr;
+            have_t = true;
+        }
+        if !have_t {
+            return Err(err(format!("{ctx}: option-if-zweig braucht wert")));
+        }
+        let last_e: Stmt = else_block[m - 1].clone();
+        let mut else_tail: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_e: bool = false;
+        if let Stmt::Tail { expr } = last_e {
+            else_tail = *expr;
+            have_e = true;
+        }
+        if !have_e {
+            return Err(err(format!("{ctx}: option-if-else braucht wert")));
+        }
+        let cond_e: TExpr = self.infer_id(cond_id, Some(Ty::Bool))?;
+        if TExpr::ty_of(&cond_e) != Ty::Bool {
+            return Err(err(format!("{ctx}: if-bedingung muss bool liefern")));
+        }
+        let cond_pre: Vec<TStmt> = self.take_pending();
+        let tmark: usize = self.env_mark();
+        let mut then_head: Vec<Stmt> = Vec::new();
+        let mut ti: usize = 0;
+        while ti + 1 < n {
+            let s_i: Stmt = then_block[ti].clone();
+            then_head.push(s_i);
+            ti += 1;
+        }
+        if !then_head.is_empty() {
+            self.block_stmts(&then_head, ctx)?;
+        }
+        let mut then_pre: Vec<TStmt> = self.take_pending();
+        let mut ttag: u32 = 0;
+        let mut tbase: u32 = 0;
+        let hit_t: bool = self.opt_named_option_materialize(
+            &then_tail, id, ctx, &mut ttag, &mut tbase,
+        )?;
+        if !hit_t {
+            return Err(err(format!(
+                "{ctx}: option-if-zweig muss Some(..)/None liefern"
+            )));
+        }
+        let mut tpend: Vec<TStmt> = self.take_pending();
+        then_pre.append(&mut tpend);
+        self.env_restore(tmark);
+        let emark: usize = self.env_mark();
+        let mut else_head: Vec<Stmt> = Vec::new();
+        let mut ei: usize = 0;
+        while ei + 1 < m {
+            let s_e: Stmt = else_block[ei].clone();
+            else_head.push(s_e);
+            ei += 1;
+        }
+        if !else_head.is_empty() {
+            self.block_stmts(&else_head, ctx)?;
+        }
+        let mut else_pre: Vec<TStmt> = self.take_pending();
+        let mut etag: u32 = 0;
+        let mut ebase: u32 = 0;
+        let hit_e: bool = self.opt_named_option_materialize(
+            &else_tail, id, ctx, &mut etag, &mut ebase,
+        )?;
+        if !hit_e {
+            return Err(err(format!(
+                "{ctx}: option-if-else muss Some(..)/None liefern"
+            )));
+        }
+        let mut epend: Vec<TStmt> = self.take_pending();
+        else_pre.append(&mut epend);
+        self.env_restore(emark);
+        let slots: Vec<Ty> = self.named_elem_slots(id);
+        let nsl: usize = slots.len();
+        let rtag: u32 = self.new_i32_slot();
+        let rbase: u32 = self.next_slot;
+        self.next_slot += nsl as u32;
+        let mut rk: usize = 0;
+        while rk < nsl {
+            let tr: Ty = slots[rk];
+            self.locals.push(tr);
+            rk += 1;
+        }
+        let mut tb: Vec<TStmt> = then_pre;
+        tb.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::Var { slot: ttag, ty: Ty::I32 }),
+        });
+        let mut tj: usize = 0;
+        while tj < nsl {
+            let ttj: Ty = slots[tj];
+            tb.push(TStmt::Assign {
+                slot: rbase + tj as u32,
+                value: Box::new(TExpr::Var { slot: tbase + tj as u32, ty: ttj }),
+            });
+            tj += 1;
+        }
+        let mut eb: Vec<TStmt> = else_pre;
+        eb.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::Var { slot: etag, ty: Ty::I32 }),
+        });
+        let mut ej: usize = 0;
+        while ej < nsl {
+            let etj: Ty = slots[ej];
+            eb.push(TStmt::Assign {
+                slot: rbase + ej as u32,
+                value: Box::new(TExpr::Var { slot: ebase + ej as u32, ty: etj }),
+            });
+            ej += 1;
+        }
+        self.pending = cond_pre;
+        self.pending.push(tx_ifelse_void(cond_e, tb, eb));
+        *tag_out = rtag;
+        *base_out = rbase;
+        Ok(true)
+    }
+
+    fn opt_iter_named_filter_map_block(
+        &mut self,
+        args: &Vec<crate::ast::Expr>,
+        id: u32,
+        tag_slot: u32,
+        cur_ty: Ty,
+        cur_base: u32,
+        cur_slots: &Vec<Ty>,
+        cur_kind: CompositeId,
+        cur_hint: usize,
+        out_base: &mut u32,
+        out_slots: &mut Vec<Ty>,
+        ctx: &str,
+    ) -> Result<Vec<TStmt>, TError> {
+        if args.len() != 1 {
+            return Err(err("'filter_map' erwartet genau 1 closure"));
+        }
+        let c0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&c0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err("'filter_map' erwartet closure mit genau 1 parameter"));
+        }
+        let pn: String = cp.params[0].clone();
+        let cur_item: OptIterItem = OptIterItem {
+            single: false,
+            ty: cur_ty,
+            base: cur_base,
+            slots: cur_slots.clone(),
+            kind: cur_kind,
+            env_hint: cur_hint,
+        };
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bp: bool = self.opt_iter_bind_param(&cur_item, &pn);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let mut ftag: u32 = 0;
+        let mut fbase: u32 = 0;
+        let hit: bool = self.opt_named_option_materialize(
+            &tail_ast, id, ctx, &mut ftag, &mut fbase,
+        )?;
+        if !hit {
+            self.env_restore(emark);
+            return Err(err(format!(
+                "{ctx}: filter_map-closure muss Option<Named> liefern (in fn '{}')",
+                self.name
+            )));
+        }
+        let mp: Vec<TStmt> = self.take_pending_from(pmark);
+        self.env_restore(emark);
+        let mut mi: usize = 0;
+        while mi < mp.len() {
+            let st1: TStmt = mp[mi].clone();
+            pre.push(st1);
+            mi += 1;
+        }
+        pre.push(TStmt::Assign {
+            slot: tag_slot,
+            value: Box::new(TExpr::Var { slot: ftag, ty: Ty::I32 }),
+        });
+        *out_base = fbase;
+        *out_slots = self.named_elem_slots(id);
+        Ok(pre)
+    }
+
+    fn opt_named_option_expr_matches(
+        &self,
+        e: &crate::ast::Expr,
+        named: &str,
+        pname: &str,
+    ) -> bool {
+        let vname: String = self.opt_named_var_name(e);
+        if !vname.is_empty() {
+            if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&vname) {
+                let enm: String = self.enum_name_idx(ei);
+                if enm.starts_with("__opt_") {
+                    let sfx: String = enm[6..].to_string();
+                    return sfx == named;
+                }
+            }
+            return false;
+        }
+        if let crate::ast::Expr::MatchE { arms, wild, .. } = e {
+            if arms.is_empty() && wild.is_empty() {
+                return false;
+            }
+            let mut ai: usize = 0;
+            while ai < arms.len() {
+                let arm: crate::ast::MArm = arms[ai].clone();
+                if !self.opt_named_marm_value_matches_opt(&arm, named, pname) {
+                    return false;
+                }
+                ai += 1;
+            }
+            let mut wi: usize = 0;
+            while wi < wild.len() {
+                let arm: crate::ast::MArm = wild[wi].clone();
+                if !self.opt_named_marm_value_matches_opt(&arm, named, pname) {
+                    return false;
+                }
+                wi += 1;
+            }
+            return true;
+        }
+        if let crate::ast::Expr::Block { body } = e {
+            if let Some(t) = self.str_tail_expr(body) {
+                let t0: crate::ast::Expr = t.clone();
+                return self.opt_named_option_expr_matches(&t0, named, pname);
+            }
+            return false;
+        }
+        if let crate::ast::Expr::If { then_block, else_block, else_has, .. } = e {
+            if !*else_has {
+                return false;
+            }
+            let fb: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let t0: crate::ast::Expr = self.str_tail_expr_owned(then_block, &fb);
+            let e0: crate::ast::Expr = self.str_tail_expr_owned(else_block, &fb);
+            let mut t_bad: bool = false;
+            if let crate::ast::Expr::Unreachable = &t0 {
+                t_bad = true;
+            }
+            let mut e_bad: bool = false;
+            if let crate::ast::Expr::Unreachable = &e0 {
+                e_bad = true;
+            }
+            if t_bad || e_bad {
+                return false;
+            }
+            return self.opt_named_option_expr_matches(&t0, named, pname)
+                && self.opt_named_option_expr_matches(&e0, named, pname);
+        }
+        if let crate::ast::Expr::OptLit { some, arg } = e {
+            if !*some {
+                return true;
+            }
+            if *arg == crate::ast::NO_EXPR {
+                return false;
+            }
+            let a0: crate::ast::Expr = self.ast_of(*arg);
+            return self.opt_named_map_body_matches(&a0, named, pname);
+        }
+        false
+    }
+
+    fn opt_named_stage_target_id(
+        &self,
+        args: &Vec<crate::ast::Expr>,
+        method: &str,
+        cur_named: &str,
+    ) -> u32 {
+        if args.len() != 1 {
+            return 0xFFFF_FFFF;
+        }
+        let a0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&a0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return 0xFFFF_FFFF;
+        }
+        let pn: String = cp.params[0].clone();
+        let body_e: crate::ast::Expr = self.ast_of(cp.body);
+        let nxt: String = self.opt_named_infer_stage_type(method, &body_e, &pn, cur_named);
+        if nxt.is_empty() {
+            return 0xFFFF_FFFF;
+        }
+        if let Some(nid) = self.named_id(&nxt) {
+            return nid;
+        }
+        0xFFFF_FFFF
+    }
+
+    fn opt_named_find_map_target_id(
+        &self,
+        args: &Vec<crate::ast::Expr>,
+        cur_named: &str,
+    ) -> u32 {
+        if args.len() != 1 {
+            return 0xFFFF_FFFF;
+        }
+        let a0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&a0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return 0xFFFF_FFFF;
+        }
+        let pn: String = cp.params[0].clone();
+        let body_e: crate::ast::Expr = self.ast_of(cp.body);
+        let nxt: String = self.opt_named_infer_stage_type("filter_map", &body_e, &pn, cur_named);
+        if nxt.is_empty() {
+            return 0xFFFF_FFFF;
+        }
+        if let Some(nid) = self.named_id(&nxt) {
+            return nid;
+        }
+        0xFFFF_FFFF
+    }
+
+    fn opt_iter_named_find_map_block(
+        &mut self,
+        args: &Vec<crate::ast::Expr>,
+        id: u32,
+        tag_slot: u32,
+        cur_ty: Ty,
+        cur_base: u32,
+        cur_slots: &Vec<Ty>,
+        cur_kind: CompositeId,
+        cur_hint: usize,
+        ctx: &str,
+        out_tag: &mut u32,
+        out_base: &mut u32,
+    ) -> Result<Vec<TStmt>, TError> {
+        if args.len() != 1 {
+            return Err(err("'find_map' erwartet genau 1 closure"));
+        }
+        let c0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&c0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err("'find_map' erwartet closure mit genau 1 parameter"));
+        }
+        let pn: String = cp.params[0].clone();
+        let cur_item: OptIterItem = OptIterItem {
+            single: false,
+            ty: cur_ty,
+            base: cur_base,
+            slots: cur_slots.clone(),
+            kind: cur_kind,
+            env_hint: cur_hint,
+        };
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bp: bool = self.opt_iter_bind_param(&cur_item, &pn);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let mut ftag: u32 = 0;
+        let mut fbase: u32 = 0;
+        let hit: bool = self.opt_named_option_materialize(
+            &tail_ast, id, ctx, &mut ftag, &mut fbase,
+        )?;
+        if !hit {
+            self.env_restore(emark);
+            return Err(err(format!(
+                "{ctx}: find_map-closure muss Option<Named> liefern (in fn '{}')",
+                self.name
+            )));
+        }
+        let mp: Vec<TStmt> = self.take_pending_from(pmark);
+        self.env_restore(emark);
+        let mut mi: usize = 0;
+        while mi < mp.len() {
+            let st1: TStmt = mp[mi].clone();
+            pre.push(st1);
+            mi += 1;
+        }
+        let slots: Vec<Ty> = self.named_elem_slots(id);
+        let n: usize = slots.len();
+        let rtag: u32 = self.new_i32_slot();
+        let rbase: u32 = self.next_slot;
+        self.next_slot += n as u32;
+        let mut rk: usize = 0;
+        while rk < n {
+            let tk: Ty = slots[rk];
+            self.locals.push(tk);
+            rk += 1;
+        }
+        let mut stmts: Vec<TStmt> = Vec::new();
+        stmts.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        let mut zi: usize = 0;
+        while zi < n {
+            let tz: Ty = slots[zi];
+            stmts.push(TStmt::Assign {
+                slot: rbase + zi as u32,
+                value: Box::new(zero_texpr(tz)),
+            });
+            zi += 1;
+        }
+        let mut tb: Vec<TStmt> = pre;
+        tb.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::Var { slot: ftag, ty: Ty::I32 }),
+        });
+        let mut cj: usize = 0;
+        while cj < n {
+            let tc: Ty = slots[cj];
+            tb.push(TStmt::Assign {
+                slot: rbase + cj as u32,
+                value: Box::new(TExpr::Var {
+                    slot: fbase + cj as u32,
+                    ty: tc,
+                }),
+            });
+            cj += 1;
+        }
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var {
+                slot: tag_slot,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: tb,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        *out_tag = rtag;
+        *out_base = rbase;
+        Ok(stmts)
+    }
+
+    fn opt_named_target_meta(
+        &self,
+        id: u32,
+        kind_out: &mut CompositeId,
+        ty_out: &mut Ty,
+        hint_out: &mut usize,
+    ) {
+        if id & NAMED_ENUM_BIT != 0 {
+            let qei: usize = (id & !NAMED_ENUM_BIT) as usize;
+            let qslots: Vec<Ty> = self.enum_slots_idx(qei);
+            *kind_out = CompositeId::Enum(qei);
+            if qslots.len() == 1 {
+                *ty_out = ty_at(&qslots, 0);
+                *hint_out = 1 + qei;
+            } else {
+                *ty_out = Ty::I32;
+                *hint_out = 0;
+            }
+            return;
+        }
+        let qsi: usize = id as usize;
+        *kind_out = CompositeId::Struct(qsi);
+        *ty_out = Ty::I32;
+        *hint_out = 0;
+    }
+
+    fn opt_iter_named_map_guard(
+        &self,
+        stages: &Vec<OptIterStage>,
+        stage_slots: &Vec<u32>,
+        idx: usize,
+        tag_slot: u32,
+    ) -> TExpr {
+        let mut have_b: bool = false;
+        let mut b_expr: TExpr = TExpr::Unit;
+        let mut j: usize = idx + 1;
+        while j < stages.len() {
+            let stj: OptIterStage = stages[j].clone();
+            if stj.method == "take" {
+                let cj: u32 = stage_slots[j];
+                let term_e: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                if have_b {
+                    let prev: TExpr = b_expr;
+                    b_expr = TExpr::Bin {
+                        op: BinOp::Or,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(prev),
+                        rhs: Box::new(term_e),
+                    };
+                } else {
+                    b_expr = term_e;
+                    have_b = true;
+                }
+            }
+            j += 1;
+        }
+        let mut guard: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        if have_b {
+            let be: TExpr = b_expr;
+            let nb: TExpr = TExpr::Unary {
+                op: UnOp::Not,
+                ty: Ty::Bool,
+                expr: Box::new(be),
+            };
+            guard = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(guard),
+                rhs: Box::new(nb),
+            };
+        }
+        guard
+    }
+
+    fn opt_iter_named_map_block(
+        &mut self,
+        args: &Vec<crate::ast::Expr>,
+        id: u32,
+        cur_ty: Ty,
+        cur_base: u32,
+        cur_slots: &Vec<Ty>,
+        cur_kind: CompositeId,
+        cur_hint: usize,
+        out_base: &mut u32,
+        out_slots: &mut Vec<Ty>,
+        ctx: &str,
+    ) -> Result<Vec<TStmt>, TError> {
+        if args.len() != 1 {
+            return Err(err("'map' erwartet genau 1 closure"));
+        }
+        let c0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&c0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err("'map' erwartet closure mit genau 1 parameter"));
+        }
+        let pn: String = cp.params[0].clone();
+        let cur_item: OptIterItem = OptIterItem {
+            single: false,
+            ty: cur_ty,
+            base: cur_base,
+            slots: cur_slots.clone(),
+            kind: cur_kind,
+            env_hint: cur_hint,
+        };
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bp: bool = self.opt_iter_bind_param(&cur_item, &pn);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let vals: Vec<TExpr> = self.named_value_slots(&tail_ast, id, ctx)?;
+        let mp: Vec<TStmt> = self.take_pending_from(pmark);
+        self.env_restore(emark);
+        let mut mi: usize = 0;
+        while mi < mp.len() {
+            let st1: TStmt = mp[mi].clone();
+            pre.push(st1);
+            mi += 1;
+        }
+        let slots: Vec<Ty> = self.named_elem_slots(id);
+        let n: usize = slots.len();
+        if vals.len() != n {
+            return Err(err(format!(
+                "{ctx}: map-ergebnis passt nicht zum vec-element"
+            )));
+        }
+        let mbase: u32 = self.next_slot;
+        self.next_slot += n as u32;
+        let mut k: usize = 0;
+        while k < n {
+            let tk: Ty = slots[k];
+            self.locals.push(tk);
+            k += 1;
+        }
+        let mut k2: usize = 0;
+        while k2 < n {
+            let v2: TExpr = vals[k2].clone();
+            pre.push(TStmt::Assign {
+                slot: mbase + k2 as u32,
+                value: Box::new(v2),
+            });
+            k2 += 1;
+        }
+        *out_base = mbase;
+        *out_slots = slots;
+        Ok(pre)
+    }
+
+    fn opt_iter_named_collect_push(
+        &mut self,
+        e: &crate::ast::Expr,
+        base: u32,
+        id: u32,
+        ctx: &str,
+    ) -> Result<bool, TError> {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled || term != "collect" || !targs.is_empty() {
+            return Ok(false);
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            obase = b0;
+            oei = ei;
+            have = true;
+        }
+        if !have {
+            return Ok(false);
+        }
+        let root: OptIterItem = self.opt_iter_root_item(oei, obase)?;
+        if root.single || root.ty == Ty::Str {
+            return Ok(false);
+        }
+        let mut root_ok: bool = false;
+        if let CompositeId::Struct(si) = root.kind {
+            if si as u32 == id {
+                root_ok = true;
+            }
+        }
+        if let CompositeId::Enum(pei) = root.kind {
+            let rid_e: u32 = NAMED_ENUM_BIT | pei as u32;
+            if rid_e == id {
+                root_ok = true;
+            }
+        }
+        if !root_ok {
+            let mut has_map: bool = false;
+            let mut sx: usize = 0;
+            while sx < stages.len() {
+                let mm: String = stages[sx].method.clone();
+                if mm == "map" || mm == "filter_map" {
+                    has_map = true;
+                }
+                sx += 1;
+            }
+            if has_map {
+                root_ok = true;
+            }
+        }
+        if !root_ok {
+            return Ok(false);
+        }
+        let mut si0: usize = 0;
+        while si0 < stages.len() {
+            let m0: String = stages[si0].method.clone();
+            if m0 != "filter"
+                && m0 != "map"
+                && m0 != "filter_map"
+                && m0 != "take"
+                && m0 != "skip"
+                && m0 != "rev"
+                && m0 != "copied"
+                && m0 != "cloned"
+                && m0 != "step_by"
+                && m0 != "take_while"
+                && m0 != "skip_while"
+            {
+                return Ok(false);
+            }
+            si0 += 1;
+        }
+        let root_slots: Vec<Ty> = root.slots.clone();
+        let root_kind: CompositeId = root.kind;
+        let root_base: u32 = root.base;
+        let root_hint: usize = root.env_hint;
+        let mut stmts: Vec<TStmt> = Vec::new();
+        let mut stage_slots: Vec<u32> = Vec::new();
+        let mut si2: usize = 0;
+        while si2 < stages.len() {
+            stage_slots.push(0);
+            si2 += 1;
+        }
+        let mut sj: usize = 0;
+        while sj < stages.len() {
+            let stj: OptIterStage = stages[sj].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                if stj.args.len() != 1 {
+                    return Err(err(format!("'{}' erwartet genau 1 argument", stj.method)));
+                }
+                let a0: crate::ast::Expr = stj.args[0].clone();
+                let pmark: usize = self.pending.len();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                let aty: Ty = TExpr::ty_of(&av);
+                if aty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{}' argument muss usize/i32 sein (ist '{}', in fn '{}')",
+                        stj.method, Ty::name(aty), self.name
+                    )));
+                }
+                let apre: Vec<TStmt> = self.take_pending_from(pmark);
+                let mut ai: usize = 0;
+                while ai < apre.len() {
+                    let ast0: TStmt = apre[ai].clone();
+                    stmts.push(ast0);
+                    ai += 1;
+                }
+                let cslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(av),
+                });
+                stage_slots[sj] = cslot;
+                if stj.method == "step_by" {
+                    let zc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(zc),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+            }
+            sj += 1;
+        }
+        let tag_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let item_base: u32 = self.next_slot;
+        let rn_n: usize = root_slots.len();
+        self.next_slot += rn_n as u32;
+        let mut rn_i: usize = 0;
+        while rn_i < rn_n {
+            let rn_t: Ty = root_slots[rn_i];
+            self.locals.push(rn_t);
+            rn_i += 1;
+        }
+        stmts.push(TStmt::Assign {
+            slot: tag_slot,
+            value: Box::new(TExpr::FieldGet {
+                base: obase,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        });
+        let mut rn_j: usize = 0;
+        while rn_j < rn_n {
+            let rn_tj: Ty = root_slots[rn_j];
+            stmts.push(TStmt::Assign {
+                slot: item_base + rn_j as u32,
+                value: Box::new(zero_texpr(rn_tj)),
+            });
+            rn_j += 1;
+        }
+        let tag_eq: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut load_then: Vec<TStmt> = Vec::new();
+        let mut rn_k: usize = 0;
+        while rn_k < rn_n {
+            let rn_tk: Ty = root_slots[rn_k];
+            load_then.push(TStmt::Assign {
+                slot: item_base + rn_k as u32,
+                value: Box::new(TExpr::Var {
+                    slot: root_base + rn_k as u32,
+                    ty: rn_tk,
+                }),
+            });
+            rn_k += 1;
+        }
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(tag_eq),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: load_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut cur_base: u32 = item_base;
+        let mut cur_slots: Vec<Ty> = root_slots.clone();
+        let mut cur_ty: Ty = root.ty;
+        let mut cur_kind: CompositeId = root_kind;
+        let mut cur_hint: usize = root_hint;
+        let mut cur_named: String = String::new();
+        if let CompositeId::Struct(si0) = root_kind {
+            cur_named = self.struct_name_idx(si0);
+        }
+        if let CompositeId::Enum(ei0) = root_kind {
+            cur_named = self.enum_name_idx(ei0);
+        }
+        let mut idx: usize = 0;
+        while idx < stages.len() {
+            let st: OptIterStage = stages[idx].clone();
+            let sm: String = st.method.clone();
+            let sa: Vec<crate::ast::Expr> = st.args.clone();
+            if sm == "take" || sm == "skip" {
+                let cslot2: u32 = stage_slots[idx];
+                let mut cop: BinOp = BinOp::Eq;
+                if sm == "skip" {
+                    cop = BinOp::Ne;
+                }
+                let cond: TExpr = TExpr::Bin {
+                    op: cop,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var {
+                        slot: cslot2,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                let mut tb: Vec<TStmt> = Vec::new();
+                tb.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            if sm == "rev" || sm == "copied" || sm == "cloned" || sm == "step_by" {
+                idx += 1;
+                continue;
+            }
+            if sm == "map" {
+                let sid: u32 = self.opt_named_stage_target_id(&sa, &sm, &cur_named);
+                if sid == 0xFFFF_FFFF {
+                    return Err(err(format!(
+                        "{ctx}: map-zieltyp nicht erkannt (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let guard: TExpr =
+                    self.opt_iter_named_map_guard(&stages, &stage_slots, idx, tag_slot);
+                let mut ob: u32 = 0;
+                let mut osl: Vec<Ty> = Vec::new();
+                let blk: Vec<TStmt> = self.opt_iter_named_map_block(
+                    &sa, sid, cur_ty, cur_base, &cur_slots, cur_kind, cur_hint,
+                    &mut ob, &mut osl, ctx,
+                )?;
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = ob;
+                cur_slots = osl;
+                self.opt_named_target_meta(
+                    sid, &mut cur_kind, &mut cur_ty, &mut cur_hint,
+                );
+                cur_named = self.named_name(sid);
+                idx += 1;
+                continue;
+            }
+            if sm == "filter_map" {
+                let sid: u32 = self.opt_named_stage_target_id(&sa, &sm, &cur_named);
+                if sid == 0xFFFF_FFFF {
+                    return Err(err(format!(
+                        "{ctx}: filter_map-zieltyp nicht erkannt (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let guard: TExpr =
+                    self.opt_iter_named_map_guard(&stages, &stage_slots, idx, tag_slot);
+                let mut ob: u32 = 0;
+                let mut osl: Vec<Ty> = Vec::new();
+                let blk: Vec<TStmt> = self.opt_iter_named_filter_map_block(
+                    &sa, sid, tag_slot, cur_ty, cur_base, &cur_slots, cur_kind, cur_hint,
+                    &mut ob, &mut osl, ctx,
+                )?;
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = ob;
+                cur_slots = osl;
+                self.opt_named_target_meta(
+                    sid, &mut cur_kind, &mut cur_ty, &mut cur_hint,
+                );
+                cur_named = self.named_name(sid);
+                idx += 1;
+                continue;
+            }
+            if sm == "filter" || sm == "take_while" || sm == "skip_while" {
+                if sa.len() != 1 {
+                    return Err(err(format!("'{sm}' erwartet genau 1 closure")));
+                }
+                let cur_item: OptIterItem = OptIterItem {
+                    single: false,
+                    ty: cur_ty,
+                    base: cur_base,
+                    slots: cur_slots.clone(),
+                    kind: cur_kind,
+                    env_hint: cur_hint,
+                };
+                let c0: crate::ast::Expr = sa[0].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &sm)?;
+                if sv.ty != Ty::Bool {
+                    return Err(err(format!(
+                        "'{sm}'-closure muss bool liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let sv_val: TExpr = sv.val;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eq2: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eq2;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(be),
+                    };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let mut drop_cond: TExpr = sv_val;
+                if sm == "take_while" {
+                    let pv0: TExpr = drop_cond;
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv0),
+                    };
+                }
+                if sm == "filter" {
+                    let pv1: TExpr = drop_cond;
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv1),
+                    };
+                }
+                let mut inner_then: Vec<TStmt> = Vec::new();
+                inner_then.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(drop_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: inner_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = sv_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            return Ok(false);
+        }
+        let want_named: String = self.named_name(id);
+        if cur_named != want_named {
+            return Err(err(format!(
+                "{ctx}: collect-zieltyp '{}' passt nicht zu '{}' (in fn '{}')",
+                want_named, cur_named, self.name
+            )));
+        }
+        let fin_n: usize = cur_slots.len();
+        let mut stride: u32 = 0;
+        let mut sli: usize = 0;
+        while sli < fin_n {
+            let st_i: Ty = cur_slots[sli];
+            stride = stride + elem_bytes(st_i) as u32;
+            sli += 1;
+        }
+        let offs: Vec<u32> = self.named_offs_ok(id, &ctx)?;
+        let mut si3: usize = 0;
+        while si3 < stmts.len() {
+            let st0: TStmt = stmts[si3].clone();
+            self.pending.push(st0);
+            si3 += 1;
+        }
+        let cap_e: crate::ast::Expr = crate::ast::Expr::IntLit {
+            value: 1,
+            suffix: Ty::Unit,
+        };
+        let cap_id: u32 = self.px_ast(cap_e);
+        let vvals: Vec<TExpr> = self.vec_construction_stride(stride, cap_id, ctx)?;
+        self.pending.push(TStmt::InitGroup {
+            base,
+            values: vvals,
+        });
+        let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
+        let mut ki: usize = 0;
+        while ki < fin_n {
+            let off_k: u32 = offs[ki];
+            let ty_k: Ty = cur_slots[ki];
+            elems.push((
+                off_k,
+                ty_k,
+                TExpr::Var {
+                    slot: cur_base + ki as u32,
+                    ty: ty_k,
+                },
+            ));
+            ki += 1;
+        }
+        let scratch: u32 = self.alloc_scratch2();
+        let push_st: TStmt = TStmt::VecPushComp {
+            base,
+            elems,
+            stride,
+            scratch,
+        };
+        let pcond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var {
+                slot: tag_slot,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        self.pending.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(pcond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: vec![push_st],
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        Ok(true)
+    }
+
+    fn opt_iter_root_item(&mut self, eidx: usize, base: u32) -> Result<OptIterItem, TError> {
+        let enm: String = self.enum_name_idx(eidx);
+        if !enm.starts_with("__opt_") {
+            return Err(err(format!(
+                "Option::iter: '{}' ist keine Option (in fn '{}')",
+                enm, self.name
+            )));
+        }
+        let sfx: String = enm[6..].to_string();
+        if sfx == "String" {
+            let mut slots: Vec<Ty> = Vec::new();
+            slots.push(Ty::I32);
+            slots.push(Ty::I32);
+            return Ok(OptIterItem {
+                single: false,
+                ty: Ty::Str,
+                base: base + 1,
+                slots,
+                kind: CompositeId::Str,
+                env_hint: 0,
+            });
+        }
+        if sfx == "i32" || sfx == "i64" || sfx == "f32" || sfx == "f64" || sfx == "bool" {
+            let mut et: Ty = Ty::I32;
+            if sfx == "i64" {
+                et = Ty::I64;
+            }
+            if sfx == "f32" {
+                et = Ty::F32;
+            }
+            if sfx == "f64" {
+                et = Ty::F64;
+            }
+            if sfx == "bool" {
+                et = Ty::Bool;
+            }
+            let mut sl: Vec<Ty> = Vec::new();
+            sl.push(et);
+            return Ok(OptIterItem {
+                single: true,
+                ty: et,
+                base: base + 1,
+                slots: sl,
+                kind: CompositeId::Enum(eidx),
+                env_hint: 0,
+            });
+        }
+        let nid_opt: Option<u32> = self.named_id(&sfx);
+        if let Some(nid) = nid_opt {
+            if nid & NAMED_ENUM_BIT != 0 {
+                let pei: usize = (nid & !NAMED_ENUM_BIT) as usize;
+                let pslots: Vec<Ty> = self.enum_slots_idx(pei);
+                if pslots.len() == 1 {
+                    let p0: Ty = pslots[0];
+                    return Ok(OptIterItem {
+                        single: true,
+                        ty: p0,
+                        base: base + 1,
+                        slots: pslots,
+                        kind: CompositeId::Enum(pei),
+                        env_hint: 1 + pei,
+                    });
+                }
+                return Ok(OptIterItem {
+                    single: false,
+                    ty: Ty::I32,
+                    base: base + 1,
+                    slots: pslots,
+                    kind: CompositeId::Enum(pei),
+                    env_hint: 0,
+                });
+            }
+            let si: usize = nid as usize;
+            let pslots2: Vec<Ty> = self.struct_slots_idx(si);
+            return Ok(OptIterItem {
+                single: false,
+                ty: Ty::I32,
+                base: base + 1,
+                slots: pslots2,
+                kind: CompositeId::Struct(si),
+                env_hint: 0,
+            });
+        }
+        Err(err(format!(
+            "Option::iter: payload-typ '{}' nicht unterstuetzt (in fn '{}')",
+            sfx, self.name
+        )))
+    }
+
+    fn opt_iter_closure_eval(
+        &mut self,
+        item: &OptIterItem,
+        clo: &crate::ast::Expr,
+        expected: Option<Ty>,
+        ctx: &str,
+    ) -> Result<OptIterEval, TError> {
+        let cp: ClosureParts = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err(format!(
+                "{ctx}: Option::iter-closure mit genau 1 parameter erwartet"
+            )));
+        }
+        let pname: String = cp.params[0].clone();
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bound: bool = self.opt_iter_bind_param(item, &pname);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let val: TExpr = self.infer(&tail_ast, expected)?;
+        let ty: Ty = TExpr::ty_of(&val);
+        let pst: Vec<TStmt> = self.take_pending_from(pmark);
+        let mut pi: usize = 0;
+        while pi < pst.len() {
+            let st1: TStmt = pst[pi].clone();
+            pre.push(st1);
+            pi += 1;
+        }
+        self.env_restore(emark);
+        Ok(OptIterEval { pre, val, ty })
+    }
+
+    fn opt_iter_closure2_eval(
+        &mut self,
+        item: &OptIterItem,
+        acc_slot: u32,
+        acc_ty: Ty,
+        clo: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<OptIterEval, TError> {
+        let cp: ClosureParts = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err(format!(
+                "{ctx}: Option::iter-closure mit genau 2 parametern erwartet"
+            )));
+        }
+        let p0: String = cp.params[0].clone();
+        let p1: String = cp.params[1].clone();
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        if !p0.is_empty() && p0 != "_" {
+            self.env_define(
+                p0.clone(),
+                VarEntry::Single {
+                    idx: acc_slot,
+                    ty: acc_ty,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+        }
+        let _bound: bool = self.opt_iter_bind_param(item, &p1);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let val: TExpr = self.infer(&tail_ast, Some(acc_ty))?;
+        let ty: Ty = TExpr::ty_of(&val);
+        let pst: Vec<TStmt> = self.take_pending_from(pmark);
+        let mut pi: usize = 0;
+        while pi < pst.len() {
+            let st1: TStmt = pst[pi].clone();
+            pre.push(st1);
+            pi += 1;
+        }
+        self.env_restore(emark);
+        Ok(OptIterEval { pre, val, ty })
+    }
+
+    fn opt_iter_filter_map_eval(
+        &mut self,
+        item: &OptIterItem,
+        clo: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<OptIterFM, TError> {
+        let cp: ClosureParts = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err(format!(
+                "'{ctx}'-closure mit genau 1 parameter erwartet (in fn '{}')",
+                self.name
+            )));
+        }
+        let pn: String = cp.params[0].clone();
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bp: bool = self.opt_iter_bind_param(item, &pn);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut btag: u32 = 0;
+        let mut bval: u32 = 0;
+        let mut bty: Ty = Ty::Unit;
+        let hit: bool =
+            self.opt_materialize_scalar(&body_ast, None, &mut btag, &mut bval, &mut bty)?;
+        let bpre: Vec<TStmt> = self.take_pending_from(pmark);
+        self.env_restore(emark);
+        if !hit {
+            return Err(err(format!(
+                "'{ctx}'-closure muss Option<skalar> liefern (in fn '{}')",
+                self.name
+            )));
+        }
+        let bscalar: bool = scalar_opt_ty(bty);
+        if !bscalar {
+            return Err(err(format!(
+                "'{ctx}'-ergebnis-typ '{}' nicht unterstuetzt (nur skalar, in fn '{}')",
+                Ty::name(bty), self.name
+            )));
+        }
+        Ok(OptIterFM {
+            pre: bpre,
+            tag: btag,
+            val: bval,
+            ty: bty,
+        })
+    }
+
+    fn opt_iter_empty_val(&self, term: &str, ty: Ty) -> TExpr {
+        if term == "sum" {
+            return zero_texpr(ty);
+        }
+        if term == "any" {
+            return TExpr::BoolLit(false);
+        }
+        if term == "all" {
+            return TExpr::BoolLit(true);
+        }
+        TExpr::IntLit(Ty::I32, 0)
+    }
+
+    fn opt_iter_eval_stages(
+        &mut self,
+        stages: &Vec<OptIterStage>,
+        idx: usize,
+        item: &OptIterItem,
+        term: &str,
+        targs: &Vec<crate::ast::Expr>,
+        acc_slot: u32,
+        acc_ty: Ty,
+        stage_slots: &Vec<u32>,
+    ) -> Result<OptIterEval, TError> {
+        if idx >= stages.len() {
+            if term == "count" {
+                if !targs.is_empty() {
+                    return Err(err("'count' erwartet keine argumente"));
+                }
+                let ep: Vec<TStmt> = Vec::new();
+                return Ok(OptIterEval {
+                    pre: ep,
+                    val: TExpr::IntLit(Ty::I32, 1),
+                    ty: Ty::I32,
+                });
+            }
+            if term == "fold" {
+                if targs.len() != 2 {
+                    return Err(err("'fold' erwartet genau 2 argumente"));
+                }
+                let c0: crate::ast::Expr = targs[1].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure2_eval(item, acc_slot, acc_ty, &c0, "fold")?;
+                if sv.ty != acc_ty {
+                    return Err(err(format!(
+                        "'fold'-closure liefert '{}', akku ist '{}' (in fn '{}')",
+                        Ty::name(sv.ty), Ty::name(acc_ty), self.name
+                    )));
+                }
+                let sval: TExpr = sv.val;
+                let mut fpre: Vec<TStmt> = sv.pre;
+                fpre.push(TStmt::Assign {
+                    slot: acc_slot,
+                    value: Box::new(sval),
+                });
+                return Ok(OptIterEval {
+                    pre: fpre,
+                    val: TExpr::Var { slot: acc_slot, ty: acc_ty },
+                    ty: acc_ty,
+                });
+            }
+            if term == "sum" {
+                if !targs.is_empty() {
+                    return Err(err("'sum' erwartet keine argumente"));
+                }
+                let it: Ty = item.ty;
+                let num: bool = it == Ty::I32 || it == Ty::I64 || it == Ty::F32 || it == Ty::F64;
+                if !item.single || !num {
+                    return Err(err(format!(
+                        "Option::iter().sum(): element-typ '{}' ist nicht numerisch (in fn '{}')",
+                        Ty::name(it), self.name
+                    )));
+                }
+                let ep: Vec<TStmt> = Vec::new();
+                return Ok(OptIterEval {
+                    pre: ep,
+                    val: TExpr::Var { slot: item.base, ty: it },
+                    ty: it,
+                });
+            }
+            if term == "any" || term == "all" {
+                if targs.len() != 1 {
+                    return Err(err(format!("'{term}' erwartet genau 1 closure")));
+                }
+                let c0: crate::ast::Expr = targs[0].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(item, &c0, Some(Ty::Bool), term)?;
+                if sv.ty != Ty::Bool {
+                    return Err(err(format!(
+                        "'{term}'-closure muss bool liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+                return Ok(OptIterEval {
+                    pre: sv.pre,
+                    val: sv.val,
+                    ty: Ty::Bool,
+                });
+            }
+            return Err(err("Option::iter: unbekannte terminale operation"));
+        }
+        let stage: OptIterStage = stages[idx].clone();
+        let sm: String = stage.method.clone();
+        let sa: Vec<crate::ast::Expr> = stage.args.clone();
+        if sm == "rev" || sm == "copied" || sm == "cloned" {
+            if !sa.is_empty() {
+                return Err(err(format!("'{sm}' erwartet keine argumente")));
+            }
+            return self.opt_iter_eval_stages(stages, idx + 1, item, term, targs, acc_slot, acc_ty, stage_slots);
+        }
+        if sm == "take" || sm == "skip" {
+            if sa.len() != 1 {
+                return Err(err(format!("'{sm}' erwartet genau 1 argument")));
+            }
+            let cslot: u32 = stage_slots[idx];
+            let rest: OptIterEval =
+                self.opt_iter_eval_stages(stages, idx + 1, item, term, targs, acc_slot, acc_ty, stage_slots)?;
+            let rty: Ty = rest.ty;
+            let rval: TExpr = rest.val;
+            let rpre: Vec<TStmt> = rest.pre;
+            let mut defv: TExpr = self.opt_iter_empty_val(term, rty);
+            if term == "fold" {
+                defv = TExpr::Var { slot: acc_slot, ty: rty };
+            }
+            let mut cop: BinOp = BinOp::Ne;
+            if sm == "skip" {
+                cop = BinOp::Eq;
+            }
+            let cond: TExpr = TExpr::Bin {
+                op: cop,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            };
+            let ife: TExpr = TExpr::If {
+                cond: Box::new(cond),
+                ty: rty,
+                blocks: Box::new(IfPl::One {
+                    then_block: rpre,
+                    then_val: Box::new(rval),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(defv),
+                    else_has: true,
+                }),
+            };
+            let ep: Vec<TStmt> = Vec::new();
+            return Ok(OptIterEval {
+                pre: ep,
+                val: ife,
+                ty: rty,
+            });
+        }
+        if sm == "step_by" {
+            if sa.len() != 1 {
+                return Err(err("'step_by' erwartet genau 1 argument"));
+            }
+            return self.opt_iter_eval_stages(stages, idx + 1, item, term, targs, acc_slot, acc_ty, stage_slots);
+        }
+        if sm == "take_while" || sm == "skip_while" {
+            if sa.len() != 1 {
+                return Err(err(format!("'{sm}' erwartet genau 1 closure")));
+            }
+            let c0: crate::ast::Expr = sa[0].clone();
+            let sv: OptIterEval =
+                self.opt_iter_closure_eval(item, &c0, Some(Ty::Bool), &sm)?;
+            if sv.ty != Ty::Bool {
+                return Err(err(format!(
+                    "'{sm}'-closure muss bool liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let sv_pre: Vec<TStmt> = sv.pre;
+            let sv_val: TExpr = sv.val;
+            let rest: OptIterEval =
+                self.opt_iter_eval_stages(stages, idx + 1, item, term, targs, acc_slot, acc_ty, stage_slots)?;
+            let rty: Ty = rest.ty;
+            let rval: TExpr = rest.val;
+            let rpre: Vec<TStmt> = rest.pre;
+            let mut defv: TExpr = self.opt_iter_empty_val(term, rty);
+            if term == "fold" {
+                defv = TExpr::Var { slot: acc_slot, ty: rty };
+            }
+            let mut keep: TExpr = sv_val;
+            if sm == "skip_while" {
+                keep = TExpr::Unary {
+                    op: UnOp::Not,
+                    ty: Ty::Bool,
+                    expr: Box::new(keep),
+                };
+            }
+            let mut have_b: bool = false;
+            let mut b_expr: TExpr = TExpr::Unit;
+            let mut j: usize = idx + 1;
+            while j < stages.len() {
+                let stj: OptIterStage = stages[j].clone();
+                if stj.method == "take" {
+                    let cj: u32 = stage_slots[j];
+                    let term_e: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    if have_b {
+                        let prev: TExpr = b_expr;
+                        b_expr = TExpr::Bin {
+                            op: BinOp::Or,
+                            ty: Ty::Bool,
+                            operand: Ty::Bool,
+                            lhs: Box::new(prev),
+                            rhs: Box::new(term_e),
+                        };
+                    } else {
+                        b_expr = term_e;
+                        have_b = true;
+                    }
+                }
+                j += 1;
+            }
+            if have_b {
+                let be0: TExpr = b_expr;
+                let not_b: TExpr = TExpr::Unary {
+                    op: UnOp::Not,
+                    ty: Ty::Bool,
+                    expr: Box::new(be0),
+                };
+                let mut gated_pre: Vec<TStmt> = Vec::new();
+                gated_pre.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(not_b.clone()),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sv_pre,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let cond2: TExpr = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(not_b),
+                    rhs: Box::new(keep),
+                };
+                let ife: TExpr = TExpr::If {
+                    cond: Box::new(cond2),
+                    ty: rty,
+                    blocks: Box::new(IfPl::One {
+                        then_block: rpre,
+                        then_val: Box::new(rval),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(defv),
+                        else_has: true,
+                    }),
+                };
+                return Ok(OptIterEval {
+                    pre: gated_pre,
+                    val: ife,
+                    ty: rty,
+                });
+            }
+            let ife: TExpr = TExpr::If {
+                cond: Box::new(keep),
+                ty: rty,
+                blocks: Box::new(IfPl::One {
+                    then_block: rpre,
+                    then_val: Box::new(rval),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(defv),
+                    else_has: true,
+                }),
+            };
+            return Ok(OptIterEval {
+                pre: sv_pre,
+                val: ife,
+                ty: rty,
+            });
+        }
+        if sm == "filter_map" {
+            if sa.len() != 1 {
+                return Err(err("'filter_map' erwartet genau 1 closure"));
+            }
+            let c0: crate::ast::Expr = sa[0].clone();
+            let fm: OptIterFM = self.opt_iter_filter_map_eval(item, &c0, "filter_map")?;
+            let fm_ty: Ty = fm.ty;
+            let fm_tag: u32 = fm.tag;
+            let fm_val: u32 = fm.val;
+            let fm_pre: Vec<TStmt> = fm.pre;
+            let nslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(fm_ty);
+            let mut nsl: Vec<Ty> = Vec::new();
+            nsl.push(fm_ty);
+            let next_item: OptIterItem = OptIterItem {
+                single: true,
+                ty: fm_ty,
+                base: nslot,
+                slots: nsl,
+                kind: CompositeId::Enum(0),
+                env_hint: 0,
+            };
+            let rest: OptIterEval =
+                self.opt_iter_eval_stages(stages, idx + 1, &next_item, term, targs, acc_slot, acc_ty, stage_slots)?;
+            let rty: Ty = rest.ty;
+            let rval: TExpr = rest.val;
+            let rpre: Vec<TStmt> = rest.pre;
+            let mut defv: TExpr = self.opt_iter_empty_val(term, rty);
+            if term == "fold" {
+                defv = TExpr::Var { slot: acc_slot, ty: rty };
+            }
+            let mut tb: Vec<TStmt> = Vec::new();
+            tb.push(TStmt::Assign {
+                slot: nslot,
+                value: Box::new(TExpr::Var { slot: fm_val, ty: fm_ty }),
+            });
+            let mut ri: usize = 0;
+            while ri < rpre.len() {
+                let st0: TStmt = rpre[ri].clone();
+                tb.push(st0);
+                ri += 1;
+            }
+            let tag_cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: fm_tag, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            let mut have_b: bool = false;
+            let mut b_expr: TExpr = TExpr::Unit;
+            let mut j: usize = idx + 1;
+            while j < stages.len() {
+                let stj: OptIterStage = stages[j].clone();
+                if stj.method == "take" {
+                    let cj: u32 = stage_slots[j];
+                    let term_e: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    if have_b {
+                        let prev: TExpr = b_expr;
+                        b_expr = TExpr::Bin {
+                            op: BinOp::Or,
+                            ty: Ty::Bool,
+                            operand: Ty::Bool,
+                            lhs: Box::new(prev),
+                            rhs: Box::new(term_e),
+                        };
+                    } else {
+                        b_expr = term_e;
+                        have_b = true;
+                    }
+                }
+                j += 1;
+            }
+            if have_b {
+                let be0: TExpr = b_expr;
+                let not_b: TExpr = TExpr::Unary {
+                    op: UnOp::Not,
+                    ty: Ty::Bool,
+                    expr: Box::new(be0),
+                };
+                let mut gated_pre: Vec<TStmt> = Vec::new();
+                gated_pre.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(not_b.clone()),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: fm_pre,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let cond2: TExpr = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(not_b),
+                    rhs: Box::new(tag_cond),
+                };
+                let ife: TExpr = TExpr::If {
+                    cond: Box::new(cond2),
+                    ty: rty,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(rval),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(defv),
+                        else_has: true,
+                    }),
+                };
+                return Ok(OptIterEval {
+                    pre: gated_pre,
+                    val: ife,
+                    ty: rty,
+                });
+            }
+            let ife: TExpr = TExpr::If {
+                cond: Box::new(tag_cond),
+                ty: rty,
+                blocks: Box::new(IfPl::One {
+                    then_block: tb,
+                    then_val: Box::new(rval),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(defv),
+                    else_has: true,
+                }),
+            };
+            return Ok(OptIterEval {
+                pre: fm_pre,
+                val: ife,
+                ty: rty,
+            });
+        }
+        if sm == "map" {
+            if sa.len() != 1 {
+                return Err(err("'map' erwartet genau 1 closure"));
+            }
+            let c0: crate::ast::Expr = sa[0].clone();
+            let sv: OptIterEval = self.opt_iter_closure_eval(item, &c0, None, "map")?;
+            let mt: Ty = sv.ty;
+            let sc: bool = mt == Ty::I32 || mt == Ty::I64 || mt == Ty::F32 || mt == Ty::F64 || mt == Ty::Bool;
+            if !sc {
+                return Err(err(format!(
+                    "Option::iter().map(): ergebnis-typ '{}' nicht unterstuetzt (nur skalar, in fn '{}')",
+                    Ty::name(mt), self.name
+                )));
+            }
+            let tmp: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(mt);
+            let mut nsl: Vec<Ty> = Vec::new();
+            nsl.push(mt);
+            let next_item: OptIterItem = OptIterItem {
+                single: true,
+                ty: mt,
+                base: tmp,
+                slots: nsl,
+                kind: CompositeId::Enum(0),
+                env_hint: 0,
+            };
+            let rest: OptIterEval =
+                self.opt_iter_eval_stages(stages, idx + 1, &next_item, term, targs, acc_slot, acc_ty, stage_slots)?;
+            let mut out_pre: Vec<TStmt> = sv.pre;
+            let mv: TExpr = sv.val;
+            out_pre.push(TStmt::Assign {
+                slot: tmp,
+                value: Box::new(mv),
+            });
+            let mut ri: usize = 0;
+            while ri < rest.pre.len() {
+                let st0: TStmt = rest.pre[ri].clone();
+                out_pre.push(st0);
+                ri += 1;
+            }
+            return Ok(OptIterEval {
+                pre: out_pre,
+                val: rest.val,
+                ty: rest.ty,
+            });
+        }
+        if sm == "filter" {
+            if sa.len() != 1 {
+                return Err(err("'filter' erwartet genau 1 closure"));
+            }
+            let c0: crate::ast::Expr = sa[0].clone();
+            let sv: OptIterEval =
+                self.opt_iter_closure_eval(item, &c0, Some(Ty::Bool), "filter")?;
+            if sv.ty != Ty::Bool {
+                return Err(err(format!(
+                    "'filter'-closure muss bool liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let rest: OptIterEval =
+                self.opt_iter_eval_stages(stages, idx + 1, item, term, targs, acc_slot, acc_ty, stage_slots)?;
+            let rty: Ty = rest.ty;
+            let rval: TExpr = rest.val;
+            let rpre: Vec<TStmt> = rest.pre;
+            let pval: TExpr = sv.val;
+            let mut defv: TExpr = self.opt_iter_empty_val(term, rty);
+            if term == "fold" {
+                defv = TExpr::Var { slot: acc_slot, ty: rty };
+            }
+            let ife: TExpr = TExpr::If {
+                cond: Box::new(pval),
+                ty: rty,
+                blocks: Box::new(IfPl::One {
+                    then_block: rpre,
+                    then_val: Box::new(rval),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(defv),
+                    else_has: true,
+                }),
+            };
+            return Ok(OptIterEval {
+                pre: sv.pre,
+                val: ife,
+                ty: rty,
+            });
+        }
+        Err(err(format!("Option::iter: adapter '{sm}' nicht unterstuetzt")))
+    }
+
+    fn opt_iter_peel_chain(
+        &self,
+        e: &crate::ast::Expr,
+        term_out: &mut String,
+        targs_out: &mut Vec<crate::ast::Expr>,
+        stages_out: &mut Vec<OptIterStage>,
+        var_out: &mut String,
+    ) -> bool {
+        let mut term: String = String::from("\u{1}");
+        if let crate::ast::Expr::Chain { method, .. } = e {
+            if method == "sum" || method == "count" || method == "any" || method == "all"
+                || method == "fold" || method == "next" || method == "last"
+                || method == "collect" || method == "min" || method == "max"
+                || method == "find" || method == "position" || method == "rposition"
+                || method == "min_by" || method == "max_by"
+                || method == "min_by_key" || method == "max_by_key"
+                || method == "find_map"
+            {
+                term = method.clone();
+            }
+        }
+        if term == "\u{1}" {
+            return false;
+        }
+        *term_out = term;
+        let mut stages_rev: Vec<OptIterStage> = Vec::new();
+        let mut cur: crate::ast::Expr = e.clone();
+        let mut first: bool = true;
+        loop {
+            let cur_v: crate::ast::Expr = cur.clone();
+            if let crate::ast::Expr::Chain { recv, method, args } = &cur_v {
+                if first {
+                    first = false;
+                    *targs_out = args.clone();
+                    let inner: crate::ast::Expr = self.ast_of(*recv);
+                    cur = inner;
+                } else {
+                    if *method != "map" && *method != "filter" && *method != "rev"
+                        && *method != "copied" && *method != "cloned"
+                        && *method != "take" && *method != "skip"
+                        && *method != "filter_map"
+                        && *method != "take_while" && *method != "skip_while"
+                        && *method != "step_by"
+                    {
+                        return false;
+                    }
+                    stages_rev.push(OptIterStage { method: method.clone(), args: args.clone() });
+                    let inner2: crate::ast::Expr = self.ast_of(*recv);
+                    cur = inner2;
+                }
+            } else if let crate::ast::Expr::MethodCall { var: v0, method, args } = &cur_v {
+                if (*method == "iter" || *method == "into_iter" || *method == "iter_mut")
+                    && args.is_empty()
+                {
+                    if let Some((_b0, CompositeId::Enum(ei0))) = self.env_multi(v0) {
+                        if self.enum_name_idx(ei0).starts_with("__opt_") {
+                            let mut si: usize = stages_rev.len();
+                            while si > 0 {
+                                si -= 1;
+                                stages_out.push(stages_rev[si].clone());
+                            }
+                            *var_out = v0.clone();
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    fn opt_iter_chain_is_next(&self, e: &crate::ast::Expr) -> bool {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return false;
+        }
+        term == "next" || term == "last" || term == "min" || term == "max"
+            || term == "find" || term == "position" || term == "rposition"
+            || term == "min_by" || term == "max_by"
+            || term == "min_by_key" || term == "max_by_key"
+            || term == "find_map"
+    }
+
+    fn opt_marm_value_owned(&self, arm: &crate::ast::MArm) -> crate::ast::Expr {
+        if let Some(v) = &arm.val {
+            return v.clone();
+        }
+        let fb: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        self.str_tail_expr_owned(&arm.body, &fb)
+    }
+
+    fn opt_named_marm_value_matches_map(
+        &self,
+        arm: &crate::ast::MArm,
+        named: &str,
+        pname: &str,
+    ) -> bool {
+        let v0: crate::ast::Expr = self.opt_marm_value_owned(arm);
+        let mut bad: bool = false;
+        if let crate::ast::Expr::Unreachable = &v0 {
+            bad = true;
+        }
+        if bad {
+            return false;
+        }
+        if self.opt_named_map_body_matches(&v0, named, pname) {
+            return true;
+        }
+        if !arm.at_bind.is_empty() {
+            let ab: String = arm.at_bind.clone();
+            return self.opt_named_map_body_matches(&v0, named, &ab);
+        }
+        false
+    }
+
+    fn opt_named_marm_value_matches_opt(
+        &self,
+        arm: &crate::ast::MArm,
+        named: &str,
+        pname: &str,
+    ) -> bool {
+        let v0: crate::ast::Expr = self.opt_marm_value_owned(arm);
+        let mut bad: bool = false;
+        if let crate::ast::Expr::Unreachable = &v0 {
+            bad = true;
+        }
+        if bad {
+            return false;
+        }
+        if self.opt_named_option_expr_matches(&v0, named, pname) {
+            return true;
+        }
+        if !arm.at_bind.is_empty() {
+            let ab: String = arm.at_bind.clone();
+            return self.opt_named_option_expr_matches(&v0, named, &ab);
+        }
+        false
+    }
+
+    fn opt_iter_named_term_typename(&self, e: &crate::ast::Expr) -> String {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "copied" || method == "cloned") && args.is_empty() {
+                let inner: crate::ast::Expr = self.ast_of(*recv);
+                return self.opt_iter_named_term_typename(&inner);
+            }
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(var) {
+                    let enm: String = self.enum_name_idx(ei);
+                    if enm.starts_with("__opt_") {
+                        let sfx: String = enm[6..].to_string();
+                        if self.named_id(&sfx).is_some() {
+                            return sfx;
+                        }
+                    }
+                }
+                return String::new();
+            }
+        }
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return String::new();
+        }
+        if term == "find" || term == "find_map" {
+            if targs.len() != 1 {
+                return String::new();
+            }
+        } else if term == "next" || term == "last" || term == "min" || term == "max" {
+            if !targs.is_empty() {
+                return String::new();
+            }
+        } else {
+            return String::new();
+        }
+        let mut enm: String = String::new();
+        let mut have: bool = false;
+        if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            enm = self.enum_name_idx(ei);
+            have = true;
+        }
+        if !have || !enm.starts_with("__opt_") {
+            return String::new();
+        }
+        let mut cur: String = enm[6..].to_string();
+        if self.named_id(&cur).is_none() {
+            return String::new();
+        }
+        let mut si: usize = 0;
+        while si < stages.len() {
+            let st: OptIterStage = stages[si].clone();
+            let sm: String = st.method.clone();
+            if sm != "filter"
+                && sm != "map"
+                && sm != "filter_map"
+                && sm != "take"
+                && sm != "skip"
+                && sm != "rev"
+                && sm != "copied"
+                && sm != "cloned"
+                && sm != "step_by"
+                && sm != "take_while"
+                && sm != "skip_while"
+            {
+                return String::new();
+            }
+            if sm == "map" || sm == "filter_map" {
+                let sid: u32 = self.opt_named_stage_target_id(&st.args, &sm, &cur);
+                if sid == 0xFFFF_FFFF {
+                    return String::new();
+                }
+                cur = self.named_name(sid);
+            }
+            si += 1;
+        }
+        if term == "find_map" {
+            let fid: u32 = self.opt_named_find_map_target_id(&targs, &cur);
+            if fid == 0xFFFF_FFFF {
+                return String::new();
+            }
+            return self.named_name(fid);
+        }
+        if self.named_id(&cur).is_none() {
+            return String::new();
+        }
+        cur
+    }
+
+    fn opt_iter_named_term_temp(
+        &mut self,
+        e: &crate::ast::Expr,
+        want: &str,
+        ctx: &str,
+        tag_out: &mut u32,
+        base_out: &mut u32,
+    ) -> Result<bool, TError> {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "copied" || method == "cloned") && args.is_empty() {
+                let inner: crate::ast::Expr = self.ast_of(*recv);
+                return self.opt_iter_named_term_temp(&inner, want, ctx, tag_out, base_out);
+            }
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                let mut obase: u32 = 0;
+                let mut sfx: String = String::new();
+                let mut have: bool = false;
+                if let Some((b0, CompositeId::Enum(ei))) = self.env_multi(var) {
+                    let enm: String = self.enum_name_idx(ei);
+                    if enm.starts_with("__opt_") {
+                        sfx = enm[6..].to_string();
+                        obase = b0;
+                        have = true;
+                    }
+                }
+                if !have || self.named_id(&sfx).is_none() {
+                    return Ok(false);
+                }
+                if sfx != want {
+                    return Err(err(format!(
+                        "{ctx}: Option-payload '{}' passt nicht zu '{}' (in fn '{}')",
+                        sfx, want, self.name
+                    )));
+                }
+                *tag_out = obase;
+                *base_out = obase + 1;
+                return Ok(true);
+            }
+        }
+        let final_name: String = self.opt_iter_named_term_typename(e);
+        if final_name.is_empty() {
+            return Ok(false);
+        }
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return Ok(false);
+        }
+        if final_name != want {
+            return Err(err(format!(
+                "{ctx}: Option-payload '{}' passt nicht zu '{}' (in fn '{}')",
+                final_name, want, self.name
+            )));
+        }
+        if term == "find_map" && targs.len() != 1 {
+            return Err(err("'find_map' erwartet genau 1 closure"));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            obase = b0;
+            oei = ei;
+            have = true;
+        }
+        if !have {
+            return Ok(false);
+        }
+        let root: OptIterItem = self.opt_iter_root_item(oei, obase)?;
+        let mut root_nm: String = self.enum_name_idx(oei);
+        if !root_nm.starts_with("__opt_") {
+            return Ok(false);
+        }
+        root_nm = root_nm[6..].to_string();
+        let mut root_id: u32 = 0xFFFF_FFFF;
+        if let Some(nid) = self.named_id(&root_nm) {
+            root_id = nid;
+        }
+        if root_id == 0xFFFF_FFFF {
+            return Ok(false);
+        }
+        let root_slots: Vec<Ty> = root.slots.clone();
+        let root_base: u32 = root.base;
+        let mut stage_slots: Vec<u32> = Vec::new();
+        let mut si2: usize = 0;
+        while si2 < stages.len() {
+            stage_slots.push(0);
+            si2 += 1;
+        }
+        let mut sj: usize = 0;
+        while sj < stages.len() {
+            let stj: OptIterStage = stages[sj].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                if stj.args.len() != 1 {
+                    return Err(err(format!("'{}' erwartet genau 1 argument", stj.method)));
+                }
+            }
+            if (stj.method == "filter"
+                || stj.method == "take_while"
+                || stj.method == "skip_while")
+                && stj.args.len() != 1
+            {
+                return Err(err(format!("'{}' erwartet genau 1 closure", stj.method)));
+            }
+            sj += 1;
+        }
+        let mut stmts: Vec<TStmt> = Vec::new();
+        let mut se: usize = 0;
+        while se < stages.len() {
+            let stj: OptIterStage = stages[se].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                let a0: crate::ast::Expr = stj.args[0].clone();
+                let pmark: usize = self.pending.len();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                let aty: Ty = TExpr::ty_of(&av);
+                if aty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{}' argument muss usize/i32 sein (ist '{}', in fn '{}')",
+                        stj.method, Ty::name(aty), self.name
+                    )));
+                }
+                let apre: Vec<TStmt> = self.take_pending_from(pmark);
+                let mut ai: usize = 0;
+                while ai < apre.len() {
+                    let ast0: TStmt = apre[ai].clone();
+                    stmts.push(ast0);
+                    ai += 1;
+                }
+                let cslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(av),
+                });
+                stage_slots[se] = cslot;
+                if stj.method == "step_by" {
+                    let zc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(zc),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+            }
+            se += 1;
+        }
+        let tag_slot: u32 = self.new_i32_slot();
+        let item_base: u32 = self.next_slot;
+        let rn_n: usize = root_slots.len();
+        self.next_slot += rn_n as u32;
+        let mut rn_i: usize = 0;
+        while rn_i < rn_n {
+            let rn_t: Ty = root_slots[rn_i];
+            self.locals.push(rn_t);
+            rn_i += 1;
+        }
+        stmts.push(TStmt::Assign {
+            slot: tag_slot,
+            value: Box::new(TExpr::FieldGet {
+                base: obase,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        });
+        let mut rn_j: usize = 0;
+        while rn_j < rn_n {
+            let rn_tj: Ty = root_slots[rn_j];
+            stmts.push(TStmt::Assign {
+                slot: item_base + rn_j as u32,
+                value: Box::new(zero_texpr(rn_tj)),
+            });
+            rn_j += 1;
+        }
+        let tag_eq: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut load_then: Vec<TStmt> = Vec::new();
+        let mut rn_k: usize = 0;
+        while rn_k < rn_n {
+            let rn_tk: Ty = root_slots[rn_k];
+            load_then.push(TStmt::Assign {
+                slot: item_base + rn_k as u32,
+                value: Box::new(TExpr::Var {
+                    slot: root_base + rn_k as u32,
+                    ty: rn_tk,
+                }),
+            });
+            rn_k += 1;
+        }
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(tag_eq),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: load_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut cur_base: u32 = item_base;
+        let mut cur_slots: Vec<Ty> = root_slots.clone();
+        let mut cur_kind: CompositeId = CompositeId::Enum(0);
+        let mut cur_ty: Ty = Ty::I32;
+        let mut cur_hint: usize = 0;
+        self.opt_named_target_meta(
+            root_id, &mut cur_kind, &mut cur_ty, &mut cur_hint,
+        );
+        let mut cur_named: String = root_nm;
+        let mut idx: usize = 0;
+        while idx < stages.len() {
+            let st: OptIterStage = stages[idx].clone();
+            let sm: String = st.method.clone();
+            let sa: Vec<crate::ast::Expr> = st.args.clone();
+            if sm == "take" || sm == "skip" {
+                let cslot2: u32 = stage_slots[idx];
+                let mut cop: BinOp = BinOp::Eq;
+                if sm == "skip" {
+                    cop = BinOp::Ne;
+                }
+                let cond: TExpr = TExpr::Bin {
+                    op: cop,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var {
+                        slot: cslot2,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                let mut tb: Vec<TStmt> = Vec::new();
+                tb.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            if sm == "rev" || sm == "copied" || sm == "cloned" || sm == "step_by" {
+                idx += 1;
+                continue;
+            }
+            if sm == "map" {
+                let sid: u32 = self.opt_named_stage_target_id(&sa, &sm, &cur_named);
+                if sid == 0xFFFF_FFFF {
+                    return Err(err(format!(
+                        "{ctx}: map-zieltyp nicht erkannt (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let guard: TExpr =
+                    self.opt_iter_named_map_guard(&stages, &stage_slots, idx, tag_slot);
+                let mut ob: u32 = 0;
+                let mut osl: Vec<Ty> = Vec::new();
+                let blk: Vec<TStmt> = self.opt_iter_named_map_block(
+                    &sa, sid, cur_ty, cur_base, &cur_slots, cur_kind, cur_hint,
+                    &mut ob, &mut osl, ctx,
+                )?;
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = ob;
+                cur_slots = osl;
+                self.opt_named_target_meta(
+                    sid, &mut cur_kind, &mut cur_ty, &mut cur_hint,
+                );
+                cur_named = self.named_name(sid);
+                idx += 1;
+                continue;
+            }
+            if sm == "filter_map" {
+                let sid: u32 = self.opt_named_stage_target_id(&sa, &sm, &cur_named);
+                if sid == 0xFFFF_FFFF {
+                    return Err(err(format!(
+                        "{ctx}: filter_map-zieltyp nicht erkannt (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let guard: TExpr =
+                    self.opt_iter_named_map_guard(&stages, &stage_slots, idx, tag_slot);
+                let mut ob: u32 = 0;
+                let mut osl: Vec<Ty> = Vec::new();
+                let blk: Vec<TStmt> = self.opt_iter_named_filter_map_block(
+                    &sa, sid, tag_slot, cur_ty, cur_base, &cur_slots, cur_kind, cur_hint,
+                    &mut ob, &mut osl, ctx,
+                )?;
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = ob;
+                cur_slots = osl;
+                self.opt_named_target_meta(
+                    sid, &mut cur_kind, &mut cur_ty, &mut cur_hint,
+                );
+                cur_named = self.named_name(sid);
+                idx += 1;
+                continue;
+            }
+            if sm == "filter" || sm == "take_while" || sm == "skip_while" {
+                let cur_item: OptIterItem = OptIterItem {
+                    single: false,
+                    ty: cur_ty,
+                    base: cur_base,
+                    slots: cur_slots.clone(),
+                    kind: cur_kind,
+                    env_hint: cur_hint,
+                };
+                let c0: crate::ast::Expr = sa[0].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &sm)?;
+                if sv.ty != Ty::Bool {
+                    return Err(err(format!(
+                        "'{sm}'-closure muss bool liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let sv_val: TExpr = sv.val;
+                let guard: TExpr =
+                    self.opt_iter_named_map_guard(&stages, &stage_slots, idx, tag_slot);
+                let mut drop_cond: TExpr = sv_val;
+                if sm == "take_while" {
+                    let pv0: TExpr = drop_cond;
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv0),
+                    };
+                }
+                if sm == "filter" {
+                    let pv1: TExpr = drop_cond;
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv1),
+                    };
+                }
+                let mut inner_then: Vec<TStmt> = Vec::new();
+                inner_then.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(drop_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: inner_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = sv_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            return Ok(false);
+        }
+        if term == "find" {
+            let cur_item: OptIterItem = OptIterItem {
+                single: false,
+                ty: cur_ty,
+                base: cur_base,
+                slots: cur_slots.clone(),
+                kind: cur_kind,
+                env_hint: cur_hint,
+            };
+            let c0: crate::ast::Expr = targs[0].clone();
+            let sv: OptIterEval =
+                self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), "find")?;
+            if sv.ty != Ty::Bool {
+                return Err(err(format!(
+                    "'find'-closure muss bool liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let sv_pre: Vec<TStmt> = sv.pre;
+            let sv_val: TExpr = sv.val;
+            let ncond: TExpr = TExpr::Unary {
+                op: UnOp::Not,
+                ty: Ty::Bool,
+                expr: Box::new(sv_val),
+            };
+            let mut inner_then: Vec<TStmt> = Vec::new();
+            inner_then.push(TStmt::Assign {
+                slot: tag_slot,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(ncond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: inner_then,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            }));
+            let mut tb: Vec<TStmt> = sv_pre;
+            tb.push(inner_if);
+            let guard: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            stmts.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(guard),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: tb,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        }
+        if term == "find_map" {
+            let sid: u32 = self.opt_named_find_map_target_id(&targs, &cur_named);
+            if sid == 0xFFFF_FFFF {
+                return Ok(false);
+            }
+            let fid_nm: String = self.named_name(sid);
+            if fid_nm != want {
+                return Err(err(format!(
+                    "{ctx}: Option-payload '{}' passt nicht zu '{}' (in fn '{}')",
+                    fid_nm, want, self.name
+                )));
+            }
+            let mut fm_tag: u32 = 0;
+            let mut fm_base: u32 = 0;
+            let fm_stmts: Vec<TStmt> = self.opt_iter_named_find_map_block(
+                &targs, sid, tag_slot, cur_ty, cur_base, &cur_slots, cur_kind, cur_hint,
+                ctx, &mut fm_tag, &mut fm_base,
+            )?;
+            let mut fi: usize = 0;
+            while fi < fm_stmts.len() {
+                let fst: TStmt = fm_stmts[fi].clone();
+                stmts.push(fst);
+                fi += 1;
+            }
+            let mut si4: usize = 0;
+            while si4 < stmts.len() {
+                let st4: TStmt = stmts[si4].clone();
+                self.pending.push(st4);
+                si4 += 1;
+            }
+            *tag_out = fm_tag;
+            *base_out = fm_base;
+            return Ok(true);
+        }
+        if cur_named != want {
+            return Err(err(format!(
+                "{ctx}: Option-payload '{}' passt nicht zu '{}' (in fn '{}')",
+                cur_named, want, self.name
+            )));
+        }
+        let mut si3: usize = 0;
+        while si3 < stmts.len() {
+            let st0: TStmt = stmts[si3].clone();
+            self.pending.push(st0);
+            si3 += 1;
+        }
+        *tag_out = tag_slot;
+        *base_out = cur_base;
+        Ok(true)
+    }
+
+    fn opt_iter_named_term_env(
+        &mut self,
+        e: &crate::ast::Expr,
+        ctx: &str,
+        var_out: &mut String,
+        base_out: &mut u32,
+        eidx_out: &mut usize,
+    ) -> Result<bool, TError> {
+        let tn: String = self.opt_iter_named_term_typename(e);
+        if tn.is_empty() {
+            return Ok(false);
+        }
+        let mut nid: u32 = 0xFFFF_FFFF;
+        if let Some(x) = self.named_id(&tn) {
+            nid = x;
+        }
+        if nid == 0xFFFF_FFFF {
+            return Ok(false);
+        }
+        let nslots: Vec<Ty> = self.named_elem_slots(nid);
+        let n: usize = nslots.len();
+        let mut ntag: u32 = 0;
+        let mut nbase: u32 = 0;
+        if !self.opt_iter_named_term_temp(e, &tn, ctx, &mut ntag, &mut nbase)? {
+            return Ok(false);
+        }
+        let eidx: usize = self.opt_enum_idx(true, &tn, Ty::I32)?;
+        let oslots: Vec<Ty> = self.enum_slots_idx(eidx);
+        if oslots.len() != n + 1 {
+            return Err(err(format!(
+                "{ctx}: interner Option<{tn}>-slot-konflikt (in fn '{}')",
+                self.name
+            )));
+        }
+        let base: u32 = self.next_slot;
+        self.next_slot += oslots.len() as u32;
+        let mut li: usize = 0;
+        while li < oslots.len() {
+            let tl: Ty = oslots[li];
+            self.locals.push(tl);
+            li += 1;
+        }
+        self.pending.push(TStmt::Assign {
+            slot: base,
+            value: Box::new(TExpr::Var { slot: ntag, ty: Ty::I32 }),
+        });
+        let mut j: usize = 0;
+        while j < n {
+            let tj: Ty = nslots[j];
+            self.pending.push(TStmt::Assign {
+                slot: base + 1 + j as u32,
+                value: Box::new(TExpr::Var {
+                    slot: nbase + j as u32,
+                    ty: tj,
+                }),
+            });
+            j += 1;
+        }
+        let vname: String = format!("\u{1}nt{}", base);
+        self.env_define_multi(
+            vname.clone(),
+            base,
+            oslots,
+            false,
+            CompositeId::Enum(eidx),
+        );
+        *var_out = vname;
+        *base_out = base;
+        *eidx_out = eidx;
+        Ok(true)
+    }
+
+    fn opt_named_iter_term_consume(
+        &mut self,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        rc: &crate::ast::Expr,
+        expected: Option<Ty>,
+        ok: &mut bool,
+        out: &mut TExpr,
+    ) -> Result<(), TError> {
+        let tn: String = self.opt_iter_named_term_typename(rc);
+        if tn.is_empty() {
+            return Ok(());
+        }
+        let mut vname: String = String::new();
+        let mut base: u32 = 0;
+        let mut eidx: usize = 0;
+        if !self.opt_iter_named_term_env(rc, "option-terminal", &mut vname, &mut base, &mut eidx)? {
+            return Ok(());
+        }
+        if method == "is_some" || method == "is_none" {
+            if !args.is_empty() {
+                self.env_unbind(&vname);
+                return Err(err(format!("'{method}' erwartet keine argumente")));
+            }
+            if let Some(exp) = expected {
+                if exp != Ty::Bool {
+                    self.env_unbind(&vname);
+                    return Err(err(format!(
+                        "'{method}' ergibt bool, aber '{}' erwartet",
+                        Ty::name(exp)
+                    )));
+                }
+            }
+            let mut want: i64 = 0;
+            if method == "is_some" {
+                want = 1;
+            }
+            *out = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var {
+                    slot: base,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, want)),
+            };
+            self.env_unbind(&vname);
+            *ok = true;
+            return Ok(());
+        }
+        if method == "is_some_and" || method == "is_none_or" {
+            let res: TExpr = self.opt_pred_slots(
+                base,
+                CompositeId::Enum(eidx),
+                method,
+                args,
+                expected,
+            )?;
+            self.env_unbind(&vname);
+            *out = res;
+            *ok = true;
+            return Ok(());
+        }
+        if method == "map_or" || method == "map_or_else" {
+            let mc: crate::ast::Expr = crate::ast::Expr::MethodCall {
+                var: vname.clone(),
+                method: method.to_string(),
+                args: args.clone(),
+            };
+            let rv: TExpr = self.infer(&mc, expected)?;
+            self.env_unbind(&vname);
+            *out = rv;
+            *ok = true;
+            return Ok(());
+        }
+        self.env_unbind(&vname);
+        Ok(())
+    }
+
+    fn opt_named_var_kind_name(&self, v: &str) -> String {
+        if let Some((_b0, k0)) = self.env_multi(v) {
+            match k0 {
+                CompositeId::Struct(si0) => return self.struct_name_idx(si0),
+                CompositeId::Enum(ei0) => return self.enum_name_idx(ei0),
+                _ => {}
+            }
+        }
+        if self.env_has_single(v) {
+            let h0: usize = self.env_enum_hint(v);
+            if h0 > 0 {
+                return self.enum_name_idx(h0 - 1);
+            }
+        }
+        String::new()
+    }
+
+    fn opt_named_map_body_matches(
+        &self,
+        body: &crate::ast::Expr,
+        named: &str,
+        pname: &str,
+    ) -> bool {
+        if let crate::ast::Expr::MatchE { arms, wild, .. } = body {
+            if arms.is_empty() && wild.is_empty() {
+                return false;
+            }
+            let mut ai: usize = 0;
+            while ai < arms.len() {
+                let arm: crate::ast::MArm = arms[ai].clone();
+                if !self.opt_named_marm_value_matches_map(&arm, named, pname) {
+                    return false;
+                }
+                ai += 1;
+            }
+            let mut wi: usize = 0;
+            while wi < wild.len() {
+                let arm: crate::ast::MArm = wild[wi].clone();
+                if !self.opt_named_marm_value_matches_map(&arm, named, pname) {
+                    return false;
+                }
+                wi += 1;
+            }
+            return true;
+        }
+        if let crate::ast::Expr::Block { body: bb } = body {
+            if let Some(t) = self.str_tail_expr(bb) {
+                let t0: crate::ast::Expr = t.clone();
+                return self.opt_named_map_body_matches(&t0, named, pname);
+            }
+            return false;
+        }
+        if let crate::ast::Expr::StructLit { name, .. } = body {
+            return name == named;
+        }
+        if let crate::ast::Expr::EnumLit { name, .. } = body {
+            return name == named;
+        }
+        if let crate::ast::Expr::Call { name, .. } = body {
+            if let Some(fi) = self.fn_idx_get(name) {
+                return self.fn_ret_name_at(fi as usize) == named;
+            }
+            return false;
+        }
+        if let crate::ast::Expr::Var(v) = body {
+            if v == pname {
+                return true;
+            }
+            return self.opt_named_var_kind_name(v) == named;
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = body {
+            if args.is_empty() && (method == "clone" || method == "to_owned") {
+                if var == pname {
+                    return true;
+                }
+                return self.opt_named_var_kind_name(var) == named;
+            }
+            return false;
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = body {
+            if args.is_empty() && (method == "clone" || method == "to_owned") {
+                let rc: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Var(v) = &rc {
+                    if v == pname {
+                        return true;
+                    }
+                    return self.opt_named_var_kind_name(v) == named;
+                }
+            }
+            return false;
+        }
+        false
+    }
+
+    fn opt_named_infer_stage_type(
+        &self,
+        method: &str,
+        body: &crate::ast::Expr,
+        pname: &str,
+        cur: &str,
+    ) -> String {
+        let mut cur_ok: bool = false;
+        if method == "map" {
+            if self.opt_named_map_body_matches(body, cur, pname) {
+                cur_ok = true;
+            }
+        } else {
+            if self.opt_named_option_expr_matches(body, cur, pname) {
+                cur_ok = true;
+            }
+        }
+        if cur_ok {
+            return cur.to_string();
+        }
+        let mut si: usize = 0;
+        while si < self.structs.len() {
+            let nm: String = self.structs[si].name.clone();
+            let mut hit: bool = false;
+            if method == "map" {
+                if self.opt_named_map_body_matches(body, &nm, pname) {
+                    hit = true;
+                }
+            } else {
+                if self.opt_named_option_expr_matches(body, &nm, pname) {
+                    hit = true;
+                }
+            }
+            if hit && self.named_id(&nm).is_some() {
+                return nm;
+            }
+            si += 1;
+        }
+        let mut ei: usize = 0;
+        while ei < self.enums.len() {
+            let nm: String = self.enums[ei].name.clone();
+            if !nm.starts_with("__opt_") && !nm.starts_with("\u{1}") {
+                let mut hit: bool = false;
+                if method == "map" {
+                    if self.opt_named_map_body_matches(body, &nm, pname) {
+                        hit = true;
+                    }
+                } else {
+                    if self.opt_named_option_expr_matches(body, &nm, pname) {
+                        hit = true;
+                    }
+                }
+                if hit && self.named_id(&nm).is_some() {
+                    return nm;
+                }
+            }
+            ei += 1;
+        }
+        String::new()
+    }
+
+    fn opt_iter_named_collect_typename(&self, e: &crate::ast::Expr) -> String {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled || term != "collect" || !targs.is_empty() {
+            return String::new();
+        }
+        let mut enm: String = String::new();
+        let mut have: bool = false;
+        if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            enm = self.enum_name_idx(ei);
+            have = true;
+        }
+        if !have || !enm.starts_with("__opt_") {
+            return String::new();
+        }
+        let sfx: String = enm[6..].to_string();
+        if sfx == "String"
+            || sfx == "i32"
+            || sfx == "i64"
+            || sfx == "f32"
+            || sfx == "f64"
+            || sfx == "bool"
+        {
+            return String::new();
+        }
+        let mut cur: String = sfx.clone();
+        if self.named_id(&cur).is_none() {
+            return String::new();
+        }
+        let mut si: usize = 0;
+        while si < stages.len() {
+            let m0: String = stages[si].method.clone();
+            if m0 != "filter"
+                && m0 != "map"
+                && m0 != "filter_map"
+                && m0 != "take"
+                && m0 != "skip"
+                && m0 != "rev"
+                && m0 != "copied"
+                && m0 != "cloned"
+                && m0 != "step_by"
+                && m0 != "take_while"
+                && m0 != "skip_while"
+            {
+                return String::new();
+            }
+            if m0 == "map" || m0 == "filter_map" {
+                let st0: OptIterStage = stages[si].clone();
+                if st0.args.len() != 1 {
+                    return String::new();
+                }
+                let sargs0: Vec<crate::ast::Expr> = st0.args.clone();
+                let c0: crate::ast::Expr = sargs0[0].clone();
+                let cp = closure_parts(&c0);
+                if !cp.ok || cp.tuple || cp.params.len() != 1 {
+                    return String::new();
+                }
+                let pn: String = cp.params[0].clone();
+                let body_e: crate::ast::Expr = self.ast_of(cp.body);
+                let nxt: String = self.opt_named_infer_stage_type(&m0, &body_e, &pn, &cur);
+                if nxt.is_empty() {
+                    return String::new();
+                }
+                cur = nxt;
+            }
+            si += 1;
+        }
+        if self.named_id(&cur).is_some() {
+            return cur;
+        }
+        String::new()
+    }
+
+    fn opt_iter_chain_is_collect(&self, e: &crate::ast::Expr) -> bool {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return false;
+        }
+        term == "collect"
+    }
+
+    fn opt_iter_str_stage_ok(&self, st: &OptIterStage) -> bool {
+        let sm: String = st.method.clone();
+        if sm == "rev" || sm == "copied" || sm == "cloned" || sm == "filter"
+            || sm == "take" || sm == "skip" || sm == "take_while"
+            || sm == "skip_while" || sm == "step_by"
+        {
+            return true;
+        }
+        if sm == "map" || sm == "filter_map" {
+            if st.args.len() != 1 {
+                return false;
+            }
+            let c0: crate::ast::Expr = st.args[0].clone();
+            let cp = closure_parts(&c0);
+            if !cp.ok || cp.tuple || cp.params.len() != 1 {
+                return false;
+            }
+            let body_e: crate::ast::Expr = self.ast_of(cp.body);
+            let pn: String = cp.params[0].clone();
+            if sm == "map" {
+                return self.str_opt_body_is_str(&body_e, &pn);
+            }
+            return self.str_opt_body_is_str_option(&body_e, &pn);
+        }
+        false
+    }
+
+    fn opt_iter_closure_str_eval(
+        &mut self,
+        item: &OptIterItem,
+        clo: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<(Vec<TStmt>, TExpr, TExpr), TError> {
+        let cp: ClosureParts = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err(format!(
+                "{ctx}: Option::iter-closure mit genau 1 parameter erwartet"
+            )));
+        }
+        let pname: String = cp.params[0].clone();
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bound: bool = self.opt_iter_bind_param(item, &pname);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let (p0, l0) = self.str_slots(&tail_ast, ctx)?;
+        let pst: Vec<TStmt> = self.take_pending_from(pmark);
+        let mut pi: usize = 0;
+        while pi < pst.len() {
+            let st1: TStmt = pst[pi].clone();
+            pre.push(st1);
+            pi += 1;
+        }
+        self.env_restore(emark);
+        Ok((pre, p0, l0))
+    }
+
+    fn opt_iter_closure_optstr_eval(
+        &mut self,
+        item: &OptIterItem,
+        clo: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<(Vec<TStmt>, TExpr, TExpr, TExpr), TError> {
+        let cp: ClosureParts = closure_parts(clo);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err(format!(
+                "{ctx}: Option::iter-closure mit genau 1 parameter erwartet"
+            )));
+        }
+        let pname: String = cp.params[0].clone();
+        let emark: usize = self.env_mark();
+        let pmark: usize = self.pending.len();
+        let _bound: bool = self.opt_iter_bind_param(item, &pname);
+        let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+        let mut pre: Vec<TStmt> = Vec::new();
+        let mut tail_ast: crate::ast::Expr = body_ast.clone();
+        if let crate::ast::Expr::Block { .. } = &body_ast {
+            let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, ctx)?;
+            let mut bi: usize = 0;
+            while bi < cb.pre.len() {
+                let st0: TStmt = cb.pre[bi].clone();
+                pre.push(st0);
+                bi += 1;
+            }
+            let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+            tail_ast = tail_c;
+        }
+        let (bt0, p0, l0) = self.str_opt_value_parts(&tail_ast, ctx)?;
+        let pst: Vec<TStmt> = self.take_pending_from(pmark);
+        let mut pi: usize = 0;
+        while pi < pst.len() {
+            let st1: TStmt = pst[pi].clone();
+            pre.push(st1);
+            pi += 1;
+        }
+        self.env_restore(emark);
+        Ok((pre, bt0, p0, l0))
+    }
+
+    fn opt_iter_str_chain_info(&self, e: &crate::ast::Expr) -> bool {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return false;
+        }
+        if term != "next" && term != "last" && term != "find"
+            && term != "min" && term != "max"
+        {
+            return false;
+        }
+        let mut is_opt_str: bool = false;
+        if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            if self.enum_is_opt_string(ei) {
+                is_opt_str = true;
+            }
+        }
+        if !is_opt_str {
+            return false;
+        }
+        let mut si: usize = 0;
+        while si < stages.len() {
+            let st_ok_i: OptIterStage = stages[si].clone();
+            if !self.opt_iter_str_stage_ok(&st_ok_i) {
+                return false;
+            }
+            si += 1;
+        }
+        true
+    }
+
+    fn opt_iter_str_collect_info(&self, e: &crate::ast::Expr) -> bool {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return false;
+        }
+        if term != "collect" || !targs.is_empty() {
+            return false;
+        }
+        let mut is_opt_str: bool = false;
+        let mut root_named: bool = false;
+        if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            let enm0: String = self.enum_name_idx(ei);
+            if enm0.starts_with("__opt_") {
+                let sfx0: String = enm0[6..].to_string();
+                if sfx0 == "String" {
+                    is_opt_str = true;
+                } else if sfx0 == "i32"
+                    || sfx0 == "i64"
+                    || sfx0 == "f32"
+                    || sfx0 == "f64"
+                    || sfx0 == "bool"
+                {
+                } else {
+                    root_named = true;
+                }
+            }
+        }
+        if !is_opt_str && !root_named {
+            return false;
+        }
+        let mut si: usize = 0;
+        let mut seen_str: bool = !root_named;
+        while si < stages.len() {
+            let st_ok_i: OptIterStage = stages[si].clone();
+            if !self.opt_iter_str_stage_ok(&st_ok_i) {
+                return false;
+            }
+            let sm_i: String = stages[si].method.clone();
+            if root_named && !seen_str && (sm_i == "map" || sm_i == "filter_map") {
+                seen_str = true;
+            }
+            si += 1;
+        }
+        if root_named && !seen_str {
+            return false;
+        }
+        true
+    }
+
+    #[allow(unused_assignments)]
+    fn opt_str_iter_chain_parts(
+        &mut self,
+        e: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<(TExpr, TExpr, TExpr), TError> {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return Err(err(format!(
+                "{ctx}: Option<String>::iter-quelle nicht erkannt"
+            )));
+        }
+        if term == "find" || term == "position" || term == "rposition" {
+            if targs.len() != 1 {
+                return Err(err(format!("'{term}' erwartet genau 1 closure")));
+            }
+        } else if !targs.is_empty() {
+            return Err(err(format!("'{term}' erwartet keine argumente")));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            let enm1: String = self.enum_name_idx(ei);
+            if enm1.starts_with("__opt_") {
+                obase = b0;
+                oei = ei;
+                have = true;
+            }
+        }
+        if !have {
+            return Err(err(format!(
+                "{ctx}: Option<String>::iter-quelle nicht erkannt"
+            )));
+        }
+        let root: OptIterItem = self.opt_iter_root_item(oei, obase)?;
+        let mut root_str: bool = false;
+        let mut root_named: bool = false;
+        let mut root_single: bool = false;
+        if root.ty == Ty::Str {
+            root_str = true;
+        } else if root.single {
+            root_single = true;
+        } else {
+            root_named = true;
+        }
+        let root_ty: Ty = root.ty;
+        let root_base: u32 = root.base;
+        let root_hint: usize = root.env_hint;
+        let root_slots: Vec<Ty> = root.slots.clone();
+        let root_kind: CompositeId = root.kind;
+        let mut stmts: Vec<TStmt> = Vec::new();
+        let mut stage_slots: Vec<u32> = Vec::new();
+        let mut si2: usize = 0;
+        while si2 < stages.len() {
+            stage_slots.push(0);
+            si2 += 1;
+        }
+        let mut sj: usize = 0;
+        while sj < stages.len() {
+            let stj: OptIterStage = stages[sj].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                if stj.args.len() != 1 {
+                    return Err(err(format!(
+                        "'{}' erwartet genau 1 argument",
+                        stj.method
+                    )));
+                }
+                let a0: crate::ast::Expr = stj.args[0].clone();
+                let pmark: usize = self.pending.len();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                let aty: Ty = TExpr::ty_of(&av);
+                if aty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{}' argument muss usize/i32 sein (ist '{}', in fn '{}')",
+                        stj.method, Ty::name(aty), self.name
+                    )));
+                }
+                let apre: Vec<TStmt> = self.take_pending_from(pmark);
+                let mut ai: usize = 0;
+                while ai < apre.len() {
+                    let ast0: TStmt = apre[ai].clone();
+                    stmts.push(ast0);
+                    ai += 1;
+                }
+                let cslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(av),
+                });
+                stage_slots[sj] = cslot;
+                if stj.method == "step_by" {
+                    let zc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(zc),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+            }
+            sj += 1;
+        }
+        let tag_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let cur_p: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let cur_l: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let mut item_base: u32 = cur_p;
+        if !root_str {
+            item_base = self.next_slot;
+            if root_named {
+                let rn_n: usize = root_slots.len();
+                self.next_slot += rn_n as u32;
+                let mut rn_i: usize = 0;
+                while rn_i < rn_n {
+                    let rn_t: Ty = root_slots[rn_i];
+                    self.locals.push(rn_t);
+                    rn_i += 1;
+                }
+            } else {
+                self.next_slot += 1;
+                self.locals.push(root_ty);
+            }
+        }
+        let mut cur_base: u32 = cur_p;
+        let mut cur_ty: Ty = Ty::Str;
+        let mut cur_hint: usize = 0;
+        let mut cur_is_str: bool = root_str;
+        let mut cur_named: bool = root_named;
+        let mut cur_slots: Vec<Ty> = Vec::new();
+        let mut cur_kind: CompositeId = CompositeId::Enum(0);
+        if root_named {
+            cur_base = item_base;
+            cur_ty = root_ty;
+            cur_hint = root_hint;
+            cur_slots = root_slots.clone();
+            cur_kind = root_kind;
+        } else if root_single {
+            cur_base = item_base;
+            cur_ty = root_ty;
+            cur_hint = root_hint;
+        }
+        stmts.push(TStmt::Assign {
+            slot: tag_slot,
+            value: Box::new(TExpr::FieldGet {
+                base: obase,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        });
+        stmts.push(TStmt::Assign {
+            slot: cur_p,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        stmts.push(TStmt::Assign {
+            slot: cur_l,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        if root_named {
+            let rn_n2: usize = root_slots.len();
+            let mut rn_i2: usize = 0;
+            while rn_i2 < rn_n2 {
+                let rn_tz: Ty = root_slots[rn_i2];
+                stmts.push(TStmt::Assign {
+                    slot: item_base + rn_i2 as u32,
+                    value: Box::new(zero_texpr(rn_tz)),
+                });
+                rn_i2 += 1;
+            }
+        } else if root_single {
+            stmts.push(TStmt::Assign {
+                slot: item_base,
+                value: Box::new(zero_texpr(root_ty)),
+            });
+        }
+        let tag_eq: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut load_then: Vec<TStmt> = Vec::new();
+        if root_str {
+            load_then.push(TStmt::Assign {
+                slot: cur_p,
+                value: Box::new(TExpr::FieldGet {
+                    base: obase + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            });
+            load_then.push(TStmt::Assign {
+                slot: cur_l,
+                value: Box::new(TExpr::FieldGet {
+                    base: obase + 2,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            });
+        } else if root_named {
+            let rn_n3: usize = root_slots.len();
+            let mut rn_i3: usize = 0;
+            while rn_i3 < rn_n3 {
+                let rn_t3: Ty = root_slots[rn_i3];
+                load_then.push(TStmt::Assign {
+                    slot: item_base + rn_i3 as u32,
+                    value: Box::new(TExpr::Var {
+                        slot: root_base + rn_i3 as u32,
+                        ty: rn_t3,
+                    }),
+                });
+                rn_i3 += 1;
+            }
+        } else {
+            load_then.push(TStmt::Assign {
+                slot: item_base,
+                value: Box::new(TExpr::Var {
+                    slot: root_base,
+                    ty: root_ty,
+                }),
+            });
+        }
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(tag_eq),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: load_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut idx: usize = 0;
+        while idx < stages.len() {
+            let st: OptIterStage = stages[idx].clone();
+            let sm: String = st.method.clone();
+            let sa: Vec<crate::ast::Expr> = st.args.clone();
+            if sm == "take" || sm == "skip" {
+                let cslot2: u32 = stage_slots[idx];
+                let mut cop: BinOp = BinOp::Eq;
+                if sm == "skip" {
+                    cop = BinOp::Ne;
+                }
+                let cond: TExpr = TExpr::Bin {
+                    op: cop,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: cslot2, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                let mut tb: Vec<TStmt> = Vec::new();
+                tb.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            if sm == "rev" || sm == "copied" || sm == "cloned" || sm == "step_by" {
+                if sm == "step_by" && sa.len() != 1 {
+                    return Err(err("'step_by' erwartet genau 1 argument"));
+                }
+                idx += 1;
+                continue;
+            }
+            if sm == "filter" || sm == "take_while" || sm == "skip_while" {
+                if sa.len() != 1 {
+                    return Err(err(format!("'{sm}' erwartet genau 1 closure")));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(
+                    cur_base,
+                    cur_ty,
+                    cur_hint,
+                    cur_is_str,
+                    cur_named,
+                    &cur_slots,
+                    cur_kind,
+                );
+                let c0: crate::ast::Expr = sa[0].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &sm)?;
+                if sv.ty != Ty::Bool {
+                    return Err(err(format!(
+                        "'{sm}'-closure muss bool liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let sv_val: TExpr = sv.val;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eq2: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eq2;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(be),
+                    };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let mut drop_cond: TExpr = sv_val;
+                if sm == "skip_while" {
+                    let pv: TExpr = drop_cond;
+                    drop_cond = pv;
+                    let mut inner_then: Vec<TStmt> = Vec::new();
+                    inner_then.push(TStmt::Assign {
+                        slot: tag_slot,
+                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    });
+                    let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(drop_cond),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: inner_then,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    }));
+                    let mut tb: Vec<TStmt> = sv_pre;
+                    tb.push(inner_if);
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(guard),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: tb,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                } else {
+                    let pv2: TExpr = drop_cond;
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv2),
+                    };
+                    let mut inner_then: Vec<TStmt> = Vec::new();
+                    inner_then.push(TStmt::Assign {
+                        slot: tag_slot,
+                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    });
+                    let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(drop_cond),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: inner_then,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    }));
+                    let mut tb: Vec<TStmt> = sv_pre;
+                    tb.push(inner_if);
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(guard),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: tb,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+                idx += 1;
+                continue;
+            }
+            if sm == "map" {
+                if sa.len() != 1 {
+                    return Err(err("'map' erwartet genau 1 closure"));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(
+                    cur_base,
+                    cur_ty,
+                    cur_hint,
+                    cur_is_str,
+                    cur_named,
+                    &cur_slots,
+                    cur_kind,
+                );
+                let c0: crate::ast::Expr = sa[0].clone();
+                let (ev_pre, ev_p, ev_l) = self.opt_iter_closure_str_eval(&cur_item, &c0, "map")?;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eqm: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eqm;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(be),
+                    };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let mut tb: Vec<TStmt> = ev_pre;
+                tb.push(TStmt::Assign {
+                    slot: cur_p,
+                    value: Box::new(ev_p),
+                });
+                tb.push(TStmt::Assign {
+                    slot: cur_l,
+                    value: Box::new(ev_l),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = cur_p;
+                cur_ty = Ty::Str;
+                cur_hint = 0;
+                cur_is_str = true;
+                cur_named = false;
+                idx += 1;
+                continue;
+            }
+            if sm == "filter_map" {
+                if sa.len() != 1 {
+                    return Err(err("'filter_map' erwartet genau 1 closure"));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(
+                    cur_base,
+                    cur_ty,
+                    cur_hint,
+                    cur_is_str,
+                    cur_named,
+                    &cur_slots,
+                    cur_kind,
+                );
+                let c0: crate::ast::Expr = sa[0].clone();
+                let (ev_pre, ev_t, ev_p, ev_l) = self.opt_iter_closure_optstr_eval(&cur_item, &c0, "filter_map")?;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eqfm: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eqfm;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(be),
+                    };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let mut fm_then: Vec<TStmt> = Vec::new();
+                fm_then.push(TStmt::Assign {
+                    slot: cur_p,
+                    value: Box::new(ev_p),
+                });
+                fm_then.push(TStmt::Assign {
+                    slot: cur_l,
+                    value: Box::new(ev_l),
+                });
+                let mut fm_else: Vec<TStmt> = Vec::new();
+                fm_else.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let fm_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(ev_t),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut tb: Vec<TStmt> = ev_pre;
+                tb.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(fm_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: fm_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: fm_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_base = cur_p;
+                cur_ty = Ty::Str;
+                cur_hint = 0;
+                cur_is_str = true;
+                cur_named = false;
+                idx += 1;
+                continue;
+            }
+            return Err(err(format!(
+                "Option::iter-String: adapter '{sm}' nicht unterstuetzt"
+            )));
+        }
+        if term == "find" || term == "position" || term == "rposition" {
+            let cur_item: OptIterItem = self.opt_iter_cur_item(
+                cur_base,
+                cur_ty,
+                cur_hint,
+                cur_is_str,
+                cur_named,
+                &cur_slots,
+                cur_kind,
+            );
+            let c0: crate::ast::Expr = targs[0].clone();
+            let sv: OptIterEval =
+                self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &term)?;
+            if sv.ty != Ty::Bool {
+                return Err(err(format!(
+                    "'{term}'-closure muss bool liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let sv_pre: Vec<TStmt> = sv.pre;
+            let pv: TExpr = sv.val;
+            let ncond: TExpr = TExpr::Unary {
+                op: UnOp::Not,
+                ty: Ty::Bool,
+                expr: Box::new(pv),
+            };
+            let tag_eq3: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            let mut inner_then: Vec<TStmt> = Vec::new();
+            inner_then.push(TStmt::Assign {
+                slot: tag_slot,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(ncond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: inner_then,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            }));
+            let mut tb: Vec<TStmt> = sv_pre;
+            tb.push(inner_if);
+            stmts.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(tag_eq3),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: tb,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        }
+        if !cur_is_str {
+            return Err(err(format!(
+                "{ctx}: Option::iter-String: String-Konvertierung fehlt"
+            )));
+        }
+        let mut sti: usize = 0;
+        while sti < stmts.len() {
+            let st0: TStmt = stmts[sti].clone();
+            self.pending.push(st0);
+            sti += 1;
+        }
+        Ok((
+            TExpr::Var { slot: tag_slot, ty: Ty::I32 },
+            TExpr::Var { slot: cur_p, ty: Ty::I32 },
+            TExpr::Var { slot: cur_l, ty: Ty::I32 },
+        ))
+    }
+
+    fn opt_iter_str_position_temp(
+        &mut self,
+        e: &crate::ast::Expr,
+        tag_out: &mut u32,
+        val_out: &mut u32,
+        ty_out: &mut Ty,
+    ) -> Result<bool, TError> {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return Ok(false);
+        }
+        if term != "position" && term != "rposition" {
+            return Ok(false);
+        }
+        if targs.len() != 1 {
+            return Err(err(format!("'{term}' erwartet genau 1 closure")));
+        }
+        let mut is_opt_str: bool = false;
+        if let Some((_b0, CompositeId::Enum(ei))) = self.env_multi(&var) {
+            if self.enum_is_opt_string(ei) {
+                is_opt_str = true;
+            }
+        }
+        if !is_opt_str {
+            return Ok(false);
+        }
+        let mut si: usize = 0;
+        while si < stages.len() {
+            let st_ok_i: OptIterStage = stages[si].clone();
+            if !self.opt_iter_str_stage_ok(&st_ok_i) {
+                return Ok(false);
+            }
+            si += 1;
+        }
+        let (tg, _pp, _pl) = self.opt_str_iter_chain_parts(e, "position")?;
+        let out_tag: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let out_val: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        self.pending.push(TStmt::Assign {
+            slot: out_tag,
+            value: Box::new(tg),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: out_val,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        *tag_out = out_tag;
+        *val_out = out_val;
+        *ty_out = Ty::I32;
+        Ok(true)
+    }
+
+    fn opt_iter_chain_option_temp(
+        &mut self,
+        e: &crate::ast::Expr,
+        tag_out: &mut u32,
+        val_out: &mut u32,
+        ty_out: &mut Ty,
+    ) -> Result<bool, TError> {
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return Ok(false);
+        }
+        if term != "next" && term != "last" && term != "collect"
+            && term != "min" && term != "max" && term != "find" && term != "position"
+            && term != "rposition"
+            && term != "min_by" && term != "max_by"
+            && term != "min_by_key" && term != "max_by_key" && term != "find_map"
+        {
+            return Ok(false);
+        }
+        if term == "find" || term == "position" || term == "rposition"
+            || term == "min_by" || term == "max_by"
+            || term == "min_by_key" || term == "max_by_key" || term == "find_map"
+        {
+            if targs.len() != 1 {
+                return Err(err(format!("'{term}' erwartet genau 1 closure")));
+            }
+        } else if !targs.is_empty() {
+            return Err(err(format!("'{term}' erwartet keine argumente")));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei1))) = self.env_multi(&var) {
+            obase = b0;
+            oei = ei1;
+            have = true;
+        }
+        if !have {
+            return Ok(false);
+        }
+        let root: OptIterItem = self.opt_iter_root_item(oei, obase)?;
+        let mut root_str: bool = false;
+        let mut root_named: bool = false;
+        if !root.single {
+            if root.ty == Ty::Str {
+                let mut all_str_stages: bool = true;
+                let mut has_conv: bool = false;
+                let mut ci: usize = 0;
+                while ci < stages.len() {
+                    let st_cls_i: OptIterStage = stages[ci].clone();
+                    if !self.opt_iter_str_stage_ok(&st_cls_i) {
+                        all_str_stages = false;
+                        let cm: String = stages[ci].method.clone();
+                        if cm == "map" || cm == "filter_map" {
+                            has_conv = true;
+                        }
+                    }
+                    ci += 1;
+                }
+                if (term == "position" || term == "rposition") && all_str_stages {
+                    return self.opt_iter_str_position_temp(e, tag_out, val_out, ty_out);
+                }
+                if all_str_stages || !has_conv {
+                    return Ok(false);
+                }
+                root_str = true;
+            } else {
+                root_named = true;
+            }
+        }
+        if !root_str && !root_named && !scalar_opt_ty(root.ty) {
+            return Ok(false);
+        }
+        let root_ty: Ty = root.ty;
+        let root_base: u32 = root.base;
+        let root_hint: usize = root.env_hint;
+        let root_slots: Vec<Ty> = root.slots.clone();
+        let root_kind: CompositeId = root.kind;
+        let mut stmts: Vec<TStmt> = Vec::new();
+        let mut stage_slots: Vec<u32> = Vec::new();
+        let mut si2: usize = 0;
+        while si2 < stages.len() {
+            stage_slots.push(0);
+            si2 += 1;
+        }
+        let mut sj: usize = 0;
+        while sj < stages.len() {
+            let stj: OptIterStage = stages[sj].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                if stj.args.len() != 1 {
+                    return Err(err(format!("'{}' erwartet genau 1 argument", stj.method)));
+                }
+                let a0: crate::ast::Expr = stj.args[0].clone();
+                let pmark: usize = self.pending.len();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                let aty: Ty = TExpr::ty_of(&av);
+                if aty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{}' argument muss usize/i32 sein (ist '{}', in fn '{}')",
+                        stj.method, Ty::name(aty), self.name
+                    )));
+                }
+                let apre: Vec<TStmt> = self.take_pending_from(pmark);
+                let mut ai: usize = 0;
+                while ai < apre.len() {
+                    let ast0: TStmt = apre[ai].clone();
+                    stmts.push(ast0);
+                    ai += 1;
+                }
+                let cslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(av),
+                });
+                stage_slots[sj] = cslot;
+                if stj.method == "step_by" {
+                    let zc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(zc),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+            }
+            sj += 1;
+        }
+        let tag_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let mut cur_slot: u32 = self.next_slot;
+        if root_str {
+            self.next_slot += 2;
+            self.locals.push(Ty::I32);
+            self.locals.push(Ty::I32);
+        } else if root_named {
+            let rn_n: usize = root_slots.len();
+            self.next_slot += rn_n as u32;
+            let mut rn_i: usize = 0;
+            while rn_i < rn_n {
+                let rn_t: Ty = root_slots[rn_i];
+                self.locals.push(rn_t);
+                rn_i += 1;
+            }
+        } else {
+            self.next_slot += 1;
+            self.locals.push(root_ty);
+        }
+        let mut cur_ty: Ty = root_ty;
+        let mut cur_hint: usize = root_hint;
+        let mut cur_str: bool = root_str;
+        let mut cur_named: bool = root_named;
+        let mut cur_slots: Vec<Ty> = Vec::new();
+        let mut cur_kind: CompositeId = CompositeId::Enum(0);
+        if root_named {
+            cur_slots = root_slots.clone();
+            cur_kind = root_kind;
+        }
+        stmts.push(TStmt::Assign {
+            slot: tag_slot,
+            value: Box::new(TExpr::FieldGet {
+                base: obase,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        });
+        if root_str {
+            stmts.push(TStmt::Assign {
+                slot: cur_slot,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            stmts.push(TStmt::Assign {
+                slot: cur_slot + 1,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+        } else if root_named {
+            let rn_n2: usize = root_slots.len();
+            let mut rn_i2: usize = 0;
+            while rn_i2 < rn_n2 {
+                let sz: Ty = root_slots[rn_i2];
+                stmts.push(TStmt::Assign {
+                    slot: cur_slot + rn_i2 as u32,
+                    value: Box::new(zero_texpr(sz)),
+                });
+                rn_i2 += 1;
+            }
+        } else {
+            stmts.push(TStmt::Assign {
+                slot: cur_slot,
+                value: Box::new(zero_texpr(root_ty)),
+            });
+        }
+        let load_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var {
+                slot: tag_slot,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut load_then: Vec<TStmt> = Vec::new();
+        if root_str {
+            load_then.push(TStmt::Assign {
+                slot: cur_slot,
+                value: Box::new(TExpr::Var {
+                    slot: root_base,
+                    ty: Ty::I32,
+                }),
+            });
+            load_then.push(TStmt::Assign {
+                slot: cur_slot + 1,
+                value: Box::new(TExpr::Var {
+                    slot: root_base + 1,
+                    ty: Ty::I32,
+                }),
+            });
+        } else if root_named {
+            let rn_n3: usize = root_slots.len();
+            let mut rn_i3: usize = 0;
+            while rn_i3 < rn_n3 {
+                let sz3: Ty = root_slots[rn_i3];
+                load_then.push(TStmt::Assign {
+                    slot: cur_slot + rn_i3 as u32,
+                    value: Box::new(TExpr::Var {
+                        slot: root_base + rn_i3 as u32,
+                        ty: sz3,
+                    }),
+                });
+                rn_i3 += 1;
+            }
+        } else {
+            load_then.push(TStmt::Assign {
+                slot: cur_slot,
+                value: Box::new(TExpr::Var {
+                    slot: root_base,
+                    ty: root_ty,
+                }),
+            });
+        }
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(load_cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: load_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut idx: usize = 0;
+        while idx < stages.len() {
+            let st: OptIterStage = stages[idx].clone();
+            let sm: String = st.method.clone();
+            let sa: Vec<crate::ast::Expr> = st.args.clone();
+            if sm == "take" || sm == "skip" {
+                let cslot2: u32 = stage_slots[idx];
+                let mut cop: BinOp = BinOp::Eq;
+                if sm == "skip" {
+                    cop = BinOp::Ne;
+                }
+                let cond: TExpr = TExpr::Bin {
+                    op: cop,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var {
+                        slot: cslot2,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                let mut tb: Vec<TStmt> = Vec::new();
+                tb.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            if sm == "rev" || sm == "copied" || sm == "cloned" || sm == "step_by" {
+                if sm == "step_by" && sa.len() != 1 {
+                    return Err(err("'step_by' erwartet genau 1 argument"));
+                }
+                idx += 1;
+                continue;
+            }
+            if sm == "take_while" || sm == "skip_while" {
+                if sa.len() != 1 {
+                    return Err(err(format!("'{sm}' erwartet genau 1 closure")));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+                let c0: crate::ast::Expr = sa[0].clone();
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &sm)?;
+                if sv.ty != Ty::Bool {
+                    return Err(err(format!(
+                        "'{sm}'-closure muss bool liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let sv_val: TExpr = sv.val;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eq: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eq;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary { op: UnOp::Not, ty: Ty::Bool, expr: Box::new(be) };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let mut drop_cond: TExpr = sv_val;
+                if sm == "take_while" {
+                    drop_cond = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(drop_cond),
+                    };
+                }
+                let mut inner_then: Vec<TStmt> = Vec::new();
+                inner_then.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(drop_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: inner_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = sv_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                idx += 1;
+                continue;
+            }
+            if sm == "filter_map" {
+                if sa.len() != 1 {
+                    return Err(err("'filter_map' erwartet genau 1 closure"));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+                let c0: crate::ast::Expr = sa[0].clone();
+                let fm: OptIterFM = self.opt_iter_filter_map_eval(&cur_item, &c0, "filter_map")?;
+                let fm_ty: Ty = fm.ty;
+                let fm_tag: u32 = fm.tag;
+                let fm_val: u32 = fm.val;
+                let fm_pre: Vec<TStmt> = fm.pre;
+                let nslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(fm_ty);
+                stmts.push(TStmt::Assign {
+                    slot: nslot,
+                    value: Box::new(zero_texpr(fm_ty)),
+                });
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var { slot: cj, ty: Ty::I32 }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eq: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: tag_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eq;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary { op: UnOp::Not, ty: Ty::Bool, expr: Box::new(be) };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                let fm_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: fm_tag, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut fm_then: Vec<TStmt> = Vec::new();
+                fm_then.push(TStmt::Assign {
+                    slot: nslot,
+                    value: Box::new(TExpr::Var { slot: fm_val, ty: fm_ty }),
+                });
+                let mut fm_else: Vec<TStmt> = Vec::new();
+                fm_else.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(fm_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: fm_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: fm_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = fm_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                cur_slot = nslot;
+                cur_ty = fm_ty;
+                cur_hint = 0;
+                cur_str = false;
+                cur_named = false;
+                idx += 1;
+                continue;
+            }
+            if sm == "map" || sm == "filter" {
+                if sa.len() != 1 {
+                    return Err(err(format!("'{sm}' erwartet genau 1 closure")));
+                }
+                let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+                let c0: crate::ast::Expr = sa[0].clone();
+                let mut exp_b: Option<Ty> = None;
+                if sm == "filter" {
+                    exp_b = Some(Ty::Bool);
+                }
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, exp_b, &sm)?;
+                let sv_ty: Ty = sv.ty;
+                let sv_val: TExpr = sv.val;
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let mut have_b: bool = false;
+                let mut b_expr: TExpr = TExpr::Unit;
+                let mut j: usize = idx + 1;
+                while j < stages.len() {
+                    let stj: OptIterStage = stages[j].clone();
+                    if stj.method == "take" {
+                        let cj: u32 = stage_slots[j];
+                        let term_e: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var {
+                                slot: cj,
+                                ty: Ty::I32,
+                            }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        };
+                        if have_b {
+                            let prev: TExpr = b_expr;
+                            b_expr = TExpr::Bin {
+                                op: BinOp::Or,
+                                ty: Ty::Bool,
+                                operand: Ty::Bool,
+                                lhs: Box::new(prev),
+                                rhs: Box::new(term_e),
+                            };
+                        } else {
+                            b_expr = term_e;
+                            have_b = true;
+                        }
+                    }
+                    j += 1;
+                }
+                let tag_eq: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var {
+                        slot: tag_slot,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut guard: TExpr = tag_eq;
+                if have_b {
+                    let be: TExpr = b_expr;
+                    let nb: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(be),
+                    };
+                    guard = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(guard),
+                        rhs: Box::new(nb),
+                    };
+                }
+                if sm == "map" {
+                    let mt: Ty = sv_ty;
+                    let is_sc: bool = scalar_opt_ty(mt);
+                    if !is_sc {
+                        return Err(err(format!(
+                            "Option::iter().map(): ergebnis-typ '{}' nicht unterstuetzt (nur skalar, in fn '{}')",
+                            Ty::name(mt), self.name
+                        )));
+                    }
+                    let nslot: u32 = self.next_slot;
+                    self.next_slot += 1;
+                    self.locals.push(mt);
+                    stmts.push(TStmt::Assign {
+                        slot: nslot,
+                        value: Box::new(zero_texpr(mt)),
+                    });
+                    let mut tb: Vec<TStmt> = sv_pre;
+                    tb.push(TStmt::Assign {
+                        slot: nslot,
+                        value: Box::new(sv_val),
+                    });
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(guard),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: tb,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                    cur_slot = nslot;
+                    cur_ty = mt;
+                    cur_hint = 0;
+                    cur_str = false;
+                    cur_named = false;
+                } else {
+                    if sv_ty != Ty::Bool {
+                        return Err(err(format!(
+                            "'filter'-closure muss bool liefern (in fn '{}')",
+                            self.name
+                        )));
+                    }
+                    let pv: TExpr = sv_val;
+                    let ncond: TExpr = TExpr::Unary {
+                        op: UnOp::Not,
+                        ty: Ty::Bool,
+                        expr: Box::new(pv),
+                    };
+                    let mut inner_then: Vec<TStmt> = Vec::new();
+                    inner_then.push(TStmt::Assign {
+                        slot: tag_slot,
+                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    });
+                    let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(ncond),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: inner_then,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    }));
+                    let mut tb: Vec<TStmt> = sv_pre;
+                    tb.push(inner_if);
+                    stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(guard),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: tb,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+                idx += 1;
+                continue;
+            }
+            return Err(err(format!("Option::iter: adapter '{sm}' nicht unterstuetzt")));
+        }
+        let mut out_tag_slot: u32 = tag_slot;
+        let mut out_item_slot: u32 = cur_slot;
+        let mut out_item_ty: Ty = cur_ty;
+        if term == "find" || term == "position" || term == "rposition" {
+            let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+            let c0: crate::ast::Expr = targs[0].clone();
+            let sv: OptIterEval =
+                self.opt_iter_closure_eval(&cur_item, &c0, Some(Ty::Bool), &term)?;
+            let sv_ty: Ty = sv.ty;
+            let sv_val: TExpr = sv.val;
+            let sv_pre: Vec<TStmt> = sv.pre;
+            if sv_ty != Ty::Bool {
+                return Err(err(format!(
+                    "'{term}'-closure muss bool liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let pv: TExpr = sv_val;
+            let tag_guard: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var {
+                    slot: tag_slot,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            if term == "find" {
+                let ncond: TExpr = TExpr::Unary {
+                    op: UnOp::Not,
+                    ty: Ty::Bool,
+                    expr: Box::new(pv),
+                };
+                let mut inner_then: Vec<TStmt> = Vec::new();
+                inner_then.push(TStmt::Assign {
+                    slot: tag_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(ncond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: inner_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = sv_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(tag_guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                let rtag: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: rtag,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut inner_then: Vec<TStmt> = Vec::new();
+                inner_then.push(TStmt::Assign {
+                    slot: rtag,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(pv),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: inner_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                }));
+                let mut tb: Vec<TStmt> = sv_pre;
+                tb.push(inner_if);
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(tag_guard),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let zslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                stmts.push(TStmt::Assign {
+                    slot: zslot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                out_tag_slot = rtag;
+                out_item_slot = zslot;
+                out_item_ty = Ty::I32;
+            }
+        }
+        if term == "min_by" || term == "max_by" || term == "min_by_key" || term == "max_by_key" {
+            if cur_named {
+                return Ok(false);
+            }
+            let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+            let c0: crate::ast::Expr = targs[0].clone();
+            if term == "min_by" || term == "max_by" {
+                let cp: ClosureParts = closure_parts(&c0);
+                if !cp.ok || cp.tuple || cp.params.len() != 2 {
+                    return Err(err(format!(
+                        "'{term}'-closure mit genau 2 parametern erwartet (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let p0: String = cp.params[0].clone();
+                let p1: String = cp.params[1].clone();
+                let emark: usize = self.env_mark();
+                let pmark: usize = self.pending.len();
+                if !p0.is_empty() && p0 != "_" {
+                    self.env_define(
+                        p0.clone(),
+                        VarEntry::Single {
+                            idx: cur_slot,
+                            ty: cur_ty,
+                            mutable: false,
+                            enum_hint: cur_hint,
+                        },
+                    );
+                }
+                let _b1: bool = self.opt_iter_bind_param(&cur_item, &p1);
+                let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+                let mut pre_cmp: Vec<TStmt> = Vec::new();
+                let mut tail_ast: crate::ast::Expr = body_ast.clone();
+                if let crate::ast::Expr::Block { .. } = &body_ast {
+                    let cb: OptClosureBody = self.opt_closure_body_prep(&body_ast, &term)?;
+                    let mut bi: usize = 0;
+                    while bi < cb.pre.len() {
+                        let st0: TStmt = cb.pre[bi].clone();
+                        pre_cmp.push(st0);
+                        bi += 1;
+                    }
+                    let tail_c: crate::ast::Expr = self.expr_clone_of(&cb.tail);
+                    tail_ast = tail_c;
+                }
+                let pred_v: TExpr = self.infer(&tail_ast, Some(Ty::I32))?;
+                let pred_ty: Ty = TExpr::ty_of(&pred_v);
+                let discarded: Vec<TStmt> = self.take_pending_from(pmark);
+                let _dc: usize = discarded.len();
+                let _pc: usize = pre_cmp.len();
+                self.env_restore(emark);
+                if pred_ty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{term}'-closure muss Ordering liefern (in fn '{}')",
+                        self.name
+                    )));
+                }
+            } else {
+                let sv: OptIterEval =
+                    self.opt_iter_closure_eval(&cur_item, &c0, None, &term)?;
+                let sv_ty: Ty = sv.ty;
+                let sv_val: TExpr = sv.val;
+                let sv_pre: Vec<TStmt> = sv.pre;
+                let key_ok: bool =
+                    sv_ty == Ty::I32 || sv_ty == Ty::I64 || sv_ty == Ty::Bool;
+                if !key_ok {
+                    return Err(err(format!(
+                        "'{term}'-key muss Ord (i32/i64/bool) sein (in fn '{}')",
+                        self.name
+                    )));
+                }
+                let kslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(sv_ty);
+                let tag_guard_k: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var {
+                        slot: tag_slot,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                let mut tb_k: Vec<TStmt> = sv_pre;
+                tb_k.push(TStmt::Assign {
+                    slot: kslot,
+                    value: Box::new(sv_val),
+                });
+                stmts.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(tag_guard_k),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: tb_k,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            }
+        }
+        if term == "find_map" {
+            let c0: crate::ast::Expr = targs[0].clone();
+            let cp: ClosureParts = closure_parts(&c0);
+            if !cp.ok || cp.tuple || cp.params.len() != 1 {
+                return Err(err(format!(
+                    "'find_map'-closure mit genau 1 parameter erwartet (in fn '{}')",
+                    self.name
+                )));
+            }
+            let pn: String = cp.params[0].clone();
+            let emark: usize = self.env_mark();
+            let pmark: usize = self.pending.len();
+            let cur_item: OptIterItem = self.opt_iter_cur_item(cur_slot, cur_ty, cur_hint, cur_str, cur_named, &cur_slots, cur_kind);
+            let _bp: bool = self.opt_iter_bind_param(&cur_item, &pn);
+            let body_ast: crate::ast::Expr = self.ast_of(cp.body);
+            let mut btag: u32 = 0;
+            let mut bval: u32 = 0;
+            let mut bty: Ty = Ty::Unit;
+            let hit_m: bool =
+                self.opt_materialize_scalar(&body_ast, None, &mut btag, &mut bval, &mut bty)?;
+            let bpre: Vec<TStmt> = self.take_pending_from(pmark);
+            self.env_restore(emark);
+            if !hit_m {
+                return Err(err(format!(
+                    "'find_map'-closure muss Option<skalar> liefern (in fn '{}')",
+                    self.name
+                )));
+            }
+            let bscalar: bool = scalar_opt_ty(bty);
+            if !bscalar {
+                return Err(err(format!(
+                    "'find_map'-ergebnis-typ '{}' nicht unterstuetzt (nur skalar, in fn '{}')",
+                    Ty::name(bty), self.name
+                )));
+            }
+            let rtag: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I32);
+            stmts.push(TStmt::Assign {
+                slot: rtag,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            let rval: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(bty);
+            stmts.push(TStmt::Assign {
+                slot: rval,
+                value: Box::new(zero_texpr(bty)),
+            });
+            let tag_guard_m: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var {
+                    slot: tag_slot,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            let mut tb_m: Vec<TStmt> = bpre;
+            tb_m.push(TStmt::Assign {
+                slot: rtag,
+                value: Box::new(TExpr::Var {
+                    slot: btag,
+                    ty: Ty::I32,
+                }),
+            });
+            tb_m.push(TStmt::Assign {
+                slot: rval,
+                value: Box::new(TExpr::Var {
+                    slot: bval,
+                    ty: bty,
+                }),
+            });
+            stmts.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(tag_guard_m),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: tb_m,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            out_tag_slot = rtag;
+            out_item_slot = rval;
+            out_item_ty = bty;
+        }
+        if cur_named
+            && term != "position"
+            && term != "rposition"
+            && term != "find_map"
+        {
+            return Ok(false);
+        }
+        if cur_str {
+            return Ok(false);
+        }
+        let out_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(out_item_ty);
+        stmts.push(TStmt::Assign {
+            slot: out_slot,
+            value: Box::new(zero_texpr(out_item_ty)),
+        });
+        let out_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var {
+                slot: out_tag_slot,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut out_then: Vec<TStmt> = Vec::new();
+        out_then.push(TStmt::Assign {
+            slot: out_slot,
+            value: Box::new(TExpr::Var {
+                slot: out_item_slot,
+                ty: out_item_ty,
+            }),
+        });
+        stmts.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(out_cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: out_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let mut si: usize = 0;
+        while si < stmts.len() {
+            let st0: TStmt = stmts[si].clone();
+            self.pending.push(st0);
+            si += 1;
+        }
+        *tag_out = out_tag_slot;
+        *val_out = out_slot;
+        *ty_out = out_item_ty;
+        Ok(true)
+    }
+
+    fn opt_iter_adapters_eval(
+        &mut self,
+        e: &crate::ast::Expr,
+        expected: Option<Ty>,
+    ) -> Result<OptIterOut, TError> {
+        let mut out: OptIterOut = OptIterOut {
+            hit: false,
+            val: TExpr::Unit,
+            ty: Ty::Unit,
+        };
+        let mut term: String = String::new();
+        let mut targs: Vec<crate::ast::Expr> = Vec::new();
+        let mut stages: Vec<OptIterStage> = Vec::new();
+        let mut var: String = String::new();
+        let peeled: bool = self.opt_iter_peel_chain(
+            e,
+            &mut term,
+            &mut targs,
+            &mut stages,
+            &mut var,
+        );
+        if !peeled {
+            return Ok(out);
+        }
+        if term == "next" || term == "last" || term == "collect"
+            || term == "min" || term == "max" || term == "find" || term == "position"
+            || term == "rposition"
+            || term == "min_by" || term == "max_by"
+            || term == "min_by_key" || term == "max_by_key"
+            || term == "find_map"
+        {
+            return Ok(out);
+        }
+        if term == "count" && stages.is_empty() {
+            return Ok(out);
+        }
+        if term == "any" || term == "all" {
+            if targs.len() != 1 {
+                return Err(err(format!("'{term}' erwartet genau 1 closure")));
+            }
+        } else if term == "fold" {
+            if targs.len() != 2 {
+                return Err(err("'fold' erwartet genau 2 argumente"));
+            }
+        } else if !targs.is_empty() {
+            return Err(err(format!("'{term}' erwartet keine argumente")));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei1))) = self.env_multi(&var) {
+            obase = b0;
+            oei = ei1;
+            have = true;
+        }
+        if !have {
+            return Ok(out);
+        }
+        let mut eager_stmts: Vec<TStmt> = Vec::new();
+        let mut stage_slots: Vec<u32> = Vec::new();
+        let mut si2: usize = 0;
+        while si2 < stages.len() {
+            stage_slots.push(0);
+            si2 += 1;
+        }
+        let mut sj: usize = 0;
+        while sj < stages.len() {
+            let stj: OptIterStage = stages[sj].clone();
+            if stj.method == "take" || stj.method == "skip" || stj.method == "step_by" {
+                if stj.args.len() != 1 {
+                    return Err(err(format!("'{}' erwartet genau 1 argument", stj.method)));
+                }
+                let a0: crate::ast::Expr = stj.args[0].clone();
+                let pmark: usize = self.pending.len();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                let aty: Ty = TExpr::ty_of(&av);
+                if aty != Ty::I32 {
+                    return Err(err(format!(
+                        "'{}' argument muss usize/i32 sein (ist '{}', in fn '{}')",
+                        stj.method, Ty::name(aty), self.name
+                    )));
+                }
+                let apre: Vec<TStmt> = self.take_pending_from(pmark);
+                let mut ai: usize = 0;
+                while ai < apre.len() {
+                    let ast0: TStmt = apre[ai].clone();
+                    eager_stmts.push(ast0);
+                    ai += 1;
+                }
+                let cslot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                eager_stmts.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(av),
+                });
+                stage_slots[sj] = cslot;
+                if stj.method == "step_by" {
+                    let zc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    eager_stmts.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(zc),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                }
+            }
+            sj += 1;
+        }
+        let mut acc_slot: u32 = 0;
+        let mut acc_ty: Ty = Ty::Unit;
+        if term == "fold" {
+            let i0: crate::ast::Expr = targs[0].clone();
+            let pmark: usize = self.pending.len();
+            let iv: TExpr = self.infer(&i0, expected)?;
+            let init_pre: Vec<TStmt> = self.take_pending_from(pmark);
+            let mut ii: usize = 0;
+            while ii < init_pre.len() {
+                let ist0: TStmt = init_pre[ii].clone();
+                eager_stmts.push(ist0);
+                ii += 1;
+            }
+            acc_ty = TExpr::ty_of(&iv);
+            let sc: bool = acc_ty == Ty::I32 || acc_ty == Ty::I64 || acc_ty == Ty::F32
+                || acc_ty == Ty::F64 || acc_ty == Ty::Bool;
+            if !sc {
+                return Err(err(format!(
+                    "Option::iter().fold(): akku-typ '{}' nicht unterstuetzt (nur skalar, in fn '{}')",
+                    Ty::name(acc_ty), self.name
+                )));
+            }
+            acc_slot = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(acc_ty);
+            eager_stmts.push(TStmt::Assign {
+                slot: acc_slot,
+                value: Box::new(iv),
+            });
+        }
+        let item: OptIterItem = self.opt_iter_root_item(oei, obase)?;
+        let ev: OptIterEval =
+            self.opt_iter_eval_stages(&stages, 0, &item, &term, &targs, acc_slot, acc_ty, &stage_slots)?;
+        if let Some(exp) = expected {
+            if exp != ev.ty {
+                return Err(err(format!(
+                    "Option::iter().{term}(): ergebnis '{}' aber '{}' erwartet (in fn '{}')",
+                    Ty::name(ev.ty), Ty::name(exp), self.name
+                )));
+            }
+        }
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet { base: obase, field: 0, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let ev_ty: Ty = ev.ty;
+        let ev_val: TExpr = ev.val;
+        let mut defv: TExpr = self.opt_iter_empty_val(&term, ev_ty);
+        if term == "fold" {
+            defv = TExpr::Var { slot: acc_slot, ty: ev_ty };
+        }
+        let res: TExpr = TExpr::If {
+            cond: Box::new(cond),
+            ty: ev_ty,
+            blocks: Box::new(IfPl::One {
+                then_block: ev.pre,
+                then_val: Box::new(ev_val),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(defv),
+                else_has: true,
+            }),
+        };
+        if !eager_stmts.is_empty() {
+            let zero_v: TExpr = zero_texpr(ev_ty);
+            let wrapped: TExpr = TExpr::If {
+                cond: Box::new(true_texpr()),
+                ty: ev_ty,
+                blocks: Box::new(IfPl::One {
+                    then_block: eager_stmts,
+                    then_val: Box::new(res),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(zero_v),
+                    else_has: true,
+                }),
+            };
+            out.hit = true;
+            out.val = wrapped;
+            out.ty = ev_ty;
+            return Ok(out);
+        }
+        out.hit = true;
+        out.val = res;
+        out.ty = ev.ty;
+        Ok(out)
+    }
+
+    fn opt_iter_var(&self, e: &crate::ast::Expr) -> String {
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "iter" || method == "into_iter" || method == "iter_mut")
+                && args.is_empty()
+            {
+                if let Some((_b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                    let enm: String = self.enum_name_idx(ei0);
+                    if enm.starts_with("__opt_") {
+                        return var.clone();
+                    }
+                }
+            }
+        }
+        String::new()
     }
 
     fn heap_is(&self, base: u32) -> bool {
@@ -56936,7 +64158,7 @@ impl FnCx {
             }
             let bname: String = binds[0].clone();
             let key_e: crate::ast::Expr = margs[0].clone();
-            let (kp, kl) = self.str_slots(&key_e, "if let insert/remove")?;
+            let (kp, kl) = self.hm_key_tv(vid as usize, &key_e, "if let insert/remove")?;
             let out_slot = self.next_slot;
             if vstr {
                 self.next_slot += 2;
@@ -57020,7 +64242,7 @@ impl FnCx {
                 };
                 let mut then_b: Vec<TStmt> = Vec::new();
                 let mut else_b: Vec<TStmt> = Vec::new();
-                let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
+                let mut elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl, &kp, &kl);
                 if vstr {
                     then_b.push(TStmt::Assign {
                         slot: out_slot,
@@ -57060,8 +64282,6 @@ impl FnCx {
                         slot: out_slot + 1,
                         value: Box::new(TExpr::IntLit(Ty::I32, 0)),
                     });
-                    elems.push((0, Ty::I32, kp));
-                    elems.push((4, Ty::I32, kl));
                     elems.push((voff, Ty::I32, TExpr::Var { slot: nv, ty: Ty::I32 }));
                     elems.push((voff + 4, Ty::I32, TExpr::Var { slot: nv + 1, ty: Ty::I32 }));
                 } else {
@@ -57084,8 +64304,6 @@ impl FnCx {
                         slot: out_slot,
                         value: Box::new(TExpr::IntLit(Ty::I32, 0)),
                     });
-                    elems.push((0, Ty::I32, kp));
-                    elems.push((4, Ty::I32, kl));
                     elems.push((voff, vt, TExpr::Var { slot: nv, ty: vt }));
                 }
                 let scratch = self.alloc_scratch2();
@@ -57898,7 +65116,7 @@ impl FnCx {
         let mut out: bool = false;
         if let CompositeId::VecNamed(id) = kind {
             let nm: String = self.named_name(*id);
-            if nm.starts_with("__bt_") || nm == "__bs" {
+            if nm.starts_with("__bt_") || nm == "__bs" || nm.starts_with("__bs_") {
                 out = true;
             }
         }
@@ -57989,7 +65207,7 @@ impl FnCx {
                 }
             }
             if self.is_bt_kind(&kind0) {
-                let sp: Vec<TStmt> = self.hm_sort_stmts(base, stride);
+                let sp: Vec<TStmt> = self.hm_sort_stmts(base, stride, hl.kstr, hl.kty);
                 for st in sp.into_iter() {
                     self.pending.push(st);
                 }
@@ -58002,7 +65220,11 @@ impl FnCx {
             self.locals.push(Ty::I32);
             let k0s = self.next_slot;
             self.next_slot += 1;
-            self.locals.push(Ty::I32);
+            if hl.kstr {
+                self.locals.push(Ty::I32);
+            } else {
+                self.locals.push(hl.kty);
+            }
             let k1s = self.next_slot;
             self.next_slot += 1;
             self.locals.push(Ty::I32);
@@ -58054,6 +65276,10 @@ impl FnCx {
             let mut pre: Vec<TStmt> = self.take_pending();
             let mut tb: Vec<TStmt> = Vec::new();
             if kv_mode == 1 {
+                let mut kloadt: Ty = Ty::I32;
+                if !hl.kstr {
+                    kloadt = hl.kty;
+                }
                 tb.push(TStmt::Assign {
                     slot: k0s,
                     value: Box::new(TExpr::LoadAt {
@@ -58061,19 +65287,21 @@ impl FnCx {
                         idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
                         stride,
                         off: 0,
-                        ty: Ty::I32,
+                        ty: kloadt,
                     }),
                 });
-                tb.push(TStmt::Assign {
-                    slot: k1s,
-                    value: Box::new(TExpr::LoadAt {
-                        base,
-                        idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
-                        stride,
-                        off: 4,
-                        ty: Ty::I32,
-                    }),
-                });
+                if hl.kstr {
+                    tb.push(TStmt::Assign {
+                        slot: k1s,
+                        value: Box::new(TExpr::LoadAt {
+                            base,
+                            idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
+                            stride,
+                            off: 4,
+                            ty: Ty::I32,
+                        }),
+                    });
+                }
             } else if vstr {
                 tb.push(TStmt::Assign {
                     slot: vv,
@@ -58109,7 +65337,7 @@ impl FnCx {
             }
             let bn: String = binds[0].clone();
             if bn != "_" {
-                if kv_mode == 1 || vstr {
+                if (kv_mode == 1 && hl.kstr) || (kv_mode == 2 && vstr) {
                     self.env_define_multi(
                         bn.clone(),
                         if kv_mode == 1 { k0s } else { vv },
@@ -58118,11 +65346,17 @@ impl FnCx {
                         CompositeId::Str,
                     );
                 } else {
+                    let mut bi: u32 = vv;
+                    let mut bt: Ty = vt;
+                    if kv_mode == 1 {
+                        bi = k0s;
+                        bt = hl.kty;
+                    }
                     self.env_define(
                         bn.clone(),
                         VarEntry::Single {
-                            idx: vv,
-                            ty: vt,
+                            idx: bi,
+                            ty: bt,
                             mutable: false,
                             enum_hint: 0,
                         },
@@ -58227,8 +65461,10 @@ impl FnCx {
                 }
                 let hl0: HmLayout = self.hm_layout(sid as usize);
                 let stride0: u32 = hl0.stride;
+                let kstr0: bool = hl0.kstr;
+                let kty0: Ty = hl0.kty;
                 if self.is_bt_kind(&kind0) {
-                    let sp0: Vec<TStmt> = self.hm_sort_stmts(base, stride0);
+                    let sp0: Vec<TStmt> = self.hm_sort_stmts(base, stride0, kstr0, kty0);
                     for st in sp0.into_iter() {
                         self.pending.push(st);
                     }
@@ -58241,7 +65477,11 @@ impl FnCx {
                 self.locals.push(Ty::I32);
                 let k0a = self.next_slot;
                 self.next_slot += 1;
-                self.locals.push(Ty::I32);
+                if kstr0 {
+                    self.locals.push(Ty::I32);
+                } else {
+                    self.locals.push(kty0);
+                }
                 let k1a = self.next_slot;
                 self.next_slot += 1;
                 self.locals.push(Ty::I32);
@@ -58279,6 +65519,10 @@ impl FnCx {
                 });
                 let mut pre0: Vec<TStmt> = self.take_pending();
                 let mut tb0: Vec<TStmt> = Vec::new();
+                let mut kload0: Ty = Ty::I32;
+                if !kstr0 {
+                    kload0 = kty0;
+                }
                 tb0.push(TStmt::Assign {
                     slot: k0a,
                     value: Box::new(TExpr::LoadAt {
@@ -58286,28 +65530,42 @@ impl FnCx {
                         idx: Box::new(TExpr::Var { slot: ix0, ty: Ty::I32 }),
                         stride: stride0,
                         off: 0,
-                        ty: Ty::I32,
+                        ty: kload0,
                     }),
                 });
-                tb0.push(TStmt::Assign {
-                    slot: k1a,
-                    value: Box::new(TExpr::LoadAt {
-                        base,
-                        idx: Box::new(TExpr::Var { slot: ix0, ty: Ty::I32 }),
-                        stride: stride0,
-                        off: 4,
-                        ty: Ty::I32,
-                    }),
-                });
+                if kstr0 {
+                    tb0.push(TStmt::Assign {
+                        slot: k1a,
+                        value: Box::new(TExpr::LoadAt {
+                            base,
+                            idx: Box::new(TExpr::Var { slot: ix0, ty: Ty::I32 }),
+                            stride: stride0,
+                            off: 4,
+                            ty: Ty::I32,
+                        }),
+                    });
+                }
                 let kb0: String = binds[0].clone();
                 if kb0 != "_" {
-                    self.env_define_multi(
-                        kb0.clone(),
-                        k0a,
-                        vec![Ty::I32, Ty::I32],
-                        false,
-                        CompositeId::Str,
-                    );
+                    if kstr0 {
+                        self.env_define_multi(
+                            kb0.clone(),
+                            k0a,
+                            vec![Ty::I32, Ty::I32],
+                            false,
+                            CompositeId::Str,
+                        );
+                    } else {
+                        self.env_define(
+                            kb0.clone(),
+                            VarEntry::Single {
+                                idx: k0a,
+                                ty: kty0,
+                                mutable: false,
+                                enum_hint: 0,
+                            },
+                        );
+                    }
                 }
                 let tb0u: Vec<TStmt> = self.check_block(then_body, ret, false)?;
                 if kb0 != "_" {
@@ -58361,7 +65619,7 @@ impl FnCx {
                 vt = v0;
             }
             if self.is_bt_kind(&kind0) {
-                let sp: Vec<TStmt> = self.hm_sort_stmts(base, stride);
+                let sp: Vec<TStmt> = self.hm_sort_stmts(base, stride, hl.kstr, hl.kty);
                 for st in sp.into_iter() {
                     self.pending.push(st);
                 }
@@ -58374,7 +65632,11 @@ impl FnCx {
             self.locals.push(Ty::I32);
             let k0s = self.next_slot;
             self.next_slot += 1;
-            self.locals.push(Ty::I32);
+            if hl.kstr {
+                self.locals.push(Ty::I32);
+            } else {
+                self.locals.push(hl.kty);
+            }
             let k1s = self.next_slot;
             self.next_slot += 1;
             self.locals.push(Ty::I32);
@@ -58423,6 +65685,10 @@ impl FnCx {
             });
             let mut pre: Vec<TStmt> = self.take_pending();
             let mut tb: Vec<TStmt> = Vec::new();
+            let mut kloadm: Ty = Ty::I32;
+            if !hl.kstr {
+                kloadm = hl.kty;
+            }
             tb.push(TStmt::Assign {
                 slot: k0s,
                 value: Box::new(TExpr::LoadAt {
@@ -58430,19 +65696,21 @@ impl FnCx {
                     idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
                     stride,
                     off: 0,
-                    ty: Ty::I32,
+                    ty: kloadm,
                 }),
             });
-            tb.push(TStmt::Assign {
-                slot: k1s,
-                value: Box::new(TExpr::LoadAt {
-                    base,
-                    idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
-                    stride,
-                    off: 4,
-                    ty: Ty::I32,
-                }),
-            });
+            if hl.kstr {
+                tb.push(TStmt::Assign {
+                    slot: k1s,
+                    value: Box::new(TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: ix, ty: Ty::I32 }),
+                        stride,
+                        off: 4,
+                        ty: Ty::I32,
+                    }),
+                });
+            }
             if vstr {
                 tb.push(TStmt::Assign {
                     slot: vv,
@@ -58480,13 +65748,25 @@ impl FnCx {
             let vb: String = binds[1].clone();
             let mut bound: Vec<String> = Vec::new();
             if kb != "_" {
-                self.env_define_multi(
-                    kb.clone(),
-                    k0s,
-                    vec![Ty::I32, Ty::I32],
-                    false,
-                    CompositeId::Str,
-                );
+                if hl.kstr {
+                    self.env_define_multi(
+                        kb.clone(),
+                        k0s,
+                        vec![Ty::I32, Ty::I32],
+                        false,
+                        CompositeId::Str,
+                    );
+                } else {
+                    self.env_define(
+                        kb.clone(),
+                        VarEntry::Single {
+                            idx: k0s,
+                            ty: hl.kty,
+                            mutable: false,
+                            enum_hint: 0,
+                        },
+                    );
+                }
                 bound.push(kb.clone());
             }
             if vb != "_" {
@@ -60532,22 +67812,33 @@ impl FnCx {
         }
         let stride: u32 = hl.stride;
         let voff: u32 = hl.voff;
+        let kstr_m: bool = hl.kstr;
+        let kty_m: Ty = hl.kty;
         let key_e: crate::ast::Expr = args[0].clone();
-        let (kp, kl) = self.str_slots(&key_e, "insert/remove")?;
+        let (kp, kl) = self.hm_key_tv(sid as usize, &key_e, "insert/remove")?;
         let kps: u32 = self.next_slot;
         self.next_slot += 1;
-        self.locals.push(Ty::I32);
-        let kls: u32 = self.next_slot;
-        self.next_slot += 1;
-        self.locals.push(Ty::I32);
+        if kstr_m {
+            self.locals.push(Ty::I32);
+        } else {
+            self.locals.push(kty_m);
+        }
+        let mut kls: u32 = 0;
+        if kstr_m {
+            kls = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I32);
+        }
         self.pending.push(TStmt::Assign {
             slot: kps,
             value: Box::new(kp),
         });
-        self.pending.push(TStmt::Assign {
-            slot: kls,
-            value: Box::new(kl),
-        });
+        if kstr_m {
+            self.pending.push(TStmt::Assign {
+                slot: kls,
+                value: Box::new(kl),
+            });
+        }
         let mut new_slot: u32 = 0;
         if method == "insert" {
             let a1: crate::ast::Expr = args[1].clone();
@@ -60560,11 +67851,20 @@ impl FnCx {
                 value: Box::new(v1),
             });
         }
+        let mut kp_arg_t: Ty = Ty::I32;
+        if !kstr_m {
+            kp_arg_t = kty_m;
+        }
+        let kp_arg: TExpr = TExpr::Var { slot: kps, ty: kp_arg_t };
+        let mut kl_arg: TExpr = TExpr::Unit;
+        if kstr_m {
+            kl_arg = TExpr::Var { slot: kls, ty: Ty::I32 };
+        }
         let hs: HmScan = self.hm_find_key_tv(
             base,
             sid as usize,
-            TExpr::Var { slot: kps, ty: Ty::I32 },
-            TExpr::Var { slot: kls, ty: Ty::I32 },
+            kp_arg.clone(),
+            kl_arg.clone(),
         )?;
         let found: u32 = hs.found;
         let hit: u32 = hs.hit;
@@ -60639,9 +67939,7 @@ impl FnCx {
                 value: Box::new(TExpr::Var { slot: new_slot, ty: vt }),
                 ty: vt,
             });
-            let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
-            elems.push((0, Ty::I32, TExpr::Var { slot: kps, ty: Ty::I32 }));
-            elems.push((4, Ty::I32, TExpr::Var { slot: kls, ty: Ty::I32 }));
+            let mut elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl, &kp_arg, &kl_arg);
             elems.push((voff, vt, TExpr::Var { slot: new_slot, ty: vt }));
             let scratch = self.alloc_scratch2();
             eb.push(TStmt::VecPushComp {
@@ -60801,22 +68099,33 @@ impl FnCx {
         }
         let stride: u32 = hl.stride;
         let voff: u32 = hl.voff;
+        let kstr_s: bool = hl.kstr;
+        let kty_s: Ty = hl.kty;
         let key_e: crate::ast::Expr = args[0].clone();
-        let (kp, kl) = self.str_slots(&key_e, "insert/remove")?;
+        let (kp, kl) = self.hm_key_tv(sid as usize, &key_e, "insert/remove")?;
         let kps: u32 = self.next_slot;
         self.next_slot += 1;
-        self.locals.push(Ty::I32);
-        let kls: u32 = self.next_slot;
-        self.next_slot += 1;
-        self.locals.push(Ty::I32);
+        if kstr_s {
+            self.locals.push(Ty::I32);
+        } else {
+            self.locals.push(kty_s);
+        }
+        let mut kls: u32 = 0;
+        if kstr_s {
+            kls = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I32);
+        }
         self.pending.push(TStmt::Assign {
             slot: kps,
             value: Box::new(kp),
         });
-        self.pending.push(TStmt::Assign {
-            slot: kls,
-            value: Box::new(kl),
-        });
+        if kstr_s {
+            self.pending.push(TStmt::Assign {
+                slot: kls,
+                value: Box::new(kl),
+            });
+        }
         let mut nvp: u32 = 0;
         let mut nvl: u32 = 0;
         if method == "insert" {
@@ -60837,11 +68146,20 @@ impl FnCx {
                 value: Box::new(vl),
             });
         }
+        let mut kp_arg_t: Ty = Ty::I32;
+        if !kstr_s {
+            kp_arg_t = kty_s;
+        }
+        let kp_arg: TExpr = TExpr::Var { slot: kps, ty: kp_arg_t };
+        let mut kl_arg: TExpr = TExpr::Unit;
+        if kstr_s {
+            kl_arg = TExpr::Var { slot: kls, ty: Ty::I32 };
+        }
         let hs: HmScan = self.hm_find_key_tv(
             base,
             sid as usize,
-            TExpr::Var { slot: kps, ty: Ty::I32 },
-            TExpr::Var { slot: kls, ty: Ty::I32 },
+            kp_arg.clone(),
+            kl_arg.clone(),
         )?;
         let found: u32 = hs.found;
         let hit: u32 = hs.hit;
@@ -60940,9 +68258,7 @@ impl FnCx {
                 value: Box::new(TExpr::Var { slot: nvl, ty: Ty::I32 }),
                 ty: Ty::I32,
             });
-            let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
-            elems.push((0, Ty::I32, TExpr::Var { slot: kps, ty: Ty::I32 }));
-            elems.push((4, Ty::I32, TExpr::Var { slot: kls, ty: Ty::I32 }));
+            let mut elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl, &kp_arg, &kl_arg);
             elems.push((voff, Ty::I32, TExpr::Var { slot: nvp, ty: Ty::I32 }));
             elems.push((voff + 4, Ty::I32, TExpr::Var { slot: nvl, ty: Ty::I32 }));
             let scratch = self.alloc_scratch2();
@@ -61894,6 +69210,308 @@ impl FnCx {
         Ok(true)
     }
 
+    fn opt_sc_arm_none_lit(&self, arm: &crate::ast::MArm) -> bool {
+        if let Some(v) = &arm.val {
+            if let crate::ast::Expr::OptLit { some, .. } = v {
+                if !*some {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn opt_match_scalar_temp(
+        &mut self,
+        scrutinee: &str,
+        arms: &Vec<crate::ast::MArm>,
+        wild: &Vec<crate::ast::MArm>,
+        expected: Option<Ty>,
+        tag_out: &mut u32,
+        val_out: &mut u32,
+        ty_out: &mut Ty,
+    ) -> Result<bool, TError> {
+        if arms.is_empty() && wild.is_empty() {
+            return Ok(false);
+        }
+        let el0 = self.scrutinee_enum_loc(scrutinee, "match")?;
+        let base: u32 = el0.base;
+        let eidx: usize = el0.eidx;
+        let outer_p: Vec<TStmt> = self.take_pending();
+        let mut ty_known: Option<Ty> = None;
+        if let Some(et) = expected {
+            if scalar_opt_ty(et) {
+                ty_known = Some(et);
+            }
+        }
+        let mut codes: Vec<OptScMatchArm> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < arms.len() {
+            let arm: crate::ast::MArm = arms[ai].clone();
+            if arm.guard.is_some() || !arm.at_bind.is_empty() || arm.inner.is_some() {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let vo = self.enum_variant_pos_opt(eidx, &arm.variant);
+            if vo.is_none() {
+                return Err(err(format!("unbekannte variante '{}'", arm.variant)));
+            }
+            let vidx: usize = vo.unwrap_or(0);
+            let mut names: Vec<String> = Vec::new();
+            self.str_match_binds_define(base, eidx, vidx, &arm.binds, &mut names)?;
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                for n in names.into_iter() {
+                    self.env_unbind(&n);
+                }
+                return Err(err("match-arm braucht Option<skalar>-wert"));
+            }
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let nl: bool = self.opt_sc_arm_none_lit(&arm);
+            let mut atag: u32 = 0;
+            let mut aval: u32 = 0;
+            let mut aty: Ty = Ty::Unit;
+            let hit_a: bool =
+                self.opt_materialize_scalar(&v, ty_known, &mut atag, &mut aval, &mut aty)?;
+            for n in names.into_iter() {
+                self.env_unbind(&n);
+            }
+            if !hit_a {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let ap: Vec<TStmt> = self.take_pending();
+            let mut api: usize = 0;
+            while api < ap.len() {
+                let x2: TStmt = ap[api].clone();
+                pre.push(x2);
+                api += 1;
+            }
+            if !nl {
+                if ty_known.is_none() {
+                    ty_known = Some(aty);
+                } else {
+                    let tk: Ty = ty_known.unwrap_or(Ty::I32);
+                    if tk != aty {
+                        for op in outer_p.into_iter() {
+                            self.pending.push(op);
+                        }
+                        return Err(err(format!(
+                            "match-zweige haben verschiedene typen ('{}' vs '{}')",
+                            Ty::name(tk),
+                            Ty::name(aty)
+                        )));
+                    }
+                }
+            }
+            codes.push(OptScMatchArm {
+                pre,
+                tag: atag,
+                val: aval,
+                ty: aty,
+                vidx,
+                none_lit: nl,
+            });
+            ai += 1;
+        }
+        if !wild.is_empty() {
+            let arm: crate::ast::MArm = wild[0].clone();
+            if arm.guard.is_some() || !arm.at_bind.is_empty() || arm.inner.is_some() {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                return Err(err("match-arm braucht Option<skalar>-wert"));
+            }
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let nl: bool = self.opt_sc_arm_none_lit(&arm);
+            let mut atag: u32 = 0;
+            let mut aval: u32 = 0;
+            let mut aty: Ty = Ty::Unit;
+            let hit_a: bool =
+                self.opt_materialize_scalar(&v, ty_known, &mut atag, &mut aval, &mut aty)?;
+            if !hit_a {
+                for op in outer_p.into_iter() {
+                    self.pending.push(op);
+                }
+                return Ok(false);
+            }
+            let ap: Vec<TStmt> = self.take_pending();
+            let mut api: usize = 0;
+            while api < ap.len() {
+                let x2: TStmt = ap[api].clone();
+                pre.push(x2);
+                api += 1;
+            }
+            if !nl {
+                if ty_known.is_none() {
+                    ty_known = Some(aty);
+                } else {
+                    let tk: Ty = ty_known.unwrap_or(Ty::I32);
+                    if tk != aty {
+                        for op in outer_p.into_iter() {
+                            self.pending.push(op);
+                        }
+                        return Err(err(format!(
+                            "match-zweige haben verschiedene typen ('{}' vs '{}')",
+                            Ty::name(tk),
+                            Ty::name(aty)
+                        )));
+                    }
+                }
+            }
+            codes.push(OptScMatchArm {
+                pre,
+                tag: atag,
+                val: aval,
+                ty: aty,
+                vidx: 0,
+                none_lit: nl,
+            });
+        }
+        let final_ty: Ty = ty_known.unwrap_or(Ty::I32);
+        if !scalar_opt_ty(final_ty) {
+            for op in outer_p.into_iter() {
+                self.pending.push(op);
+            }
+            return Ok(false);
+        }
+        let rtag: u32 = self.new_i32_slot();
+        let rval: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(final_ty);
+        let mut have_else: bool = false;
+        let mut acc: Vec<TStmt> = Vec::new();
+        let mut ci: usize = codes.len();
+        while ci > 0 {
+            ci -= 1;
+            let cd: OptScMatchArm = codes[ci].clone();
+            let mut blk: Vec<TStmt> = cd.pre;
+            if cd.none_lit {
+                blk.push(TStmt::Assign {
+                    slot: rtag,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                blk.push(TStmt::Assign {
+                    slot: rval,
+                    value: Box::new(zero_texpr(final_ty)),
+                });
+            } else {
+                blk.push(TStmt::Assign {
+                    slot: rtag,
+                    value: Box::new(TExpr::Var { slot: cd.tag, ty: Ty::I32 }),
+                });
+                blk.push(TStmt::Assign {
+                    slot: rval,
+                    value: Box::new(TExpr::Var { slot: cd.val, ty: cd.ty }),
+                });
+            }
+            if !have_else {
+                acc = blk;
+                have_else = true;
+                continue;
+            }
+            let cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::FieldGet {
+                    base,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, cd.vidx as i64)),
+            };
+            acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(cond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: blk,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: acc,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        }
+        for op in outer_p.into_iter() {
+            self.pending.push(op);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: rval,
+            value: Box::new(zero_texpr(final_ty)),
+        });
+        for st in acc.into_iter() {
+            self.pending.push(st);
+        }
+        *tag_out = rtag;
+        *val_out = rval;
+        *ty_out = final_ty;
+        Ok(true)
+    }
+
     fn opt_materialize_scalar(
         &mut self,
         e: &crate::ast::Expr,
@@ -62005,6 +69623,11 @@ impl FnCx {
             *val_out = val;
             *ty_out = ty;
             return Ok(true);
+        }
+        if let crate::ast::Expr::MatchE { scrutinee, arms, wild, .. } = e {
+            return self.opt_match_scalar_temp(
+                scrutinee, arms, wild, expected, tag_out, val_out, ty_out,
+            );
         }
         if let crate::ast::Expr::Var(v) = e {
             let mut ob: u32 = 0;
@@ -62616,6 +70239,457 @@ impl FnCx {
         Ok(true)
     }
 
+    fn opt_expr_named_typename(&self, e: &crate::ast::Expr) -> String {
+        if let crate::ast::Expr::StructLit { name, .. } = e {
+            if self.struct_pos_by_name(name.clone()).is_some() {
+                return name.clone();
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::EnumLit { name, .. } = e {
+            if self.enum_pos_by_name(name.clone()).is_some() {
+                return name.clone();
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Var(_) = e {
+            return self.opt_named_value_kind_name(e);
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "clone" || method == "to_owned") && args.is_empty() {
+                return self.opt_named_var_kind_name(var);
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "clone" || method == "to_owned") && args.is_empty() {
+                let rc: crate::ast::Expr = self.ast_of(*recv);
+                return self.opt_expr_named_typename(&rc);
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Block { body } = e {
+            let n: usize = body.len();
+            if n > 0 {
+                let last: crate::ast::Stmt = body[n - 1].clone();
+                if let crate::ast::Stmt::Tail { expr } = last {
+                    let te: crate::ast::Expr = *expr;
+                    return self.opt_expr_named_typename(&te);
+                }
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::If { then_block, else_block, .. } = e {
+            let mut nm_t: String = String::new();
+            let nt: usize = then_block.len();
+            if nt > 0 {
+                let lt: crate::ast::Stmt = then_block[nt - 1].clone();
+                if let crate::ast::Stmt::Tail { expr } = lt {
+                    let te: crate::ast::Expr = *expr;
+                    nm_t = self.opt_expr_named_typename(&te);
+                }
+            }
+            if nm_t.is_empty() {
+                return String::new();
+            }
+            let ne: usize = else_block.len();
+            if ne > 0 {
+                let le: crate::ast::Stmt = else_block[ne - 1].clone();
+                if let crate::ast::Stmt::Tail { expr } = le {
+                    let ee: crate::ast::Expr = *expr;
+                    let nm_e: String = self.opt_expr_named_typename(&ee);
+                    if nm_e == nm_t {
+                        return nm_t;
+                    }
+                }
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::MatchE { arms, wild, .. } = e {
+            let mut nm: String = String::new();
+            let mut ai: usize = 0;
+            while ai < arms.len() {
+                let a0 = arms[ai].clone();
+                if let Some(v0) = &a0.val {
+                    let vn: String = self.opt_expr_named_typename(v0);
+                    if !vn.is_empty() {
+                        if nm.is_empty() {
+                            nm = vn;
+                        } else if nm != vn {
+                            return String::new();
+                        }
+                    }
+                }
+                ai += 1;
+            }
+            let mut wi: usize = 0;
+            while wi < wild.len() {
+                let w0 = wild[wi].clone();
+                if let Some(v0) = &w0.val {
+                    let vn2: String = self.opt_expr_named_typename(v0);
+                    if !vn2.is_empty() {
+                        if nm.is_empty() {
+                            nm = vn2;
+                        } else if nm != vn2 {
+                            return String::new();
+                        }
+                    }
+                }
+                wi += 1;
+            }
+            return nm;
+        }
+        String::new()
+    }
+
+    fn try_let_map_or_named(
+        &mut self,
+        name: &str,
+        mutable: bool,
+        e: &crate::ast::Expr,
+        out: &mut TStmt,
+    ) -> Result<bool, TError> {
+        let mut meth: String = String::new();
+        let mut args: Vec<crate::ast::Expr> = Vec::new();
+        if let crate::ast::Expr::MethodCall { method, args: ma, .. } = e {
+            if (method == "map_or" || method == "map_or_else") && ma.len() == 2 {
+                meth = method.clone();
+                args = ma.clone();
+            }
+        }
+        if meth.is_empty() {
+            if let crate::ast::Expr::Chain { method, args: ca, .. } = e {
+                if (method == "map_or" || method == "map_or_else") && ca.len() == 2 {
+                    meth = method.clone();
+                    args = ca.clone();
+                }
+            }
+        }
+        if meth.is_empty() {
+            return Ok(false);
+        }
+        let mut tn: String = String::new();
+        if meth == "map_or" {
+            let a0t: crate::ast::Expr = args[0].clone();
+            tn = self.opt_expr_named_typename(&a0t);
+        } else {
+            let c0: crate::ast::Expr = args[0].clone();
+            let cp0 = closure_parts(&c0);
+            if cp0.ok && !cp0.tuple && cp0.params.is_empty() {
+                let b0: crate::ast::Expr = self.ast_of(cp0.body);
+                tn = self.opt_expr_named_typename(&b0);
+            }
+        }
+        if tn.is_empty() {
+            let c1: crate::ast::Expr = args[1].clone();
+            let cp1 = closure_parts(&c1);
+            if cp1.ok && !cp1.tuple && cp1.params.len() == 1 {
+                let b1: crate::ast::Expr = self.ast_of(cp1.body);
+                tn = self.opt_expr_named_typename(&b1);
+            }
+        }
+        if tn.is_empty() {
+            return Ok(false);
+        }
+        if self.struct_pos_by_name(tn.clone()).is_none()
+            && self.enum_pos_by_name(tn.clone()).is_none()
+        {
+            return Ok(false);
+        }
+        let synth: Stmt = Stmt::Let {
+            name: name.to_string(),
+            mutable,
+            ty: None,
+            ty_name: Some(tn),
+            vec_elem: None,
+            vec_name: String::new(),
+            opt_elem: None,
+            opt_name: String::new(),
+            init: Box::new(e.clone()),
+            init_has: true,
+        };
+        let st: TStmt = self.check_let_tyname(&synth)?;
+        *out = st;
+        Ok(true)
+    }
+
+    #[allow(unused_assignments)]
+    fn opt_map_or_named_init(
+        &mut self,
+        e: &crate::ast::Expr,
+        rid: u32,
+        base: u32,
+        slots: &Vec<Ty>,
+        ctx: &str,
+    ) -> Result<bool, TError> {
+        let mut meth: String = String::new();
+        let mut args: Vec<crate::ast::Expr> = Vec::new();
+        let mut recv_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        if let crate::ast::Expr::MethodCall { var, method, args: ma } = e {
+            if (method == "map_or" || method == "map_or_else") && ma.len() == 2 {
+                meth = method.clone();
+                args = ma.clone();
+                recv_e = crate::ast::Expr::Var(var.clone());
+            }
+        }
+        if meth.is_empty() {
+            if let crate::ast::Expr::Chain { recv, method, args: ca } = e {
+                if (method == "map_or" || method == "map_or_else") && ca.len() == 2 {
+                    meth = method.clone();
+                    args = ca.clone();
+                    let rc: crate::ast::Expr = self.ast_of(*recv);
+                    recv_e = rc;
+                }
+            }
+        }
+        if meth.is_empty() {
+            return Ok(false);
+        }
+        let emark: usize = self.env_mark();
+        let mut src_base: u32 = 0;
+        let mut sfx: String = String::new();
+        let mut got_src: bool = false;
+        if let crate::ast::Expr::Var(rv) = &recv_e {
+            if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(rv) {
+                let nm0: String = self.enum_name_idx(ei0);
+                if nm0.starts_with("__opt_") {
+                    let s0: String = nm0[6..].to_string();
+                    let sc0: bool = s0 == "i32"
+                        || s0 == "i64"
+                        || s0 == "f32"
+                        || s0 == "f64"
+                        || s0 == "bool"
+                        || s0 == "String";
+                    if !sc0 {
+                        src_base = b0;
+                        sfx = s0;
+                        got_src = true;
+                    }
+                }
+            }
+        }
+        if !got_src {
+            let tn: String = self.opt_iter_named_term_typename(&recv_e);
+            if !tn.is_empty() {
+                let mut vn: String = String::new();
+                let mut vb: u32 = 0;
+                let mut ve: usize = 0;
+                if self.opt_iter_named_term_env(&recv_e, ctx, &mut vn, &mut vb, &mut ve)? {
+                    src_base = vb;
+                    sfx = tn;
+                    got_src = true;
+                }
+            }
+        }
+        if !got_src {
+            if self.opt_ad_src_ok(&recv_e) {
+                let ev: OptAdEval = self.opt_ad_eval(&recv_e, ctx)?;
+                let en: String = self.enum_name_idx(ev.eidx);
+                if en.starts_with("__opt_") {
+                    let s1: String = en[6..].to_string();
+                    let sc1: bool = s1 == "i32"
+                        || s1 == "i64"
+                        || s1 == "f32"
+                        || s1 == "f64"
+                        || s1 == "bool"
+                        || s1 == "String";
+                    if !sc1 {
+                        src_base = ev.base;
+                        sfx = s1;
+                        got_src = true;
+                    }
+                }
+            }
+        }
+        if !got_src {
+            self.env_restore(emark);
+            return Ok(false);
+        }
+        let (pkind, pid, _u) = self.opt_custom_payload_bind(&sfx, src_base);
+        if pkind == 0 {
+            self.env_restore(emark);
+            return Ok(false);
+        }
+        let rname: String = if rid & NAMED_ENUM_BIT != 0 {
+            self.enum_name_idx((rid & !NAMED_ENUM_BIT) as usize)
+        } else {
+            self.struct_name_idx(rid as usize)
+        };
+        let rpre: Vec<TStmt> = self.take_pending();
+        let eager: bool = meth == "map_or";
+        let a0: crate::ast::Expr = args[0].clone();
+        let mut dvals: Vec<TExpr> = Vec::new();
+        if eager {
+            let mut dt_e: crate::ast::Expr = a0.clone();
+            let mut dmark_e: usize = 0;
+            let has_dblk_e: bool =
+                self.opt_closure_tail_block(&a0, ctx, &mut dt_e, &mut dmark_e)?;
+            let mut dtn: String = String::new();
+            if let crate::ast::Expr::StructLit { name: sn, .. } = &dt_e {
+                dtn = sn.clone();
+            }
+            if let crate::ast::Expr::EnumLit { name: en, .. } = &dt_e {
+                dtn = en.clone();
+            }
+            if dtn.is_empty() {
+                dtn = self.opt_named_value_kind_name(&dt_e);
+            }
+            if !dtn.is_empty() && dtn != rname {
+                return Err(err(format!(
+                    "{ctx}: '{rname}' erwartet, '{dtn}' angegeben"
+                )));
+            }
+            dvals = self.named_value_slots(&dt_e, rid, ctx)?;
+            if has_dblk_e {
+                self.env_restore(dmark_e);
+            }
+        } else {
+            let cp0 = closure_parts(&a0);
+            if !cp0.ok || cp0.tuple || !cp0.params.is_empty() {
+                return Err(err(format!(
+                    "'{meth}' erwartet eine default-closure ohne parameter"
+                )));
+            }
+            let b0: crate::ast::Expr = self.ast_of(cp0.body);
+            let mut dt0: crate::ast::Expr = b0.clone();
+            let mut dmark0: usize = 0;
+            let has_dblk: bool =
+                self.opt_closure_tail_block(&b0, ctx, &mut dt0, &mut dmark0)?;
+            let dtn2: String = self.opt_expr_named_typename(&dt0);
+            if !dtn2.is_empty() && dtn2 != rname {
+                return Err(err(format!(
+                    "{ctx}: '{rname}' erwartet, '{dtn2}' angegeben"
+                )));
+            }
+            dvals = self.named_value_slots(&dt0, rid, ctx)?;
+            if has_dblk {
+                self.env_restore(dmark0);
+            }
+        }
+        if dvals.len() != slots.len() {
+            return Err(err(format!(
+                "{ctx}: map_or-ergebnis passt nicht zu '{rname}'"
+            )));
+        }
+        let dpre: Vec<TStmt> = self.take_pending();
+        let a1: crate::ast::Expr = args[1].clone();
+        let cp = closure_parts(&a1);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Err(err(format!(
+                "'{meth}' erwartet eine closure mit genau 1 parameter"
+            )));
+        }
+        let pn: String = cp.params[0].clone();
+        let cmark: usize = self.env_mark();
+        if pn != "_" {
+            if pkind == 1 {
+                let pslots: Vec<Ty> = self.struct_slots_idx(pid);
+                self.env_define_multi(
+                    pn.clone(),
+                    src_base + 1,
+                    pslots,
+                    false,
+                    CompositeId::Struct(pid),
+                );
+            } else {
+                let pslots2: Vec<Ty> = self.enum_slots_idx(pid);
+                if pslots2.len() == 1 {
+                    self.env_define(
+                        pn.clone(),
+                        VarEntry::Single {
+                            idx: src_base + 1,
+                            ty: Ty::I32,
+                            mutable: false,
+                            enum_hint: 1 + pid,
+                        },
+                    );
+                } else {
+                    self.env_define_multi(
+                        pn.clone(),
+                        src_base + 1,
+                        pslots2,
+                        false,
+                        CompositeId::Enum(pid),
+                    );
+                }
+            }
+        }
+        let body: crate::ast::Expr = self.ast_of(cp.body);
+        let mut btail: crate::ast::Expr = body.clone();
+        let mut bmark: usize = 0;
+        let bstart: usize = self.pending.len();
+        let has_bblk: bool =
+            self.opt_closure_tail_block(&body, ctx, &mut btail, &mut bmark)?;
+        let btn: String = self.opt_expr_named_typename(&btail);
+        if !btn.is_empty() && btn != rname {
+            return Err(err(format!(
+                "{ctx}: '{rname}' erwartet, '{btn}' angegeben"
+            )));
+        }
+        let bvals: Vec<TExpr> = self.named_value_slots(&btail, rid, ctx)?;
+        let bpre: Vec<TStmt> = self.take_pending_from(bstart);
+        if has_bblk {
+            self.env_restore(bmark);
+        }
+        self.env_restore(cmark);
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet {
+                base: src_base,
+                field: 0,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut tb: Vec<TStmt> = bpre;
+        let mut j: u32 = 0;
+        while j < slots.len() as u32 {
+            let vj: TExpr = bvals[j as usize].clone();
+            tb.push(TStmt::Assign {
+                slot: base + j,
+                value: Box::new(vj),
+            });
+            j += 1;
+        }
+        let mut eb: Vec<TStmt> = Vec::new();
+        let mut j2: u32 = 0;
+        while j2 < slots.len() as u32 {
+            let vj2: TExpr = dvals[j2 as usize].clone();
+            eb.push(TStmt::Assign {
+                slot: base + j2,
+                value: Box::new(vj2),
+            });
+            j2 += 1;
+        }
+        if !eager {
+            let mut eb2: Vec<TStmt> = dpre;
+            eb2.extend(eb);
+            eb = eb2;
+            self.pending = rpre;
+        } else {
+            self.pending = rpre;
+            for s0 in dpre.into_iter() {
+                self.pending.push(s0);
+            }
+        }
+        self.pending.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: tb,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: eb,
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        self.env_restore(emark);
+        Ok(true)
+    }
+
     #[allow(unused_assignments)]
     #[allow(unused_assignments)]
     fn option_custom_map_or_make(
@@ -62648,7 +70722,14 @@ impl FnCx {
                 ));
             }
             let b0: crate::ast::Expr = self.ast_of(cp0.body);
-            dv = self.infer(&b0, None)?;
+            let mut dt0: crate::ast::Expr = b0.clone();
+            let mut dmark0: usize = 0;
+            let has_dblk: bool =
+                self.opt_closure_tail_block(&b0, "map_or_else", &mut dt0, &mut dmark0)?;
+            dv = self.infer(&dt0, None)?;
+            if has_dblk {
+                self.env_restore(dmark0);
+            }
         }
         let dpre: Vec<TStmt> = self.take_pending();
         let dty: Ty = TExpr::ty_of(&dv);
@@ -62707,11 +70788,13 @@ impl FnCx {
             bound = true;
         }
         let body: crate::ast::Expr = self.ast_of(cp.body);
-        let bv: TExpr = self.infer(&body, None)?;
-        if bound {
-            self.env_unbind(&pn);
-        }
+        let mut btail: crate::ast::Expr = body.clone();
+        let mut bmark: usize = 0;
+        let has_bblk: bool =
+            self.opt_closure_tail_block(&body, "map_or_else", &mut btail, &mut bmark)?;
+        let bv: TExpr = self.infer(&btail, None)?;
         let bpre: Vec<TStmt> = self.take_pending();
+        self.opt_closure_env_done(has_bblk, bmark, bound, &pn);
         let bty: Ty = TExpr::ty_of(&bv);
         if bty != dty {
             return Err(err(format!(
@@ -64188,6 +72271,47 @@ impl FnCx {
                 }
             }
         }
+        if let crate::ast::Expr::MatchE { arms, wild, .. } = e {
+            if arms.is_empty() && wild.is_empty() {
+                return false;
+            }
+            let mut ai: usize = 0;
+            while ai < arms.len() {
+                let arm: crate::ast::MArm = arms[ai].clone();
+                if !self.str_opt_marm_is_str(&arm) {
+                    return false;
+                }
+                ai += 1;
+            }
+            let mut wi: usize = 0;
+            while wi < wild.len() {
+                let arm: crate::ast::MArm = wild[wi].clone();
+                if !self.str_opt_marm_is_str(&arm) {
+                    return false;
+                }
+                wi += 1;
+            }
+            return true;
+        }
+        false
+    }
+
+    fn str_opt_marm_is_str(&self, arm: &crate::ast::MArm) -> bool {
+        if arm.guard.is_some() {
+            return false;
+        }
+        if let Some(v) = &arm.val {
+            let v0: crate::ast::Expr = v.clone();
+            return self.str_opt_body_is_str(&v0, "");
+        }
+        let n: usize = arm.body.len();
+        if n > 0 {
+            let last: Stmt = arm.body[n - 1].clone();
+            if let crate::ast::Stmt::Tail { expr } = last {
+                let te: crate::ast::Expr = *expr;
+                return self.str_opt_body_is_str(&te, "");
+            }
+        }
         false
     }
 
@@ -64385,7 +72509,227 @@ impl FnCx {
                 }
             }
         }
+        if let crate::ast::Expr::MatchE { arms, wild, .. } = e {
+            if arms.is_empty() && wild.is_empty() {
+                return false;
+            }
+            let mut ai: usize = 0;
+            while ai < arms.len() {
+                let arm: crate::ast::MArm = arms[ai].clone();
+                if !self.str_opt_marm_is_str_option(&arm) {
+                    return false;
+                }
+                ai += 1;
+            }
+            let mut wi: usize = 0;
+            while wi < wild.len() {
+                let arm: crate::ast::MArm = wild[wi].clone();
+                if !self.str_opt_marm_is_str_option(&arm) {
+                    return false;
+                }
+                wi += 1;
+            }
+            return true;
+        }
         false
+    }
+
+    fn str_opt_marm_is_str_option(&self, arm: &crate::ast::MArm) -> bool {
+        if arm.guard.is_some() || !arm.at_bind.is_empty() || arm.inner.is_some() {
+            return false;
+        }
+        if let Some(v) = &arm.val {
+            let v0: crate::ast::Expr = v.clone();
+            return self.str_opt_body_is_str_option(&v0, "");
+        }
+        let n: usize = arm.body.len();
+        if n > 0 {
+            let last: Stmt = arm.body[n - 1].clone();
+            if let crate::ast::Stmt::Tail { expr } = last {
+                let te: crate::ast::Expr = *expr;
+                return self.str_opt_body_is_str_option(&te, "");
+            }
+        }
+        false
+    }
+
+    fn str_opt_arm_assign(
+        &mut self,
+        arm: &crate::ast::MArm,
+        rtag: u32,
+        rpp: u32,
+        rpl: u32,
+        ctx: &str,
+    ) -> Result<Vec<TStmt>, TError> {
+        let outer_p: Vec<TStmt> = self.take_pending();
+        let mut pre: Vec<TStmt> = Vec::new();
+        let bn: usize = arm.body.len();
+        let mut have_v: bool = false;
+        let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        if let Some(x0) = &arm.val {
+            v = x0.clone();
+            have_v = true;
+        }
+        let mut limit: usize = bn;
+        if !have_v && bn > 0 {
+            let last_b: Stmt = arm.body[bn - 1].clone();
+            if let Stmt::Tail { expr } = last_b {
+                v = *expr;
+                have_v = true;
+                limit = bn - 1;
+            } else if let Stmt::Expr { expr } = &last_b {
+                if let crate::ast::Expr::Unreachable = &**expr {
+                    have_v = true;
+                    limit = bn - 1;
+                }
+            }
+        }
+        let mut bi2: usize = 0;
+        while bi2 < limit {
+            let bst: Stmt = arm.body[bi2].clone();
+            let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+            let mut vi: usize = 0;
+            while vi < vs.len() {
+                let x0: TStmt = vs[vi].clone();
+                pre.push(x0);
+                vi += 1;
+            }
+            let ps: Vec<TStmt> = self.take_pending();
+            let mut pi: usize = 0;
+            while pi < ps.len() {
+                let x1: TStmt = ps[pi].clone();
+                pre.push(x1);
+                pi += 1;
+            }
+            bi2 += 1;
+        }
+        if !have_v {
+            return Err(err(format!("{ctx}: match-arm braucht Option<String>-wert")));
+        }
+        if let crate::ast::Expr::Unreachable = &v {
+            pre.push(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit))));
+            for op in outer_p.into_iter() {
+                self.pending.push(op);
+            }
+            return Ok(pre);
+        }
+        let (tg, pp, pl) = self.str_opt_value_parts(&v, ctx)?;
+        let vp: Vec<TStmt> = self.take_pending();
+        let mut vpi: usize = 0;
+        while vpi < vp.len() {
+            let x2: TStmt = vp[vpi].clone();
+            pre.push(x2);
+            vpi += 1;
+        }
+        for op in outer_p.into_iter() {
+            self.pending.push(op);
+        }
+        pre.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(tg),
+        });
+        pre.push(TStmt::Assign {
+            slot: rpp,
+            value: Box::new(pp),
+        });
+        pre.push(TStmt::Assign {
+            slot: rpl,
+            value: Box::new(pl),
+        });
+        Ok(pre)
+    }
+
+    fn str_opt_match_parts(
+        &mut self,
+        scrutinee: &str,
+        arms: &Vec<crate::ast::MArm>,
+        wild: &Vec<crate::ast::MArm>,
+        ctx: &str,
+    ) -> Result<(TExpr, TExpr, TExpr), TError> {
+        let el0 = self.scrutinee_enum_loc(scrutinee, ctx)?;
+        let base: u32 = el0.base;
+        let eidx: usize = el0.eidx;
+        let outer_p: Vec<TStmt> = self.take_pending();
+        let rtag: u32 = self.new_i32_slot();
+        let rpp: u32 = self.new_i32_slot();
+        let rpl: u32 = self.new_i32_slot();
+        let mut acc: Vec<TStmt> = Vec::new();
+        let mut have_else: bool = false;
+        if !wild.is_empty() {
+            let w: crate::ast::MArm = wild[0].clone();
+            if w.guard.is_some() {
+                return Err(err(format!("{ctx}: match-guard auf '_'-arm nicht unterstützt")));
+            }
+            acc = self.str_opt_arm_assign(&w, rtag, rpp, rpl, ctx)?;
+            have_else = true;
+        }
+        let mut ai: usize = arms.len();
+        while ai > 0 {
+            ai -= 1;
+            let arm: crate::ast::MArm = arms[ai].clone();
+            let vo = self.enum_variant_pos_opt(eidx, &arm.variant);
+            if vo.is_none() {
+                return Err(err(format!("unbekannte variante '{}'", arm.variant)));
+            }
+            let vidx: usize = vo.unwrap_or(0);
+            let mut names: Vec<String> = Vec::new();
+            self.str_match_binds_define(base, eidx, vidx, &arm.binds, &mut names)?;
+            let arm_t: Vec<TStmt> = self.str_opt_arm_assign(&arm, rtag, rpp, rpl, ctx)?;
+            for n in names.into_iter() {
+                self.env_unbind(&n);
+            }
+            if !have_else {
+                acc = arm_t;
+                have_else = true;
+                continue;
+            }
+            let cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::FieldGet {
+                    base,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, vidx as i64)),
+            };
+            acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(cond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: arm_t,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: acc,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        }
+        for op in outer_p.into_iter() {
+            self.pending.push(op);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: rtag,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: rpp,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: rpl,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        for st in acc.into_iter() {
+            self.pending.push(st);
+        }
+        Ok((
+            TExpr::Var { slot: rtag, ty: Ty::I32 },
+            TExpr::Var { slot: rpp, ty: Ty::I32 },
+            TExpr::Var { slot: rpl, ty: Ty::I32 },
+        ))
     }
 
     fn opt_str_and_then_scalar_temp(
@@ -64585,6 +72929,19 @@ impl FnCx {
         Ok(true)
     }
 
+    fn is_hm_first_scalar_expr(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                if let Some((_b0, kind)) = self.env_multi(var) {
+                    if self.is_hs_kind(kind.clone()) && self.hm_entry_sid(kind) >= 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn opt_method_temp(
         &mut self,
         e: &crate::ast::Expr,
@@ -64599,10 +72956,165 @@ impl FnCx {
             *ty_out = Ty::I32;
             return Ok(true);
         }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                    let enm0: String = self.enum_name_idx(ei0);
+                    if enm0.starts_with("__opt_") && enm0 != "__opt_String" {
+                        let slots0: Vec<Ty> = self.enum_slots_idx(ei0);
+                        if slots0.len() == 2 {
+                            let pty0: Ty = slots0[1];
+                            if scalar_opt_ty(pty0) {
+                                *tag_out = b0;
+                                *val_out = b0 + 1;
+                                *ty_out = pty0;
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+                if let Some((base0, kind0)) = self.env_multi(var) {
+                    if self.is_hs_kind(kind0.clone()) {
+                        let sid_i: i32 = self.hm_entry_sid(kind0.clone());
+                        if sid_i >= 0 {
+                            let hl0: HmLayout = self.hm_layout(sid_i as usize);
+                            if !hl0.kstr {
+                                let is_last0: bool = method == "last";
+                                if self.is_bt_kind(&kind0) {
+                                    let sp0: Vec<TStmt> = self.hm_sort_stmts(
+                                        base0,
+                                        hl0.stride,
+                                        hl0.kstr,
+                                        hl0.kty,
+                                    );
+                                    for st0 in sp0.into_iter() {
+                                        self.pending.push(st0);
+                                    }
+                                }
+                                let tag0: u32 = self.new_i32_slot();
+                                let val0: u32 = self.next_slot;
+                                self.next_slot += 1;
+                                self.locals.push(hl0.kty);
+                                let len_e0: TExpr = TExpr::FieldGet {
+                                    base: base0 + 1,
+                                    field: 0,
+                                    ty: Ty::I32,
+                                };
+                                self.pending.push(TStmt::Assign {
+                                    slot: tag0,
+                                    value: Box::new(TExpr::If {
+                                        cond: Box::new(TExpr::Bin {
+                                            op: BinOp::Gt,
+                                            ty: Ty::Bool,
+                                            operand: Ty::I32,
+                                            lhs: Box::new(len_e0.clone()),
+                                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                                        }),
+                                        ty: Ty::I32,
+                                        blocks: Box::new(IfPl::One {
+                                            then_block: Vec::new(),
+                                            then_val: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                                            then_has: true,
+                                            else_block: Vec::new(),
+                                            else_val: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                                            else_has: true,
+                                        }),
+                                    }),
+                                });
+                                let mut idx0: TExpr = TExpr::IntLit(Ty::I32, 0);
+                                if is_last0 {
+                                    idx0 = TExpr::Bin {
+                                        op: BinOp::Sub,
+                                        ty: Ty::I32,
+                                        operand: Ty::I32,
+                                        lhs: Box::new(len_e0.clone()),
+                                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                                    };
+                                }
+                                let load0: TExpr = TExpr::LoadAt {
+                                    base: base0,
+                                    idx: Box::new(idx0),
+                                    stride: hl0.stride,
+                                    off: 0,
+                                    ty: hl0.kty,
+                                };
+                                let mut zero0: TExpr = TExpr::IntLit(Ty::I32, 0);
+                                if hl0.kty == Ty::I64 {
+                                    zero0 = TExpr::IntLit(Ty::I64, 0);
+                                }
+                                if hl0.kty == Ty::Bool {
+                                    zero0 = TExpr::BoolLit(false);
+                                }
+                                self.pending.push(TStmt::Assign {
+                                    slot: val0,
+                                    value: Box::new(TExpr::If {
+                                        cond: Box::new(TExpr::Bin {
+                                            op: BinOp::Gt,
+                                            ty: Ty::Bool,
+                                            operand: Ty::I32,
+                                            lhs: Box::new(len_e0),
+                                            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                                        }),
+                                        ty: hl0.kty,
+                                        blocks: Box::new(IfPl::One {
+                                            then_block: Vec::new(),
+                                            then_val: Box::new(load0),
+                                            then_has: true,
+                                            else_block: Vec::new(),
+                                            else_val: Box::new(zero0),
+                                            else_has: true,
+                                        }),
+                                    }),
+                                });
+                                *tag_out = tag0;
+                                *val_out = val0;
+                                *ty_out = hl0.kty;
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if matches!(e, crate::ast::Expr::FieldMethodCall { .. }) {
             return self.opt_field_method_temp(e, tag_out, val_out, ty_out);
         }
         if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "next" || method == "last" || method == "min" || method == "max")
+                && args.is_empty()
+            {
+                let hit_n: bool =
+                    self.opt_iter_chain_option_temp(e, tag_out, val_out, ty_out)?;
+                if hit_n {
+                    return Ok(true);
+                }
+            }
+            if (method == "find" || method == "position" || method == "rposition" || method == "find_map")
+                && args.len() == 1
+            {
+                let hit_f: bool =
+                    self.opt_iter_chain_option_temp(e, tag_out, val_out, ty_out)?;
+                if hit_f {
+                    return Ok(true);
+                }
+            }
+            if (method == "min_by" || method == "max_by"
+                || method == "min_by_key" || method == "max_by_key")
+                && args.len() == 1
+            {
+                let hit_mb: bool =
+                    self.opt_iter_chain_option_temp(e, tag_out, val_out, ty_out)?;
+                if hit_mb {
+                    return Ok(true);
+                }
+            }
+            if self.is_iter_option_chain_expr(e) {
+                let so: ScalarOpt = self.option_scalar_parts(e, "option-temp")?;
+                *tag_out = so.base;
+                *val_out = so.base + 1;
+                *ty_out = so.ty;
+                return Ok(true);
+            }
             if (method == "copied" || method == "cloned") && args.is_empty() {
                 let rc: crate::ast::Expr = self.ast_of(*recv);
                 return self.opt_method_temp(&rc, tag_out, val_out, ty_out);
@@ -64708,6 +73220,7 @@ impl FnCx {
                 || method == "checked_mul"
                 || method == "checked_div"
                 || method == "checked_rem"
+                || method == "checked_next_power_of_two"
             {
                 let rc: crate::ast::Expr = self.ast_of(*recv);
                 let rv: TExpr = self.infer(&rc, None)?;
@@ -64929,6 +73442,76 @@ impl FnCx {
                 *ty_out = Ty::I32;
                 return Ok(true);
             }
+            if method == "checked_shl" || method == "checked_shr" {
+                if args.len() != 1 {
+                    return Ok(false);
+                }
+                if !self.env_has_single(var) {
+                    return Ok(false);
+                }
+                let rt: Ty = self.env_single_ty(var);
+                if rt != Ty::I32 && rt != Ty::I64 {
+                    return Ok(false);
+                }
+                let a0: crate::ast::Expr = args[0].clone();
+                let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                if TExpr::ty_of(&av) != Ty::I32 {
+                    return Err(err(format!(
+                        "'{method}' erwartet ein i32-shift-argument"
+                    )));
+                }
+                let ext_slot: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                self.pending.push(TStmt::Assign {
+                    slot: ext_slot,
+                    value: Box::new(av),
+                });
+                let mut bits: i64 = 32;
+                if rt == Ty::I64 {
+                    bits = 64;
+                }
+                let ofv: TExpr = TExpr::Bin {
+                    op: BinOp::Or,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(TExpr::Bin {
+                        op: BinOp::Lt,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ext_slot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    }),
+                    rhs: Box::new(TExpr::Bin {
+                        op: BinOp::Ge,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ext_slot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, bits)),
+                    }),
+                };
+                let sh: TExpr = TExpr::Cast {
+                    ty: rt,
+                    expr: Box::new(TExpr::Var { slot: ext_slot, ty: Ty::I32 }),
+                };
+                let mut sop: BinOp = BinOp::Shl;
+                if method == "checked_shr" {
+                    sop = BinOp::Shr;
+                }
+                let abase: u32 = self.env_single_idx(var);
+                let rexpr: TExpr = TExpr::Bin {
+                    op: sop,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: abase, ty: rt }),
+                    rhs: Box::new(sh),
+                };
+                let (ctag, cval) = self.checked_option_slots(ofv, rt, rexpr);
+                *tag_out = ctag;
+                *val_out = cval;
+                *ty_out = rt;
+                return Ok(true);
+            }
             if method == "checked_add"
                 || method == "checked_sub"
                 || method == "checked_mul"
@@ -64976,7 +73559,13 @@ impl FnCx {
                         }
                     }
                 }
-                if dur_op && rt == Ty::I64 {
+                let mut dur_as: bool = dur_op;
+                if (method == "checked_add" || method == "checked_sub")
+                    && self.is_dur_var(var)
+                {
+                    dur_as = true;
+                }
+                if dur_as && rt == Ty::I64 {
                     let ae: TExpr = TExpr::Var { slot: abase, ty: rt };
                     let be: TExpr = TExpr::Var { slot: bslot, ty: rt };
                     let mut ofv: TExpr = TExpr::Bin {
@@ -65070,7 +73659,7 @@ impl FnCx {
                         minv,
                     );
                     let sat: TExpr = TExpr::If {
-                        cond: Box::new(mof),
+                        cond: Box::new(mof.clone()),
                         ty: rt,
                         blocks: Box::new(IfPl::One {
                             then_block: Vec::new(),
@@ -65081,14 +73670,7 @@ impl FnCx {
                             else_has: true,
                         }),
                     };
-                    let dofv: TExpr = TExpr::Bin {
-                        op: BinOp::Eq,
-                        ty: Ty::Bool,
-                        operand: rt,
-                        lhs: Box::new(TExpr::Var { slot: abase, ty: rt }),
-                        rhs: Box::new(TExpr::IntLit(rt, 9223372036854775807)),
-                    };
-                    let (mtag2, mval2) = self.checked_option_slots(dofv, rt, sat);
+                    let (mtag2, mval2) = self.checked_option_slots(mof, rt, sat);
                     *tag_out = mtag2;
                     *val_out = mval2;
                     *ty_out = rt;
@@ -65262,6 +73844,51 @@ impl FnCx {
                 let (atag, aval) = self.checked_option_slots(ofv, rt, rexpr);
                 *tag_out = atag;
                 *val_out = aval;
+                *ty_out = rt;
+                return Ok(true);
+            }
+            if method == "checked_next_power_of_two" && args.is_empty() {
+                if !self.env_has_single(var) {
+                    return Ok(false);
+                }
+                let rt: Ty = self.env_single_ty(var);
+                if rt != Ty::I32 && rt != Ty::I64 {
+                    return Ok(false);
+                }
+                let mut minv: i64 = -2147483648;
+                if rt == Ty::I64 {
+                    minv = -9223372036854775807 - 1;
+                }
+                let abase: u32 = self.env_single_idx(var);
+                let ae: TExpr = TExpr::Var { slot: abase, ty: rt };
+                let bad: TExpr = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(TExpr::Bin {
+                        op: BinOp::Lt,
+                        ty: Ty::Bool,
+                        operand: rt,
+                        lhs: Box::new(ae.clone()),
+                        rhs: Box::new(TExpr::IntLit(rt, 0)),
+                    }),
+                    rhs: Box::new(TExpr::Bin {
+                        op: BinOp::Ne,
+                        ty: Ty::Bool,
+                        operand: rt,
+                        lhs: Box::new(ae),
+                        rhs: Box::new(TExpr::IntLit(rt, minv)),
+                    }),
+                };
+                let ae2: TExpr = TExpr::Var { slot: abase, ty: rt };
+                let rslot: u32 = self.int_next_power_slot(&ae2, rt, minv);
+                let (ctag, cval) = self.checked_option_slots(
+                    bad,
+                    rt,
+                    TExpr::Var { slot: rslot, ty: rt },
+                );
+                *tag_out = ctag;
+                *val_out = cval;
                 *ty_out = rt;
                 return Ok(true);
             }
@@ -65741,6 +74368,13 @@ impl FnCx {
             if binds.len() != 1 {
                 return Ok(false);
             }
+            let mut inst_bind_mark: bool = false;
+            {
+                let exb0: &crate::ast::Expr = &**expr;
+                if self.inst_opt_expr_like(exb0) {
+                    inst_bind_mark = true;
+                }
+            }
             let mut tag: u32 = 0;
             let mut val: u32 = 0;
             let mut vt: Ty = Ty::Unit;
@@ -65875,6 +74509,20 @@ impl FnCx {
                     },
                 );
                 bound = true;
+                if vt == Ty::I64 {
+                    if inst_bind_mark {
+                        let bmk: String = format!("\u{1}inst:{}", bname);
+                        self.env_define(
+                            bmk,
+                            VarEntry::Single {
+                                idx: val,
+                                ty: Ty::I64,
+                                mutable: false,
+                                enum_hint: 0,
+                            },
+                        );
+                    }
+                }
             }
             let then_t: Vec<TStmt> = self.check_block(then_body, ret, false)?;
             if bound {
@@ -66660,20 +75308,7 @@ impl FnCx {
                 kind = kn0;
             }
         }
-        if tys.len() == 1 {
-            let t0: Ty = tys[0];
-            self.env_define(
-                fname.clone(),
-                VarEntry::Single {
-                    idx: xs,
-                    ty: t0,
-                    mutable: false,
-                    enum_hint: 0,
-                },
-            );
-        } else {
-            self.env_define_multi(fname.clone(), xs, tys.clone(), false, kind);
-        }
+        self.env_define_elem_param(fname.clone(), xs, &tys, kind);
         let fpred: TExpr = self.infer_bool_closure_pred(&fbody, "filter")?;
         self.env_unbind(&fname);
         if TExpr::ty_of(&fpred) != Ty::Bool {
@@ -66683,20 +75318,7 @@ impl FnCx {
             )));
         }
         let fpre: Vec<TStmt> = self.take_pending();
-        if tys.len() == 1 {
-            let t0: Ty = tys[0];
-            self.env_define(
-                pname.clone(),
-                VarEntry::Single {
-                    idx: xs,
-                    ty: t0,
-                    mutable: false,
-                    enum_hint: 0,
-                },
-            );
-        } else {
-            self.env_define_multi(pname.clone(), xs, tys.clone(), false, kind);
-        }
+        self.env_define_elem_param(pname.clone(), xs, &tys, kind);
         let pred: TExpr = self.infer_bool_closure_pred(&pbody, method)?;
         self.env_unbind(&pname);
         if TExpr::ty_of(&pred) != Ty::Bool {
@@ -66999,6 +75621,3497 @@ impl FnCx {
         });
         self.pending.push(TStmt::While { cond: Box::new(cond), body: lb });
         Ok(TExpr::Var { slot: acc, ty: t0 })
+    }
+
+    #[allow(unused_assignments)]
+    fn check_for_scan(
+        &mut self,
+        pat: &Vec<String>,
+        scan_e: &crate::ast::Expr,
+        body: &Vec<Stmt>,
+        ret: Ty,
+    ) -> Result<Vec<TStmt>, TError> {
+        if pat.len() != 1 {
+            return Err(err("for-scan: genau 1 mustername erwartet"));
+        }
+        let pname: String = pat[0].clone();
+        let mut ad_k: Vec<i32> = Vec::new();
+        let mut ad_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = scan_e.clone();
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+                if (sm == "copied" || sm == "cloned") && sa.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (sm == "map" || sm == "filter" || sm == "take_while" || sm == "skip_while" || sm == "skip" || sm == "take") && sa.len() == 1 {
+                    let mut kd: i32 = 2;
+                    if sm == "map" {
+                        kd = 1;
+                    } else if sm == "skip" {
+                        kd = 5;
+                    } else if sm == "take" {
+                        kd = 6;
+                    } else if sm == "skip_while" {
+                        kd = 7;
+                    } else if sm == "take_while" {
+                        kd = 8;
+                    }
+                    ad_k.push(kd);
+                    let cc0: crate::ast::Expr = sa[0].clone();
+                    ad_c.push(cc0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        let mut src_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut init_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut hit: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+            if method == "scan" && args.len() == 2 {
+                let src_t: crate::ast::Expr = self.ast_of(*recv);
+                let init_t: crate::ast::Expr = args[0].clone();
+                let clo_t: crate::ast::Expr = args[1].clone();
+                src_e = src_t;
+                init_e = init_t;
+                clo_e = clo_t;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Err(err("for-scan: scan-ausdruck nicht erkannt"));
+        }
+        let mut kinds: Vec<i32> = Vec::new();
+        let mut clos: Vec<crate::ast::Expr> = Vec::new();
+        let mut ni: usize = ad_k.len();
+        while ni > 0 {
+            ni -= 1;
+            kinds.push(ad_k[ni]);
+            let cc: crate::ast::Expr = ad_c[ni].clone();
+            clos.push(cc);
+        }
+        let cp = closure_parts(&clo_e);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err("scan erwartet closure mit genau 2 parametern (zustand, element)"));
+        }
+        let st_p: String = cp.params[0].clone();
+        let x_p: String = cp.params[1].clone();
+        let clo_body: crate::ast::Expr = self.ast_of(cp.body);
+        let sp: ScanPrep = self.scan_prep_src(&src_e, "for-scan")?;
+        let outer = self.take_pending();
+        let init_v: TExpr = self.infer(&init_e, None)?;
+        let st_ty: Ty = TExpr::ty_of(&init_v);
+        if !Ty::is_num(st_ty) {
+            return Err(err("scan: zustandstyp muss numerisch sein"));
+        }
+        let mut init_pre: Vec<TStmt> = self.take_pending();
+        let st_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(st_ty);
+        init_pre.push(TStmt::Assign {
+            slot: st_slot,
+            value: Box::new(init_v),
+        });
+        let ib: u32 = self.new_i32_slot();
+        let done: u32 = self.new_i32_slot();
+        let xs: u32 = sp.x_slot;
+        self.env_define(
+            st_p.clone(),
+            VarEntry::Single {
+                idx: st_slot,
+                ty: st_ty,
+                mutable: true,
+                enum_hint: 0,
+            },
+        );
+        self.env_define_elem_param(x_p.clone(), xs, &sp.x_tys, sp.x_kind);
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&clo_body);
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_hint: bool = false;
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err("scan-closure braucht ein 'Some(..)'-ergebnis mit wert"));
+        }
+        let _ = self.take_pending();
+        let pv: TExpr = self.infer(&hint_e, None)?;
+        let pay_ty: Ty = TExpr::ty_of(&pv);
+        let _ = self.take_pending();
+        if !(Ty::is_num(pay_ty) || pay_ty == Ty::Bool) {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err("for-scan: Some-wert muss skalar sein"));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&clo_body, pay_ty, "", "scan")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        self.env_unbind(&st_p);
+        self.env_unbind(&x_p);
+        if vals.len() != 2 {
+            self.pending = outer;
+            return Err(err("scan-closure liefert kein passendes Some/None-ergebnis"));
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_pay: TExpr = vals[1].clone();
+        let yv: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(pay_ty);
+        let mut val_slot: u32 = yv;
+        let mut val_ty: Ty = pay_ty;
+        let mut adm_pre: Vec<TStmt> = Vec::new();
+        let mut adm_st: Vec<u32> = Vec::new();
+        let mut adm_ln: Vec<u32> = Vec::new();
+        let mut ad_ps: Vec<TExpr> = Vec::new();
+        let mut ad_ks: Vec<i32> = Vec::new();
+        let mut ad_ls: Vec<u32> = Vec::new();
+        let mut ad_ls2: Vec<u32> = Vec::new();
+        let mut init_flags: Vec<TStmt> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < kinds.len() {
+            let c0e: crate::ast::Expr = clos[ai].clone();
+            let kind_i: i32 = kinds[ai];
+            if kind_i == 5 || kind_i == 6 {
+                let nv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
+                if TExpr::ty_of(&nv) != Ty::I32 {
+                    self.pending = outer;
+                    return Err(err("for-scan: skip/take erwartet ein i32-argument"));
+                }
+                let npre: Vec<TStmt> = self.take_pending();
+                let lim: u32 = self.new_i32_slot();
+                let ctr: u32 = self.new_i32_slot();
+                for st0 in npre.into_iter() {
+                    init_flags.push(st0);
+                }
+                init_flags.push(TStmt::Assign {
+                    slot: lim,
+                    value: Box::new(nv),
+                });
+                init_flags.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                adm_st.push(adm_pre.len() as u32);
+                adm_ln.push(0);
+                ad_ps.push(TExpr::BoolLit(true));
+                ad_ks.push(kind_i);
+                ad_ls.push(ctr);
+                ad_ls2.push(lim);
+                ai += 1;
+                continue;
+            }
+            let cpa = closure_parts(&c0e);
+            if !cpa.ok || cpa.tuple || cpa.params.len() != 1 {
+                self.pending = outer;
+                return Err(err("scan-adapter erwartet closure mit genau 1 parameter"));
+            }
+            let pn: String = cpa.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cpa.body);
+            if pn != "_" {
+                self.env_define(
+                    pn.clone(),
+                    VarEntry::Single {
+                        idx: val_slot,
+                        ty: val_ty,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+            let mut cur_pre: Vec<TStmt> = Vec::new();
+            let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            if kind_i == 1 {
+                let mv: TExpr = self.infer_value_closure(&body0, None, "scan-map")?;
+                cur_pre = self.take_pending();
+                let mty: Ty = TExpr::ty_of(&mv);
+                if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("for-scan: map muss skalar liefern"));
+                }
+                let ms: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                cur_pre.push(TStmt::Assign {
+                    slot: ms,
+                    value: Box::new(mv),
+                });
+                val_slot = ms;
+                val_ty = mty;
+            } else {
+                let pv3: TExpr = self.infer_bool_closure_pred(&body0, "scan-filter")?;
+                cur_pre = self.take_pending();
+                if TExpr::ty_of(&pv3) != Ty::Bool {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("for-scan: filter-closure muss bool liefern"));
+                }
+                cur_pred = pv3;
+            }
+            if pn != "_" {
+                self.env_unbind(&pn);
+            }
+            if kind_i == 7 {
+                let sk: u32 = self.new_i32_slot();
+                let pr: u32 = self.new_i32_slot();
+                ad_ls.push(sk);
+                ad_ls2.push(pr);
+                init_flags.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+            } else if kind_i == 8 {
+                let ds: u32 = self.new_i32_slot();
+                ad_ls.push(ds);
+                ad_ls2.push(0);
+                init_flags.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+            } else {
+                ad_ls.push(0);
+                ad_ls2.push(0);
+            }
+            let st_i: u32 = adm_pre.len() as u32;
+            for st0 in cur_pre.into_iter() {
+                adm_pre.push(st0);
+            }
+            let ln_i: u32 = adm_pre.len() as u32 - st_i;
+            adm_st.push(st_i);
+            adm_ln.push(ln_i);
+            ad_ps.push(cur_pred);
+            ad_ks.push(kind_i);
+            ai += 1;
+        }
+        if pname != "_" {
+            self.env_define(
+                pname.clone(),
+                VarEntry::Single {
+                    idx: val_slot,
+                    ty: val_ty,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+        }
+        let tbody0: Vec<TStmt> = self.check_block(body, ret, true)?;
+        let tbody: Vec<TStmt> = rewrite_for_tstmt(tbody0, ib, BinOp::Add, Ty::I32, 0);
+        if pname != "_" {
+            self.env_unbind(&pname);
+        }
+        let mut body_w: Vec<TStmt> = tbody;
+        let mut wi: usize = kinds.len();
+        while wi > 0 {
+            wi -= 1;
+            let mut nn: Vec<TStmt> = Vec::new();
+            let st_v: u32 = adm_st[wi];
+            let ln_v: u32 = adm_ln[wi];
+            let mut pi: u32 = 0;
+            if ad_ks[wi] == 5 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd5: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t5: Vec<TStmt> = Vec::new();
+                t5.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd5),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t5,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: body_w,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body_w = nn;
+                continue;
+            }
+            if ad_ks[wi] == 6 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd6: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t6: Vec<TStmt> = Vec::new();
+                t6.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                for s0 in body_w.into_iter() {
+                    t6.push(s0);
+                }
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd6),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t6,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body_w = nn;
+                continue;
+            }
+            if ad_ks[wi] == 7 {
+                let sk: u32 = ad_ls[wi];
+                let pr: u32 = ad_ls2[wi];
+                let cnd7: TExpr = ad_ps[wi].clone();
+                let mut sk_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    sk_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                sk_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let sk_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(sk_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sk_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let go_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(go_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body_w,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body_w = nn;
+                continue;
+            }
+            if ad_ks[wi] == 8 {
+                let ds: u32 = ad_ls[wi];
+                let cnd8: TExpr = ad_ps[wi].clone();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    nn.push(s0);
+                    pi += 1;
+                }
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body_w,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body_w = nn;
+                continue;
+            }
+            while pi < ln_v {
+                let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                nn.push(s0);
+                pi += 1;
+            }
+            if ad_ks[wi] == 2 {
+                let cnd: TExpr = ad_ps[wi].clone();
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body_w,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for s0 in body_w.into_iter() {
+                    nn.push(s0);
+                }
+            }
+            body_w = nn;
+        }
+        let mut then_s: Vec<TStmt> = Vec::new();
+        then_s.push(TStmt::Assign {
+            slot: yv,
+            value: Box::new(v_pay),
+        });
+        for st0 in body_w.into_iter() {
+            then_s.push(st0);
+        }
+        then_s.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let mut else_s: Vec<TStmt> = Vec::new();
+        else_s.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let lb: Vec<TStmt> = self.scan_loop_body(&sp, ib, body_pre, tag_cond, then_s, else_s);
+        let mut cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::FieldGet {
+                    base: sp.base + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            }),
+        };
+        let mut ci: usize = 0;
+        while ci < ad_ks.len() {
+            if ad_ks[ci] == 8 {
+                let ds: u32 = ad_ls[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ds, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            if ad_ks[ci] == 6 {
+                let ctr: u32 = ad_ls[ci];
+                let lim: u32 = ad_ls2[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            ci += 1;
+        }
+        let mut out: Vec<TStmt> = Vec::new();
+        self.pending = outer;
+        let p2: Vec<TStmt> = self.take_pending();
+        for st0 in p2.into_iter() {
+            out.push(st0);
+        }
+        for st0 in init_pre.into_iter() {
+            out.push(st0);
+        }
+        for st0 in init_flags.into_iter() {
+            out.push(st0);
+        }
+        out.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        out.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        out.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        Ok(out)
+    }
+
+    #[allow(unused_assignments)]
+    fn infer_iter_scan_term(
+        &mut self,
+        e: &crate::ast::Expr,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        out: &mut TExpr,
+    ) -> Result<bool, TError> {
+        let mut ad_k: Vec<i32> = Vec::new();
+        let mut ad_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = e.clone();
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+                if (sm == "copied" || sm == "cloned") && sa.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (sm == "map" || sm == "filter" || sm == "take_while" || sm == "skip_while" || sm == "skip" || sm == "take") && sa.len() == 1 {
+                    let mut kd: i32 = 2;
+                    if sm == "map" {
+                        kd = 1;
+                    } else if sm == "skip" {
+                        kd = 5;
+                    } else if sm == "take" {
+                        kd = 6;
+                    } else if sm == "skip_while" {
+                        kd = 7;
+                    } else if sm == "take_while" {
+                        kd = 8;
+                    }
+                    ad_k.push(kd);
+                    let cc0: crate::ast::Expr = sa[0].clone();
+                    ad_c.push(cc0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        let mut src_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut init_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut hit: bool = false;
+        if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+            if sm == "scan" && sa.len() == 2 {
+                let src_t: crate::ast::Expr = self.ast_of(*recv);
+                let init_t: crate::ast::Expr = sa[0].clone();
+                let clo_t: crate::ast::Expr = sa[1].clone();
+                src_e = src_t;
+                init_e = init_t;
+                clo_e = clo_t;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let mut kinds: Vec<i32> = Vec::new();
+        let mut clos: Vec<crate::ast::Expr> = Vec::new();
+        let mut ni: usize = ad_k.len();
+        while ni > 0 {
+            ni -= 1;
+            kinds.push(ad_k[ni]);
+            let cc: crate::ast::Expr = ad_c[ni].clone();
+            clos.push(cc);
+        }
+        let mut mode: i32 = 0;
+        if method == "any" {
+            mode = 1;
+        } else if method == "all" {
+            mode = 2;
+        }
+        let mut pclo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_p: bool = false;
+        if mode != 0 {
+            if args.len() != 1 {
+                return Err(err(format!("'{method}' auf scan erwartet genau eine closure")));
+            }
+            let p_t: crate::ast::Expr = args[0].clone();
+            pclo_e = p_t;
+            have_p = true;
+        }
+        if mode == 0 && !args.is_empty() {
+            return Err(err("'count' auf scan erwartet keine argumente"));
+        }
+        let cp = closure_parts(&clo_e);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err("scan erwartet closure mit genau 2 parametern (zustand, element)"));
+        }
+        let st_p: String = cp.params[0].clone();
+        let x_p: String = cp.params[1].clone();
+        let clo_body: crate::ast::Expr = self.ast_of(cp.body);
+        let sp: ScanPrep = self.scan_prep_src(&src_e, "scan-terminal")?;
+        let outer = self.take_pending();
+        let init_v: TExpr = self.infer(&init_e, None)?;
+        let st_ty: Ty = TExpr::ty_of(&init_v);
+        if !Ty::is_num(st_ty) {
+            return Err(err("scan: zustandstyp muss numerisch sein"));
+        }
+        let mut init_pre: Vec<TStmt> = self.take_pending();
+        let st_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(st_ty);
+        init_pre.push(TStmt::Assign {
+            slot: st_slot,
+            value: Box::new(init_v),
+        });
+        let ib: u32 = self.new_i32_slot();
+        let stop: u32 = self.new_i32_slot();
+        let xs: u32 = sp.x_slot;
+        if st_p != "_" {
+            self.env_define(
+                st_p.clone(),
+                VarEntry::Single {
+                    idx: st_slot,
+                    ty: st_ty,
+                    mutable: true,
+                    enum_hint: 0,
+                },
+            );
+        }
+        if x_p != "_" {
+            self.env_define_elem_param(x_p.clone(), xs, &sp.x_tys, sp.x_kind);
+        }
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&clo_body);
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_hint: bool = false;
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            if st_p != "_" {
+                self.env_unbind(&st_p);
+            }
+            if x_p != "_" {
+                self.env_unbind(&x_p);
+            }
+            self.pending = outer;
+            return Err(err("scan-closure braucht ein 'Some(..)'-ergebnis mit wert"));
+        }
+        let _ = self.take_pending();
+        let pv: TExpr = self.infer(&hint_e, None)?;
+        let pay_ty: Ty = TExpr::ty_of(&pv);
+        let _ = self.take_pending();
+        if !(Ty::is_num(pay_ty) || pay_ty == Ty::Bool) {
+            if st_p != "_" {
+                self.env_unbind(&st_p);
+            }
+            if x_p != "_" {
+                self.env_unbind(&x_p);
+            }
+            self.pending = outer;
+            return Err(err("scan-terminal: Some-wert muss skalar sein"));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&clo_body, pay_ty, "", "scan")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        if st_p != "_" {
+            self.env_unbind(&st_p);
+        }
+        if x_p != "_" {
+            self.env_unbind(&x_p);
+        }
+        if vals.len() != 2 {
+            self.pending = outer;
+            return Err(err("scan-closure liefert kein passendes Some/None-ergebnis"));
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_pay: TExpr = vals[1].clone();
+        let yv: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(pay_ty);
+        let acc: u32 = self.new_i32_slot();
+        let mut val_slot: u32 = yv;
+        let mut val_ty: Ty = pay_ty;
+        let mut adm_pre: Vec<TStmt> = Vec::new();
+        let mut adm_st: Vec<u32> = Vec::new();
+        let mut adm_ln: Vec<u32> = Vec::new();
+        let mut ad_ps: Vec<TExpr> = Vec::new();
+        let mut ad_ks: Vec<i32> = Vec::new();
+        let mut ad_ls: Vec<u32> = Vec::new();
+        let mut ad_ls2: Vec<u32> = Vec::new();
+        let mut init_flags: Vec<TStmt> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < kinds.len() {
+            let c0e: crate::ast::Expr = clos[ai].clone();
+            let kind_i: i32 = kinds[ai];
+            if kind_i == 5 || kind_i == 6 {
+                let nv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
+                if TExpr::ty_of(&nv) != Ty::I32 {
+                    self.pending = outer;
+                    return Err(err("scan-skip/take erwartet ein i32-argument"));
+                }
+                let npre: Vec<TStmt> = self.take_pending();
+                let lim: u32 = self.new_i32_slot();
+                let ctr: u32 = self.new_i32_slot();
+                for st0 in npre.into_iter() {
+                    init_flags.push(st0);
+                }
+                init_flags.push(TStmt::Assign {
+                    slot: lim,
+                    value: Box::new(nv),
+                });
+                init_flags.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                adm_st.push(adm_pre.len() as u32);
+                adm_ln.push(0);
+                ad_ps.push(TExpr::BoolLit(true));
+                ad_ks.push(kind_i);
+                ad_ls.push(ctr);
+                ad_ls2.push(lim);
+                ai += 1;
+                continue;
+            }
+            let cpa = closure_parts(&c0e);
+            if !cpa.ok || cpa.tuple || cpa.params.len() != 1 {
+                self.pending = outer;
+                return Err(err("scan-adapter erwartet closure mit genau 1 parameter"));
+            }
+            let pn: String = cpa.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cpa.body);
+            if pn != "_" {
+                self.env_define(
+                    pn.clone(),
+                    VarEntry::Single {
+                        idx: val_slot,
+                        ty: val_ty,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+            let mut cur_pre: Vec<TStmt> = Vec::new();
+            let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            if kind_i == 1 {
+                let mv: TExpr = self.infer_value_closure(&body0, None, "scan-map")?;
+                cur_pre = self.take_pending();
+                let mty: Ty = TExpr::ty_of(&mv);
+                if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-map muss skalar liefern"));
+                }
+                let ms: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                cur_pre.push(TStmt::Assign {
+                    slot: ms,
+                    value: Box::new(mv),
+                });
+                val_slot = ms;
+                val_ty = mty;
+            } else {
+                let pv3: TExpr = self.infer_bool_closure_pred(&body0, "scan-filter")?;
+                cur_pre = self.take_pending();
+                if TExpr::ty_of(&pv3) != Ty::Bool {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-filter-closure muss bool liefern"));
+                }
+                cur_pred = pv3;
+            }
+            if pn != "_" {
+                self.env_unbind(&pn);
+            }
+            if kind_i == 7 {
+                let sk: u32 = self.new_i32_slot();
+                let pr: u32 = self.new_i32_slot();
+                ad_ls.push(sk);
+                ad_ls2.push(pr);
+                init_flags.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+            } else {
+                ad_ls.push(0);
+                ad_ls2.push(0);
+            }
+            let st_i: u32 = adm_pre.len() as u32;
+            for st0 in cur_pre.into_iter() {
+                adm_pre.push(st0);
+            }
+            let ln_i: u32 = adm_pre.len() as u32 - st_i;
+            adm_st.push(st_i);
+            adm_ln.push(ln_i);
+            ad_ps.push(cur_pred);
+            ad_ks.push(kind_i);
+            ai += 1;
+        }
+        let mut pred_pre: Vec<TStmt> = Vec::new();
+        let mut pred_e: TExpr = TExpr::BoolLit(true);
+        if have_p {
+            let cp2 = closure_parts(&pclo_e);
+            if !cp2.ok || cp2.tuple || cp2.params.len() != 1 {
+                self.pending = outer;
+                return Err(err(format!("'{method}' auf scan erwartet closure mit 1 parameter")));
+            }
+            let pn: String = cp2.params[0].clone();
+            let pbody: crate::ast::Expr = self.ast_of(cp2.body);
+            if pn != "_" {
+                self.env_define(
+                    pn.clone(),
+                    VarEntry::Single {
+                        idx: val_slot,
+                        ty: val_ty,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+            let _ = self.take_pending();
+            let pv2: TExpr = self.infer_bool_closure_pred(&pbody, "scan-terminal")?;
+            pred_pre = self.take_pending();
+            if pn != "_" {
+                self.env_unbind(&pn);
+            }
+            if TExpr::ty_of(&pv2) != Ty::Bool {
+                self.pending = outer;
+                return Err(err(format!("'{method}'-closure auf scan muss bool liefern")));
+            }
+            pred_e = pv2;
+        }
+        let mut body: Vec<TStmt> = Vec::new();
+        for st0 in pred_pre.into_iter() {
+            body.push(st0);
+        }
+        if mode == 0 {
+            body.push(TStmt::Assign {
+                slot: acc,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: Ty::I32,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: acc, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                }),
+            });
+        } else if mode == 1 {
+            let mut t2: Vec<TStmt> = Vec::new();
+            t2.push(TStmt::Assign {
+                slot: acc,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            t2.push(TStmt::Assign {
+                slot: stop,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            body.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(pred_e),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: t2,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        } else {
+            let mut e2: Vec<TStmt> = Vec::new();
+            e2.push(TStmt::Assign {
+                slot: acc,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            e2.push(TStmt::Assign {
+                slot: stop,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            body.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(pred_e),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: Vec::new(),
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: e2,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        }
+        let mut wi: usize = kinds.len();
+        while wi > 0 {
+            wi -= 1;
+            let mut nn: Vec<TStmt> = Vec::new();
+            let st_v: u32 = adm_st[wi];
+            let ln_v: u32 = adm_ln[wi];
+            let mut pi: u32 = 0;
+            if ad_ks[wi] == 5 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd5: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t5: Vec<TStmt> = Vec::new();
+                t5.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd5),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t5,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: body,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 6 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd6: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t6: Vec<TStmt> = Vec::new();
+                t6.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                for s0 in body.into_iter() {
+                    t6.push(s0);
+                }
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd6),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t6,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 7 {
+                let sk: u32 = ad_ls[wi];
+                let pr: u32 = ad_ls2[wi];
+                let cnd7: TExpr = ad_ps[wi].clone();
+                let mut sk_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    sk_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                sk_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let sk_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(sk_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sk_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let go_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(go_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 8 {
+                let cnd8: TExpr = ad_ps[wi].clone();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    nn.push(s0);
+                    pi += 1;
+                }
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: stop,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            while pi < ln_v {
+                let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                nn.push(s0);
+                pi += 1;
+            }
+            if ad_ks[wi] == 2 {
+                let cnd: TExpr = ad_ps[wi].clone();
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for s0 in body.into_iter() {
+                    nn.push(s0);
+                }
+            }
+            body = nn;
+        }
+        let mut then_s: Vec<TStmt> = Vec::new();
+        then_s.push(TStmt::Assign {
+            slot: yv,
+            value: Box::new(v_pay),
+        });
+        for st0 in body.into_iter() {
+            then_s.push(st0);
+        }
+        then_s.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let mut else_s: Vec<TStmt> = Vec::new();
+        else_s.push(TStmt::Assign {
+            slot: stop,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let lb: Vec<TStmt> = self.scan_loop_body(&sp, ib, body_pre, tag_cond, then_s, else_s);
+        let mut cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: stop, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::FieldGet {
+                    base: sp.base + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            }),
+        };
+        let mut ci: usize = 0;
+        while ci < ad_ks.len() {
+            if ad_ks[ci] == 6 {
+                let ctr: u32 = ad_ls[ci];
+                let lim: u32 = ad_ls2[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            ci += 1;
+        }
+        self.pending = outer;
+        for st0 in init_pre.into_iter() {
+            self.pending.push(st0);
+        }
+        for st0 in init_flags.into_iter() {
+            self.pending.push(st0);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: stop,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        let mut acc_init: i64 = 0;
+        if mode == 2 {
+            acc_init = 1;
+        }
+        self.pending.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(TExpr::IntLit(Ty::I32, acc_init)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        if mode == 0 {
+            *out = TExpr::Var { slot: acc, ty: Ty::I32 };
+        } else {
+            *out = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: acc, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+        }
+        Ok(true)
+    }
+
+    fn scan_elem_info(&self, rb: &VecLoc, ctx: &str) -> Result<ScanElem, TError> {
+        if !rb.ok {
+            return Err(err(format!("{ctx}: quelle muss eine vec-variable oder ein vec-feld sein")));
+        }
+        if let VecElem::Scalar(t) = rb.elem {
+            if t == Ty::Str {
+                let mut tys: Vec<Ty> = Vec::new();
+                tys.push(Ty::I32);
+                tys.push(Ty::I32);
+                return Ok(ScanElem {
+                    tys: tys,
+                    kind: CompositeId::Str,
+                    stride: 0,
+                    offs: Vec::new(),
+                    is_str: true,
+                    is_named: false,
+                });
+            }
+            if Ty::is_num(t) {
+                let mut tys: Vec<Ty> = Vec::new();
+                tys.push(t);
+                return Ok(ScanElem {
+                    tys: tys,
+                    kind: CompositeId::Vec(t),
+                    stride: 0,
+                    offs: Vec::new(),
+                    is_str: false,
+                    is_named: false,
+                });
+            }
+            return Err(err(format!("{ctx}: quelle braucht numerische/String elemente")));
+        }
+        if let VecElem::Named(id) = rb.elem {
+            let slots: Vec<Ty> = self.named_elem_slots(id);
+            let offs = self.named_offs_ok(id, ctx)?;
+            let mut stride: u32 = 0;
+            let mut li: usize = 0;
+            while li < slots.len() {
+                let t2: Ty = slots[li];
+                stride = stride + elem_bytes(t2) as u32;
+                li += 1;
+            }
+            let ekn: CompositeId = composite_of_named_id(id);
+            return Ok(ScanElem {
+                tys: slots,
+                kind: ekn,
+                stride: stride,
+                offs: offs,
+                is_str: false,
+                is_named: true,
+            });
+        }
+        Err(err(format!("{ctx}: quelle braucht numerische/String/Named elemente")))
+    }
+
+    fn scan_elem_loads(&self, el: &ScanElem, base: u32, ib: u32, xs: u32) -> Vec<TStmt> {
+        let mut loads: Vec<TStmt> = Vec::new();
+        if el.is_str {
+            loads.push(TStmt::Assign {
+                slot: xs,
+                value: Box::new(TExpr::Load {
+                    base: base,
+                    idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    elem: Ty::Str,
+                    off: 0,
+                }),
+            });
+            loads.push(TStmt::Assign {
+                slot: xs + 1,
+                value: Box::new(TExpr::Load {
+                    base: base,
+                    idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    elem: Ty::Str,
+                    off: 4,
+                }),
+            });
+            return loads;
+        }
+        if el.is_named {
+            let mut li: usize = 0;
+            while li < el.tys.len() {
+                let t_l: Ty = el.tys[li];
+                let off_l: u32 = el.offs[li];
+                loads.push(TStmt::Assign {
+                    slot: xs + li as u32,
+                    value: Box::new(TExpr::LoadAt {
+                        base: base,
+                        idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                        stride: el.stride,
+                        off: off_l,
+                        ty: t_l,
+                    }),
+                });
+                li += 1;
+            }
+            return loads;
+        }
+        let t0: Ty = ty_at(&el.tys, 0);
+        loads.push(TStmt::Assign {
+            slot: xs,
+            value: Box::new(TExpr::Load {
+                base: base,
+                idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                elem: t0,
+                off: 0,
+            }),
+        });
+        loads
+    }
+
+    fn scan_pre_loads(&self, sp: &ScanPrep, ib: u32) -> Vec<TStmt> {
+        let mut lb: Vec<TStmt> = Vec::new();
+        let mut idx: u32 = ib;
+        if sp.rev {
+            idx = sp.ix_slot;
+            let len_e: TExpr = TExpr::FieldGet {
+                base: sp.base + 1,
+                field: 0,
+                ty: Ty::I32,
+            };
+            let ip1: TExpr = TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            };
+            lb.push(TStmt::Assign {
+                slot: sp.ix_slot,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Sub,
+                    ty: Ty::I32,
+                    operand: Ty::I32,
+                    lhs: Box::new(len_e),
+                    rhs: Box::new(ip1),
+                }),
+            });
+        }
+        let loads: Vec<TStmt> = self.scan_elem_loads(&sp.src_el, sp.base, idx, sp.loads_slot);
+        let mut li: usize = 0;
+        while li < loads.len() {
+            let s0: TStmt = loads[li].clone();
+            lb.push(s0);
+            li += 1;
+        }
+        lb
+    }
+
+    fn scan_loop_body(
+        &self,
+        sp: &ScanPrep,
+        ib: u32,
+        body_pre: Vec<TStmt>,
+        tag_cond: TExpr,
+        then_s: Vec<TStmt>,
+        else_s: Vec<TStmt>,
+    ) -> Vec<TStmt> {
+        let mut lb: Vec<TStmt> = self.scan_pre_loads(sp, ib);
+        let mut pi: usize = 0;
+        while pi < sp.pre_a.len() {
+            let s0: TStmt = sp.pre_a[pi].clone();
+            lb.push(s0);
+            pi += 1;
+        }
+        let mut inner: Vec<TStmt> = Vec::new();
+        let mut bi: usize = 0;
+        while bi < sp.pre_b.len() {
+            let s0: TStmt = sp.pre_b[bi].clone();
+            inner.push(s0);
+            bi += 1;
+        }
+        for st0 in body_pre.into_iter() {
+            inner.push(st0);
+        }
+        inner.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(tag_cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: then_s,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: else_s,
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        if sp.has_filter {
+            let inc: TStmt = TStmt::Assign {
+                slot: ib,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: Ty::I32,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                }),
+            };
+            let mut else_inc: Vec<TStmt> = Vec::new();
+            else_inc.push(inc);
+            let pred_v: TExpr = sp.pred[0].clone();
+            lb.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(pred_v),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: inner,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: else_inc,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+        } else {
+            for s0 in inner.into_iter() {
+                lb.push(s0);
+            }
+        }
+        lb
+    }
+
+    fn scan_prep_src(&mut self, src_e: &crate::ast::Expr, ctx: &str) -> Result<ScanPrep, TError> {
+        let saved_p: Vec<TStmt> = self.take_pending();
+        let mut st_m: Vec<i32> = Vec::new();
+        let mut st_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = src_e.clone();
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+                if (sm == "copied" || sm == "cloned") && sa.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (sm == "rev" && sa.is_empty())
+                    || ((sm == "map" || sm == "filter") && sa.len() == 1)
+                {
+                    let mut kd: i32 = 1;
+                    if sm == "rev" {
+                        kd = 3;
+                    } else if sm == "filter" {
+                        kd = 2;
+                    }
+                    let mut cc0: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                    if sa.len() == 1 {
+                        let c1: crate::ast::Expr = sa[0].clone();
+                        cc0 = c1;
+                    }
+                    st_m.push(kd);
+                    st_c.push(cc0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        let mut rev: bool = false;
+        let mut has_map: bool = false;
+        let mut map_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut has_f: bool = false;
+        let mut filt_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut filt_before_map: bool = false;
+        let mut si2: usize = st_m.len();
+        while si2 > 0 {
+            si2 -= 1;
+            let kd: i32 = st_m[si2];
+            let cc: crate::ast::Expr = st_c[si2].clone();
+            if kd == 3 {
+                rev = !rev;
+            } else if kd == 1 {
+                if has_map {
+                    return Err(err(format!(
+                        "{ctx}: scan-vor-adapter: nur ein map unterstuetzt"
+                    )));
+                }
+                has_map = true;
+                map_e = cc;
+            } else {
+                if has_f {
+                    return Err(err(format!(
+                        "{ctx}: scan-vor-adapter: nur ein filter unterstuetzt"
+                    )));
+                }
+                has_f = true;
+                filt_e = cc;
+                if !has_map {
+                    filt_before_map = true;
+                }
+            }
+        }
+        let rb: VecLoc = self.analyze_iter_base(&cur);
+        let el: ScanElem = self.scan_elem_info(&rb, ctx)?;
+        let loads_slot: u32 = self.next_slot;
+        let nsrc: usize = el.tys.len();
+        self.next_slot += nsrc as u32;
+        let mut li: usize = 0;
+        while li < el.tys.len() {
+            let t0: Ty = el.tys[li];
+            self.locals.push(t0);
+            li += 1;
+        }
+        let mut x_slot: u32 = loads_slot;
+        let mut x_tys: Vec<Ty> = el.tys.clone();
+        let mut x_kind: CompositeId = el.kind;
+        let mut map_stmts: Vec<TStmt> = Vec::new();
+        if has_map {
+            let cpa = closure_parts(&map_e);
+            if !cpa.ok || cpa.tuple || cpa.params.len() != 1 {
+                return Err(err(format!(
+                    "{ctx}: scan-vor-map erwartet closure mit genau 1 parameter"
+                )));
+            }
+            let pn: String = cpa.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cpa.body);
+            let mut bound: bool = false;
+            if pn != "_" {
+                let etys: Vec<Ty> = el.tys.clone();
+                self.env_define_elem_param(pn.clone(), loads_slot, &etys, el.kind);
+                bound = true;
+            }
+            let mv: TExpr = self.infer_value_closure(&body0, None, "scan-pre-map")?;
+            let mut mpre: Vec<TStmt> = self.take_pending();
+            if bound {
+                self.env_unbind(&pn);
+            }
+            let mty: Ty = TExpr::ty_of(&mv);
+            if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                return Err(err(format!(
+                    "{ctx}: scan-vor-map muss skalar/bool liefern"
+                )));
+            }
+            let ms: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(mty);
+            mpre.push(TStmt::Assign {
+                slot: ms,
+                value: Box::new(mv),
+            });
+            map_stmts = mpre;
+            x_slot = ms;
+            x_tys = Vec::new();
+            x_tys.push(mty);
+            x_kind = CompositeId::Vec(mty);
+        }
+        let mut filt_stmts: Vec<TStmt> = Vec::new();
+        let mut pred: TExpr = TExpr::BoolLit(true);
+        if has_f {
+            let f_after: bool = has_map && !filt_before_map;
+            let cpa2 = closure_parts(&filt_e);
+            if !cpa2.ok || cpa2.tuple || cpa2.params.len() != 1 {
+                return Err(err(format!(
+                    "{ctx}: scan-vor-filter erwartet closure mit genau 1 parameter"
+                )));
+            }
+            let pn2: String = cpa2.params[0].clone();
+            let body2: crate::ast::Expr = self.ast_of(cpa2.body);
+            let mut bound2: bool = false;
+            if pn2 != "_" {
+                if f_after {
+                    let xt: Vec<Ty> = x_tys.clone();
+                    let xk: CompositeId = x_kind;
+                    self.env_define_elem_param(pn2.clone(), x_slot, &xt, xk);
+                } else {
+                    let etys2: Vec<Ty> = el.tys.clone();
+                    self.env_define_elem_param(pn2.clone(), loads_slot, &etys2, el.kind);
+                }
+                bound2 = true;
+            }
+            let pv: TExpr = self.infer_bool_closure_pred(&body2, "scan-pre-filter")?;
+            filt_stmts = self.take_pending();
+            if bound2 {
+                self.env_unbind(&pn2);
+            }
+            if TExpr::ty_of(&pv) != Ty::Bool {
+                return Err(err(format!(
+                    "{ctx}: scan-vor-filter-closure muss bool liefern"
+                )));
+            }
+            pred = pv;
+        }
+        self.pending = saved_p;
+        let mut pre_a: Vec<TStmt> = Vec::new();
+        let mut pre_b: Vec<TStmt> = Vec::new();
+        if has_f && filt_before_map {
+            for s0 in filt_stmts.into_iter() {
+                pre_a.push(s0);
+            }
+            for s0 in map_stmts.into_iter() {
+                pre_b.push(s0);
+            }
+        } else {
+            for s0 in map_stmts.into_iter() {
+                pre_a.push(s0);
+            }
+            if has_f {
+                for s0 in filt_stmts.into_iter() {
+                    pre_a.push(s0);
+                }
+            }
+        }
+        let mut ix_slot: u32 = 0;
+        if rev {
+            ix_slot = self.new_i32_slot();
+        }
+        let mut pred_v: Vec<TExpr> = Vec::new();
+        pred_v.push(pred);
+        Ok(ScanPrep {
+            base: rb.base,
+            src_el: el,
+            rev: rev,
+            ix_slot: ix_slot,
+            loads_slot: loads_slot,
+            x_slot: x_slot,
+            x_tys: x_tys,
+            x_kind: x_kind,
+            pre_a: pre_a,
+            pre_b: pre_b,
+            has_filter: has_f,
+            pred: pred_v,
+        })
+    }
+
+    fn iter_find_string_named_temp(
+        &mut self,
+        e: &crate::ast::Expr,
+        out_base: &mut u32,
+        out_eidx: &mut usize,
+        out_kind: &mut CompositeId,
+    ) -> Result<bool, TError> {
+        let mut recv_a: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_a: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut is_fn: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "find" && args.len() == 1 {
+                let r0: crate::ast::Expr = self.ast_of(*recv);
+                recv_a = r0;
+                let c0: crate::ast::Expr = args[0].clone();
+                clo_a = c0;
+                is_fn = true;
+            }
+        }
+        if !is_fn {
+            return Ok(false);
+        }
+        if !self.is_iter_find_expr(e) {
+            return Ok(false);
+        }
+        let mut has_f: bool = false;
+        let mut fclo: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut has_m: bool = false;
+        let mut mclo: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut map_first: bool = false;
+        let rin: crate::ast::Expr = self.peel_pos_adapters(
+            &recv_a,
+            &mut has_f,
+            &mut fclo,
+            &mut has_m,
+            &mut mclo,
+            &mut map_first,
+        );
+        let loc: VecLoc = self.analyze_iter_base(&rin);
+        if !loc.ok {
+            return Ok(false);
+        }
+        let mut eidx: usize = 0;
+        let mut hit: bool = false;
+        let mut is_str: bool = false;
+        let mut map_named_out: bool = false;
+        let mut pkind: CompositeId = CompositeId::Vec(Ty::I32);
+        if has_m {
+            let mname: String = self.pos_map_named_name(&mclo, loc.elem);
+            if !mname.is_empty() {
+                let (nk, ni) = self.pos_map_named_kind(&mname);
+                if nk != 0 {
+                    let ei0: usize = self.opt_enum_idx(true, &mname, Ty::I32)?;
+                    eidx = ei0;
+                    if nk == 1 {
+                        pkind = CompositeId::Struct(ni);
+                    } else {
+                        pkind = CompositeId::Enum(ni);
+                    }
+                    map_named_out = true;
+                    hit = true;
+                }
+            } else if self.pos_map_body_is_str(&mclo, loc.elem) {
+                eidx = self.opt_enum_idx(false, "", Ty::Str)?;
+                is_str = true;
+                pkind = CompositeId::Str;
+                hit = true;
+            }
+        } else {
+            if let VecElem::Scalar(t) = loc.elem {
+                if t == Ty::Str {
+                    eidx = self.opt_enum_idx(false, "", Ty::Str)?;
+                    is_str = true;
+                    pkind = CompositeId::Str;
+                    hit = true;
+                }
+            }
+            if let VecElem::Named(fid) = loc.elem {
+                let fname: String = self.named_name(fid);
+                let ei0: usize = self.opt_enum_idx(true, &fname, Ty::I32)?;
+                eidx = ei0;
+                let pk0: CompositeId = composite_of_named_id(fid);
+                pkind = pk0;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let slots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let nsl: usize = slots.len();
+        let base: u32 = self.next_slot;
+        self.next_slot += nsl as u32;
+        let mut si: usize = 0;
+        while si < slots.len() {
+            let st: Ty = slots[si];
+            self.locals.push(st);
+            si += 1;
+        }
+        let fidx: u32 = self.new_i32_slot();
+        let rt_f: Ty = self.emit_position_scan(
+            loc.base,
+            loc.elem,
+            &clo_a,
+            base,
+            fidx,
+            false,
+            &fclo,
+            has_f,
+            base + 1,
+            true,
+            &mclo,
+            has_m,
+            map_first,
+            true,
+        )?;
+        if has_m && is_str && rt_f != Ty::Str {
+            return Err(err("find-map: closure muss String liefern"));
+        }
+        if has_m && map_named_out && rt_f != Ty::Unit {
+            return Err(err("find-map: closure muss benanntes ergebnis liefern"));
+        }
+        if is_str && nsl >= 4 {
+            self.pending.push(TStmt::Assign {
+                slot: base + 3,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+        }
+        *out_base = base;
+        *out_eidx = eidx;
+        *out_kind = pkind;
+        Ok(true)
+    }
+
+    #[allow(unused_assignments)]
+    fn infer_iter_scan_fold(
+        &mut self,
+        e: &crate::ast::Expr,
+        args: &Vec<crate::ast::Expr>,
+        out: &mut TExpr,
+    ) -> Result<bool, TError> {
+        let mut ad_k: Vec<i32> = Vec::new();
+        let mut ad_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = e.clone();
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+                if (sm == "copied" || sm == "cloned") && sa.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (sm == "map" || sm == "filter" || sm == "take_while" || sm == "skip_while" || sm == "skip" || sm == "take") && sa.len() == 1 {
+                    let mut kd: i32 = 2;
+                    if sm == "map" {
+                        kd = 1;
+                    } else if sm == "skip" {
+                        kd = 5;
+                    } else if sm == "take" {
+                        kd = 6;
+                    } else if sm == "skip_while" {
+                        kd = 7;
+                    } else if sm == "take_while" {
+                        kd = 8;
+                    }
+                    ad_k.push(kd);
+                    let cc0: crate::ast::Expr = sa[0].clone();
+                    ad_c.push(cc0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        let mut src_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut init_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut hit: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+            if method == "scan" && args.len() == 2 {
+                let src_t: crate::ast::Expr = self.ast_of(*recv);
+                let init_t: crate::ast::Expr = args[0].clone();
+                let clo_t: crate::ast::Expr = args[1].clone();
+                src_e = src_t;
+                init_e = init_t;
+                clo_e = clo_t;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let mut kinds: Vec<i32> = Vec::new();
+        let mut clos: Vec<crate::ast::Expr> = Vec::new();
+        let mut ni: usize = ad_k.len();
+        while ni > 0 {
+            ni -= 1;
+            kinds.push(ad_k[ni]);
+            let cc: crate::ast::Expr = ad_c[ni].clone();
+            clos.push(cc);
+        }
+        if args.len() != 2 {
+            return Err(err("scan-fold erwartet 2 argumente (init, closure)"));
+        }
+        let cp = closure_parts(&clo_e);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err("scan erwartet closure mit genau 2 parametern (zustand, element)"));
+        }
+        let st_p: String = cp.params[0].clone();
+        let x_p: String = cp.params[1].clone();
+        let body: crate::ast::Expr = self.ast_of(cp.body);
+        let sp: ScanPrep = self.scan_prep_src(&src_e, "scan-fold")?;
+        let outer = self.take_pending();
+        let init_v: TExpr = self.infer(&init_e, None)?;
+        let st_ty: Ty = TExpr::ty_of(&init_v);
+        if !Ty::is_num(st_ty) {
+            return Err(err("scan: zustandstyp muss numerisch sein"));
+        }
+        let mut init_pre: Vec<TStmt> = self.take_pending();
+        let st_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(st_ty);
+        init_pre.push(TStmt::Assign {
+            slot: st_slot,
+            value: Box::new(init_v),
+        });
+        let ib: u32 = self.new_i32_slot();
+        let done: u32 = self.new_i32_slot();
+        let xs: u32 = sp.x_slot;
+        if st_p != "_" {
+            self.env_define(
+                st_p.clone(),
+                VarEntry::Single {
+                    idx: st_slot,
+                    ty: st_ty,
+                    mutable: true,
+                    enum_hint: 0,
+                },
+            );
+        }
+        if x_p != "_" {
+            self.env_define_elem_param(x_p.clone(), xs, &sp.x_tys, sp.x_kind);
+        }
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&body);
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_hint: bool = false;
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            if st_p != "_" {
+                self.env_unbind(&st_p);
+            }
+            if x_p != "_" {
+                self.env_unbind(&x_p);
+            }
+            self.pending = outer;
+            return Err(err("scan-closure braucht ein 'Some(..)'-ergebnis mit wert"));
+        }
+        let _ = self.take_pending();
+        let pv: TExpr = self.infer(&hint_e, None)?;
+        let pay_ty: Ty = TExpr::ty_of(&pv);
+        let _ = self.take_pending();
+        if !(Ty::is_num(pay_ty) || pay_ty == Ty::Bool) {
+            if st_p != "_" {
+                self.env_unbind(&st_p);
+            }
+            if x_p != "_" {
+                self.env_unbind(&x_p);
+            }
+            self.pending = outer;
+            return Err(err("scan-fold: Some-wert muss skalar sein"));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&body, pay_ty, "", "scan")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        if st_p != "_" {
+            self.env_unbind(&st_p);
+        }
+        if x_p != "_" {
+            self.env_unbind(&x_p);
+        }
+        if vals.len() != 2 {
+            self.pending = outer;
+            return Err(err("scan-closure liefert kein passendes Some/None-ergebnis"));
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_pay: TExpr = vals[1].clone();
+        let yv: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(pay_ty);
+        let mut val_slot: u32 = yv;
+        let mut val_tys: Vec<Ty> = Vec::new();
+        val_tys.push(pay_ty);
+        let mut val_kind: CompositeId = CompositeId::Vec(pay_ty);
+        let mut adm_pre: Vec<TStmt> = Vec::new();
+        let mut adm_st: Vec<u32> = Vec::new();
+        let mut adm_ln: Vec<u32> = Vec::new();
+        let mut ad_ps: Vec<TExpr> = Vec::new();
+        let mut ad_ks: Vec<i32> = Vec::new();
+        let mut ad_ls: Vec<u32> = Vec::new();
+        let mut ad_ls2: Vec<u32> = Vec::new();
+        let mut init_flags: Vec<TStmt> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < kinds.len() {
+            let c0e: crate::ast::Expr = clos[ai].clone();
+            let kind_i: i32 = kinds[ai];
+            if kind_i == 5 || kind_i == 6 {
+                let nv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
+                if TExpr::ty_of(&nv) != Ty::I32 {
+                    self.pending = outer;
+                    return Err(err("scan-skip/take erwartet ein i32-argument"));
+                }
+                let npre: Vec<TStmt> = self.take_pending();
+                let lim: u32 = self.new_i32_slot();
+                let ctr: u32 = self.new_i32_slot();
+                for st0 in npre.into_iter() {
+                    init_flags.push(st0);
+                }
+                init_flags.push(TStmt::Assign {
+                    slot: lim,
+                    value: Box::new(nv),
+                });
+                init_flags.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                adm_st.push(adm_pre.len() as u32);
+                adm_ln.push(0);
+                ad_ps.push(TExpr::BoolLit(true));
+                ad_ks.push(kind_i);
+                ad_ls.push(ctr);
+                ad_ls2.push(lim);
+                ai += 1;
+                continue;
+            }
+            let cpa = closure_parts(&c0e);
+            if !cpa.ok || cpa.tuple || cpa.params.len() != 1 {
+                self.pending = outer;
+                return Err(err("scan-adapter erwartet closure mit genau 1 parameter"));
+            }
+            let pn: String = cpa.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cpa.body);
+            if pn != "_" {
+                self.env_define_elem_param(pn.clone(), val_slot, &val_tys, val_kind);
+            }
+            let mut cur_pre: Vec<TStmt> = Vec::new();
+            let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            if kind_i == 1 {
+                let mv: TExpr = self.infer_value_closure(&body0, None, "scan-map")?;
+                cur_pre = self.take_pending();
+                let mty: Ty = TExpr::ty_of(&mv);
+                if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-fold: map muss skalar/bool liefern"));
+                }
+                let ms: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                cur_pre.push(TStmt::Assign {
+                    slot: ms,
+                    value: Box::new(mv),
+                });
+                val_slot = ms;
+                val_tys = Vec::new();
+                val_tys.push(mty);
+                val_kind = CompositeId::Vec(mty);
+            } else {
+                let pv3: TExpr = self.infer_bool_closure_pred(&body0, "scan-filter")?;
+                cur_pre = self.take_pending();
+                if TExpr::ty_of(&pv3) != Ty::Bool {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-filter-closure muss bool liefern"));
+                }
+                cur_pred = pv3;
+            }
+            if pn != "_" {
+                self.env_unbind(&pn);
+            }
+            if kind_i == 7 {
+                let sk: u32 = self.new_i32_slot();
+                let pr: u32 = self.new_i32_slot();
+                ad_ls.push(sk);
+                ad_ls2.push(pr);
+                init_flags.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+            } else if kind_i == 8 {
+                let ds: u32 = self.new_i32_slot();
+                ad_ls.push(ds);
+                ad_ls2.push(0);
+                init_flags.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+            } else {
+                ad_ls.push(0);
+                ad_ls2.push(0);
+            }
+            let st_i: u32 = adm_pre.len() as u32;
+            for st0 in cur_pre.into_iter() {
+                adm_pre.push(st0);
+            }
+            let ln_i: u32 = adm_pre.len() as u32 - st_i;
+            adm_st.push(st_i);
+            adm_ln.push(ln_i);
+            ad_ps.push(cur_pred);
+            ad_ks.push(kind_i);
+            ai += 1;
+        }
+        let a_init_e: crate::ast::Expr = args[0].clone();
+        let acc_init_v: TExpr = self.infer(&a_init_e, None)?;
+        let acc_ty: Ty = TExpr::ty_of(&acc_init_v);
+        if !(Ty::is_num(acc_ty) || acc_ty == Ty::Bool) {
+            self.pending = outer;
+            return Err(err("scan-fold: akkumulator muss skalar sein"));
+        }
+        let acc_pre: Vec<TStmt> = self.take_pending();
+        let acc: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(acc_ty);
+        let fclo: crate::ast::Expr = args[1].clone();
+        let cf = closure_parts(&fclo);
+        if !cf.ok || cf.tuple || cf.params.len() != 2 {
+            return Err(err("scan-fold erwartet closure mit genau 2 parametern (acc, wert)"));
+        }
+        let ap: String = cf.params[0].clone();
+        let xp: String = cf.params[1].clone();
+        let fbody: crate::ast::Expr = self.ast_of(cf.body);
+        if ap != "_" {
+            self.env_define(
+                ap.clone(),
+                VarEntry::Single {
+                    idx: acc,
+                    ty: acc_ty,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+        }
+        if xp != "_" {
+            self.env_define_elem_param(xp.clone(), val_slot, &val_tys, val_kind);
+        }
+        let fold_val: TExpr = self.infer_value_closure(&fbody, Some(acc_ty), "scan-fold")?;
+        if TExpr::ty_of(&fold_val) != acc_ty {
+            if ap != "_" {
+                self.env_unbind(&ap);
+            }
+            if xp != "_" {
+                self.env_unbind(&xp);
+            }
+            self.pending = outer;
+            return Err(err("scan-fold: closure muss den akkumulator-typ liefern"));
+        }
+        let fold_pre: Vec<TStmt> = self.take_pending();
+        if ap != "_" {
+            self.env_unbind(&ap);
+        }
+        if xp != "_" {
+            self.env_unbind(&xp);
+        }
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut body: Vec<TStmt> = Vec::new();
+        for st0 in fold_pre.into_iter() {
+            body.push(st0);
+        }
+        body.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(fold_val),
+        });
+        let mut wi: usize = kinds.len();
+        while wi > 0 {
+            wi -= 1;
+            let mut nn: Vec<TStmt> = Vec::new();
+            let st_v: u32 = adm_st[wi];
+            let ln_v: u32 = adm_ln[wi];
+            let mut pi: u32 = 0;
+            if ad_ks[wi] == 5 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd5: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t5: Vec<TStmt> = Vec::new();
+                t5.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd5),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t5,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: body,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 6 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd6: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t6: Vec<TStmt> = Vec::new();
+                t6.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                for s0 in body.into_iter() {
+                    t6.push(s0);
+                }
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd6),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t6,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 7 {
+                let sk: u32 = ad_ls[wi];
+                let pr: u32 = ad_ls2[wi];
+                let cnd7: TExpr = ad_ps[wi].clone();
+                let mut sk_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    sk_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                sk_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let sk_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(sk_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sk_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let go_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(go_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 8 {
+                let ds: u32 = ad_ls[wi];
+                let cnd8: TExpr = ad_ps[wi].clone();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    nn.push(s0);
+                    pi += 1;
+                }
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            while pi < ln_v {
+                let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                nn.push(s0);
+                pi += 1;
+            }
+            if ad_ks[wi] == 2 {
+                let cnd: TExpr = ad_ps[wi].clone();
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for s0 in body.into_iter() {
+                    nn.push(s0);
+                }
+            }
+            body = nn;
+        }
+        let mut then_s: Vec<TStmt> = Vec::new();
+        then_s.push(TStmt::Assign {
+            slot: yv,
+            value: Box::new(v_pay),
+        });
+        for st0 in body.into_iter() {
+            then_s.push(st0);
+        }
+        then_s.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let mut else_s: Vec<TStmt> = Vec::new();
+        else_s.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let lb: Vec<TStmt> = self.scan_loop_body(&sp, ib, body_pre, tag_cond, then_s, else_s);
+        let mut cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::FieldGet {
+                    base: sp.base + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            }),
+        };
+        let mut ci: usize = 0;
+        while ci < ad_ks.len() {
+            if ad_ks[ci] == 8 {
+                let ds: u32 = ad_ls[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ds, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            if ad_ks[ci] == 6 {
+                let ctr: u32 = ad_ls[ci];
+                let lim: u32 = ad_ls2[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            ci += 1;
+        }
+        self.pending = outer;
+        for st0 in init_pre.into_iter() {
+            self.pending.push(st0);
+        }
+        for st0 in init_flags.into_iter() {
+            self.pending.push(st0);
+        }
+        for st0 in acc_pre.into_iter() {
+            self.pending.push(st0);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(acc_init_v),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        *out = TExpr::Var { slot: acc, ty: acc_ty };
+        Ok(true)
+    }
+
+    #[allow(unused_assignments)]
+    fn infer_iter_scan_sum(
+        &mut self,
+        rast2: &crate::ast::Expr,
+        out: &mut TExpr,
+    ) -> Result<bool, TError> {
+        let mut ad_k: Vec<i32> = Vec::new();
+        let mut ad_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = rast2.clone();
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method: sm, args: sa } = &cur {
+                if (sm == "copied" || sm == "cloned") && sa.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (sm == "map" || sm == "filter" || sm == "take_while" || sm == "skip_while" || sm == "skip" || sm == "take") && sa.len() == 1 {
+                    let mut kd: i32 = 2;
+                    if sm == "map" {
+                        kd = 1;
+                    } else if sm == "skip" {
+                        kd = 5;
+                    } else if sm == "take" {
+                        kd = 6;
+                    } else if sm == "skip_while" {
+                        kd = 7;
+                    } else if sm == "take_while" {
+                        kd = 8;
+                    }
+                    ad_k.push(kd);
+                    let cc0: crate::ast::Expr = sa[0].clone();
+                    ad_c.push(cc0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        let mut src_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut init_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut hit: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+            if method == "scan" && args.len() == 2 {
+                let src_t: crate::ast::Expr = self.ast_of(*recv);
+                let init_t: crate::ast::Expr = args[0].clone();
+                let clo_t: crate::ast::Expr = args[1].clone();
+                src_e = src_t;
+                init_e = init_t;
+                clo_e = clo_t;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let mut kinds: Vec<i32> = Vec::new();
+        let mut clos: Vec<crate::ast::Expr> = Vec::new();
+        let mut ni: usize = ad_k.len();
+        while ni > 0 {
+            ni -= 1;
+            kinds.push(ad_k[ni]);
+            let cc: crate::ast::Expr = ad_c[ni].clone();
+            clos.push(cc);
+        }
+        let cp = closure_parts(&clo_e);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err("scan erwartet closure mit genau 2 parametern (zustand, element)"));
+        }
+        let st_p: String = cp.params[0].clone();
+        let x_p: String = cp.params[1].clone();
+        let body: crate::ast::Expr = self.ast_of(cp.body);
+        let sp: ScanPrep = self.scan_prep_src(&src_e, "scan-sum")?;
+        let outer = self.take_pending();
+        let init_v: TExpr = self.infer(&init_e, None)?;
+        let st_ty: Ty = TExpr::ty_of(&init_v);
+        if !Ty::is_num(st_ty) {
+            return Err(err("scan: zustandstyp muss numerisch sein"));
+        }
+        let mut init_pre: Vec<TStmt> = self.take_pending();
+        let st_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(st_ty);
+        init_pre.push(TStmt::Assign {
+            slot: st_slot,
+            value: Box::new(init_v),
+        });
+        let ib: u32 = self.new_i32_slot();
+        let done: u32 = self.new_i32_slot();
+        let xs: u32 = sp.x_slot;
+        self.env_define(
+            st_p.clone(),
+            VarEntry::Single {
+                idx: st_slot,
+                ty: st_ty,
+                mutable: true,
+                enum_hint: 0,
+            },
+        );
+        self.env_define_elem_param(x_p.clone(), xs, &sp.x_tys, sp.x_kind);
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&body);
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_hint: bool = false;
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err("scan-closure braucht ein 'Some(..)'-ergebnis mit wert"));
+        }
+        let _ = self.take_pending();
+        let pv: TExpr = self.infer(&hint_e, None)?;
+        let pay_ty: Ty = TExpr::ty_of(&pv);
+        let _ = self.take_pending();
+        if !Ty::is_num(pay_ty) {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err("scan-sum: Some-wert muss numerisch sein"));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&body, pay_ty, "", "scan")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        self.env_unbind(&st_p);
+        self.env_unbind(&x_p);
+        if vals.len() != 2 {
+            self.pending = outer;
+            return Err(err("scan-closure liefert kein passendes Some/None-ergebnis"));
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_pay: TExpr = vals[1].clone();
+        let yv: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(pay_ty);
+        let mut val_slot: u32 = yv;
+        let mut val_ty: Ty = pay_ty;
+        let mut adm_pre: Vec<TStmt> = Vec::new();
+        let mut adm_st: Vec<u32> = Vec::new();
+        let mut adm_ln: Vec<u32> = Vec::new();
+        let mut ad_ps: Vec<TExpr> = Vec::new();
+        let mut ad_ks: Vec<i32> = Vec::new();
+        let mut ad_ls: Vec<u32> = Vec::new();
+        let mut ad_ls2: Vec<u32> = Vec::new();
+        let mut init_flags: Vec<TStmt> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < kinds.len() {
+            let c0e: crate::ast::Expr = clos[ai].clone();
+            let kind_i: i32 = kinds[ai];
+            if kind_i == 5 || kind_i == 6 {
+                let nv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
+                if TExpr::ty_of(&nv) != Ty::I32 {
+                    self.pending = outer;
+                    return Err(err("scan-skip/take erwartet ein i32-argument"));
+                }
+                let npre: Vec<TStmt> = self.take_pending();
+                let lim: u32 = self.new_i32_slot();
+                let ctr: u32 = self.new_i32_slot();
+                for st0 in npre.into_iter() {
+                    init_flags.push(st0);
+                }
+                init_flags.push(TStmt::Assign {
+                    slot: lim,
+                    value: Box::new(nv),
+                });
+                init_flags.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                adm_st.push(adm_pre.len() as u32);
+                adm_ln.push(0);
+                ad_ps.push(TExpr::BoolLit(true));
+                ad_ks.push(kind_i);
+                ad_ls.push(ctr);
+                ad_ls2.push(lim);
+                ai += 1;
+                continue;
+            }
+            let cpa = closure_parts(&c0e);
+            if !cpa.ok || cpa.tuple || cpa.params.len() != 1 {
+                self.pending = outer;
+                return Err(err("scan-adapter erwartet closure mit genau 1 parameter"));
+            }
+            let pn: String = cpa.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cpa.body);
+            if pn != "_" {
+                self.env_define(
+                    pn.clone(),
+                    VarEntry::Single {
+                        idx: val_slot,
+                        ty: val_ty,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+            let mut cur_pre: Vec<TStmt> = Vec::new();
+            let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            if kind_i == 1 {
+                let mv: TExpr = self.infer_value_closure(&body0, None, "scan-map")?;
+                cur_pre = self.take_pending();
+                let mty: Ty = TExpr::ty_of(&mv);
+                if !Ty::is_num(mty) {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-map (sum) muss numerisch liefern"));
+                }
+                let ms: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                cur_pre.push(TStmt::Assign {
+                    slot: ms,
+                    value: Box::new(mv),
+                });
+                val_slot = ms;
+                val_ty = mty;
+            } else {
+                let pv3: TExpr = self.infer_bool_closure_pred(&body0, "scan-filter")?;
+                cur_pre = self.take_pending();
+                if TExpr::ty_of(&pv3) != Ty::Bool {
+                    if pn != "_" {
+                        self.env_unbind(&pn);
+                    }
+                    self.pending = outer;
+                    return Err(err("scan-filter-closure muss bool liefern"));
+                }
+                cur_pred = pv3;
+            }
+            if pn != "_" {
+                self.env_unbind(&pn);
+            }
+            if kind_i == 7 {
+                let sk: u32 = self.new_i32_slot();
+                let pr: u32 = self.new_i32_slot();
+                ad_ls.push(sk);
+                ad_ls2.push(pr);
+                init_flags.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+            } else if kind_i == 8 {
+                let ds: u32 = self.new_i32_slot();
+                ad_ls.push(ds);
+                ad_ls2.push(0);
+                init_flags.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+            } else {
+                ad_ls.push(0);
+                ad_ls2.push(0);
+            }
+            let st_i: u32 = adm_pre.len() as u32;
+            for st0 in cur_pre.into_iter() {
+                adm_pre.push(st0);
+            }
+            let ln_i: u32 = adm_pre.len() as u32 - st_i;
+            adm_st.push(st_i);
+            adm_ln.push(ln_i);
+            ad_ps.push(cur_pred);
+            ad_ks.push(kind_i);
+            ai += 1;
+        }
+        let acc: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(val_ty);
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let mut body: Vec<TStmt> = Vec::new();
+        body.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: val_ty,
+                operand: val_ty,
+                lhs: Box::new(TExpr::Var { slot: acc, ty: val_ty }),
+                rhs: Box::new(TExpr::Var { slot: val_slot, ty: val_ty }),
+            }),
+        });
+        let mut wi: usize = kinds.len();
+        while wi > 0 {
+            wi -= 1;
+            let mut nn: Vec<TStmt> = Vec::new();
+            let st_v: u32 = adm_st[wi];
+            let ln_v: u32 = adm_ln[wi];
+            let mut pi: u32 = 0;
+            if ad_ks[wi] == 5 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd5: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t5: Vec<TStmt> = Vec::new();
+                t5.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd5),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t5,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: body,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 6 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd6: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t6: Vec<TStmt> = Vec::new();
+                t6.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                for s0 in body.into_iter() {
+                    t6.push(s0);
+                }
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd6),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t6,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 7 {
+                let sk: u32 = ad_ls[wi];
+                let pr: u32 = ad_ls2[wi];
+                let cnd7: TExpr = ad_ps[wi].clone();
+                let mut sk_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    sk_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                sk_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let sk_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(sk_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sk_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let go_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(go_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 8 {
+                let ds: u32 = ad_ls[wi];
+                let cnd8: TExpr = ad_ps[wi].clone();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    nn.push(s0);
+                    pi += 1;
+                }
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: ds,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            while pi < ln_v {
+                let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                nn.push(s0);
+                pi += 1;
+            }
+            if ad_ks[wi] == 2 {
+                let cnd: TExpr = ad_ps[wi].clone();
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for s0 in body.into_iter() {
+                    nn.push(s0);
+                }
+            }
+            body = nn;
+        }
+        let mut then_s: Vec<TStmt> = Vec::new();
+        then_s.push(TStmt::Assign {
+            slot: yv,
+            value: Box::new(v_pay),
+        });
+        for st0 in body.into_iter() {
+            then_s.push(st0);
+        }
+        then_s.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let mut else_s: Vec<TStmt> = Vec::new();
+        else_s.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let lb: Vec<TStmt> = self.scan_loop_body(&sp, ib, body_pre, tag_cond, then_s, else_s);
+        let mut cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::FieldGet {
+                    base: sp.base + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            }),
+        };
+        let mut ci: usize = 0;
+        while ci < ad_ks.len() {
+            if ad_ks[ci] == 8 {
+                let ds: u32 = ad_ls[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ds, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            if ad_ks[ci] == 6 {
+                let ctr: u32 = ad_ls[ci];
+                let lim: u32 = ad_ls2[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            ci += 1;
+        }
+        self.pending = outer;
+        for st0 in init_pre.into_iter() {
+            self.pending.push(st0);
+        }
+        for st0 in init_flags.into_iter() {
+            self.pending.push(st0);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(zero_texpr(val_ty)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        *out = TExpr::Var { slot: acc, ty: val_ty };
+        Ok(true)
+    }
+
+    fn infer_iter_while_sum_opt(
+        &mut self,
+        rast2: &crate::ast::Expr,
+        out: &mut TExpr,
+    ) -> Result<bool, TError> {
+        if let crate::ast::Expr::Chain { recv: wk_r, method: wk_m, args: wk_a } = rast2 {
+            if (wk_m == "take_while" || wk_m == "skip_while") && wk_a.len() == 1 {
+                let wk_ra: crate::ast::Expr = self.ast_of(*wk_r);
+                let rwk: VecLoc = self.analyze_iter_base(&wk_ra);
+                if rwk.ok {
+                    let wk_clo: crate::ast::Expr = wk_a[0].clone();
+                    let v: TExpr = self.infer_iter_while_sum(
+                        rwk.base,
+                        rwk.elem,
+                        &wk_clo,
+                        wk_m == "take_while",
+                        "sum",
+                    )?;
+                    *out = v;
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn infer_iter_while_sum(
+        &mut self,
+        base: u32,
+        elem: VecElem,
+        clo: &crate::ast::Expr,
+        take: bool,
+        ctx: &str,
+    ) -> Result<TExpr, TError> {
+        let mut pname_v = String::new();
+        let mut body_v: Option<crate::ast::Expr> = None;
+        if let crate::ast::Expr::Closure { params, body, .. } = clo {
+            if params.len() == 1 {
+                pname_v = params[0].clone();
+                body_v = Some(self.ast_of(*body));
+            }
+        }
+        let mut body_owned: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_body: bool = false;
+        if let Some(v0) = body_v {
+            body_owned = v0;
+            have_body = true;
+        }
+        if !have_body {
+            return Err(err("take_while/skip_while erwartet closure mit genau 1 parameter"));
+        }
+        let pname = pname_v;
+        let body: &crate::ast::Expr = &body_owned;
+        let mut et: Ty = Ty::I32;
+        let mut have_et: bool = false;
+        if let VecElem::Scalar(t) = elem {
+            et = t;
+            have_et = true;
+        }
+        if !have_et {
+            self.env_unbind(&pname);
+            return Err(err(
+                "take_while/skip_while sum nur für Vec<skalar> unterstützt",
+            ));
+        }
+        if !Ty::is_num(et) {
+            self.env_unbind(&pname);
+            return Err(err(
+                "take_while/skip_while sum nur für numerische Vec-elemente",
+            ));
+        }
+        let acc = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(et);
+        let ib = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let done = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(Ty::I32);
+        let xs = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(et);
+        let loads: Vec<TStmt> = one_tstmt_vec(TStmt::Assign {
+            slot: xs,
+            value: Box::new(TExpr::Load {
+                base,
+                idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                elem: et,
+                off: 0,
+            }),
+        });
+        self.env_define(
+            pname.clone(),
+            VarEntry::Single {
+                idx: xs,
+                ty: et,
+                mutable: false,
+                enum_hint: 0,
+            },
+        );
+        let pred: TExpr = self.infer_bool_closure_pred(body, ctx)?;
+        self.env_unbind(&pname);
+        if TExpr::ty_of(&pred) != Ty::Bool {
+            return Err(err("take_while/skip_while-closure muss bool liefern"));
+        }
+        let pred_pre: Vec<TStmt> = self.take_pending();
+        let in_len: TExpr = TExpr::FieldGet {
+            base: base + 1,
+            field: 0,
+            ty: Ty::I32,
+        };
+        let add_elem: TStmt = TStmt::Assign {
+            slot: acc,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: et,
+                operand: et,
+                lhs: Box::new(TExpr::Var { slot: acc, ty: et }),
+                rhs: Box::new(TExpr::Var { slot: xs, ty: et }),
+            }),
+        };
+        if take {
+            let mut then_s: Vec<TStmt> = Vec::new();
+            then_s.push(add_elem);
+            then_s.push(TStmt::Assign {
+                slot: ib,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: Ty::I32,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                }),
+            });
+            let else_s: Vec<TStmt> = one_tstmt_vec(TStmt::Assign {
+                slot: done,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            let mut lb: Vec<TStmt> = loads;
+            for st in pred_pre.into_iter() {
+                lb.push(st);
+            }
+            lb.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(pred),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: then_s,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: else_s,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            let cond: TExpr = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                }),
+                rhs: Box::new(TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    rhs: Box::new(in_len.clone()),
+                }),
+            };
+            self.pending.push(TStmt::Assign {
+                slot: acc,
+                value: Box::new(zero_texpr(et)),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: ib,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: done,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            self.pending.push(TStmt::While {
+                cond: Box::new(cond),
+                body: lb,
+            });
+            return Ok(TExpr::Var { slot: acc, ty: et });
+        }
+        let mut then_s2: Vec<TStmt> = Vec::new();
+        then_s2.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let else_s2: Vec<TStmt> = one_tstmt_vec(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let mut lb2: Vec<TStmt> = loads;
+        for st in pred_pre.into_iter() {
+            lb2.push(st);
+        }
+        lb2.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(pred),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: then_s2,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: else_s2,
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        let cond2: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(in_len.clone()),
+            }),
+        };
+        let mut lb3: Vec<TStmt> = one_tstmt_vec(TStmt::Assign {
+            slot: xs,
+            value: Box::new(TExpr::Load {
+                base,
+                idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                elem: et,
+                off: 0,
+            }),
+        });
+        lb3.push(add_elem);
+        lb3.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let cond3: TExpr = TExpr::Bin {
+            op: BinOp::Lt,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+            rhs: Box::new(in_len),
+        };
+        self.pending.push(TStmt::Assign {
+            slot: acc,
+            value: Box::new(zero_texpr(et)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond2),
+            body: lb2,
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond3),
+            body: lb3,
+        });
+        Ok(TExpr::Var { slot: acc, ty: et })
     }
 
     fn infer_iter_while_count(
@@ -71196,7 +83309,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut out: i32 = -1;
         if let CompositeId::VecNamed(id) = kind {
             let nm: String = self.named_name(id);
-            if nm.starts_with("__hm_") || nm.starts_with("__bt_") || nm == "__hs" || nm == "__bs" {
+            if nm.starts_with("__hm_") || nm.starts_with("__bt_")
+                || nm == "__hs" || nm.starts_with("__hs_")
+                || nm == "__bs" || nm.starts_with("__bs_")
+            {
                 out = id as i32;
             }
         }
@@ -71207,7 +83323,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut out: bool = false;
         if let CompositeId::VecNamed(id) = kind {
             let nm: String = self.named_name(id);
-            if nm == "__hs" || nm == "__bs" {
+            if nm == "__hs" || nm.starts_with("__hs_")
+                || nm == "__bs" || nm.starts_with("__bs_")
+            {
                 out = true;
             }
         }
@@ -71217,7 +83335,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
     fn hm_layout(&self, sid: usize) -> HmLayout {
         let si: StructInfo = self.structs[sid].clone();
         let slots: Vec<Ty> = self.struct_slots_idx(sid);
-        let mut foff1: u32 = 2;
+        let mut foff1: u32 = slots.len() as u32;
         if si.foff.len() > 1 {
             foff1 = si.foff[1];
         }
@@ -71240,11 +83358,53 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             vs.push(t1);
             vk += 1;
         }
+        let kstr: bool = foff1 == 2;
+        let mut kty: Ty = Ty::Str;
+        if !kstr {
+            let kt0: Ty = slots[0];
+            kty = kt0;
+        }
         HmLayout {
             stride,
             voff,
             vslots: vs,
+            kstr,
+            kty,
         }
+    }
+
+    fn hm_key_tv(
+        &mut self,
+        sid: usize,
+        key: &crate::ast::Expr,
+        ctx: &str,
+    ) -> Result<(TExpr, TExpr), TError> {
+        let hl: HmLayout = self.hm_layout(sid);
+        if hl.kstr {
+            return self.str_slots(key, ctx);
+        }
+        let kv: TExpr = self.infer(key, Some(hl.kty))?;
+        let kt: Ty = TExpr::ty_of(&kv);
+        if kt != hl.kty {
+            return Err(err(format!(
+                "'{ctx}': key-typ '{}' passt nicht zu '{}' (in fn '{}')",
+                Ty::name(kt),
+                Ty::name(hl.kty),
+                self.name
+            )));
+        }
+        Ok((kv, TExpr::Unit))
+    }
+
+    fn hm_key_elems(&self, hl: &HmLayout, kp: &TExpr, kl: &TExpr) -> Vec<(u32, Ty, TExpr)> {
+        let mut el: Vec<(u32, Ty, TExpr)> = Vec::new();
+        if hl.kstr {
+            el.push((0, Ty::I32, kp.clone()));
+            el.push((4, Ty::I32, kl.clone()));
+        } else {
+            el.push((0, hl.kty, kp.clone()));
+        }
+        el
     }
 
     fn hm_find(
@@ -71253,10 +83413,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         sid: usize,
         key: &crate::ast::Expr,
     ) -> Result<HmScan, TError> {
-        let (kp, kl) = self.str_slots(key, "hashmap")?;
+        let (kp, kl) = self.hm_key_tv(sid, key, "hashmap")?;
         self.hm_find_key_tv(base, sid, kp, kl)
     }
 
+    #[allow(unused_assignments)]
     fn hm_find_key_tv(
         &mut self,
         base: u32,
@@ -71280,7 +83441,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         self.locals.push(Ty::I32);
         let tk0 = self.next_slot;
         self.next_slot += 1;
-        self.locals.push(Ty::I32);
+        if hl.kstr {
+            self.locals.push(Ty::I32);
+        } else {
+            self.locals.push(hl.kty);
+        }
         let tk1 = self.next_slot;
         self.next_slot += 1;
         self.locals.push(Ty::I32);
@@ -71288,19 +83453,40 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         stmts.push(TStmt::Assign { slot: hit, value: Box::new(TExpr::IntLit(Ty::I32, 0)) });
         stmts.push(TStmt::Assign { slot: ib, value: Box::new(TExpr::IntLit(Ty::I32, 0)) });
         let mut lb: Vec<TStmt> = Vec::new();
-        lb.push(TStmt::Assign { slot: tk0, value: Box::new(TExpr::LoadAt { base, idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }), stride, off: 0, ty: Ty::I32 }) });
-        lb.push(TStmt::Assign { slot: tk1, value: Box::new(TExpr::LoadAt { base, idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }), stride, off: 4, ty: Ty::I32 }) });
-        let eq: TExpr = TExpr::Call {
-            func: BUILTIN_STR_EQ_IDX,
-            rets: vec![Ty::Bool],
-            args: vec![
-                TExpr::Var { slot: tk0, ty: Ty::I32 },
-                TExpr::Var { slot: tk1, ty: Ty::I32 },
-                kp,
-                kl,
-            ],
-            mut_back: Vec::new(),
-        };
+        let mut eq: TExpr = TExpr::BoolLit(false);
+        if hl.kstr {
+            lb.push(TStmt::Assign { slot: tk0, value: Box::new(TExpr::LoadAt { base, idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }), stride, off: 0, ty: Ty::I32 }) });
+            lb.push(TStmt::Assign { slot: tk1, value: Box::new(TExpr::LoadAt { base, idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }), stride, off: 4, ty: Ty::I32 }) });
+            eq = TExpr::Call {
+                func: BUILTIN_STR_EQ_IDX,
+                rets: vec![Ty::Bool],
+                args: vec![
+                    TExpr::Var { slot: tk0, ty: Ty::I32 },
+                    TExpr::Var { slot: tk1, ty: Ty::I32 },
+                    kp,
+                    kl,
+                ],
+                mut_back: Vec::new(),
+            };
+        } else {
+            lb.push(TStmt::Assign {
+                slot: tk0,
+                value: Box::new(TExpr::LoadAt {
+                    base,
+                    idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                    stride,
+                    off: 0,
+                    ty: hl.kty,
+                }),
+            });
+            eq = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: hl.kty,
+                lhs: Box::new(TExpr::Var { slot: tk0, ty: hl.kty }),
+                rhs: Box::new(kp),
+            };
+        }
         let mut hb: Vec<TStmt> = Vec::new();
         hb.push(TStmt::Assign { slot: found, value: Box::new(TExpr::IntLit(Ty::I32, 1)) });
         hb.push(TStmt::Assign { slot: hit, value: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }) });
@@ -71370,7 +83556,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         let rc_ast2: Expr = self.ast_of(*recv);
                         let mut has_f2: bool = false;
                         let mut fclo2: Expr = Expr::Unreachable;
-                        let rc_in2: Expr = self.peel_iter_filter(&rc_ast2, &mut has_f2, &mut fclo2);
+                        let mut has_m2: bool = false;
+                        let mut mclo2: Expr = Expr::Unreachable;
+                        let mut map_first2: bool = false;
+                        let rc_in2: Expr = self.peel_pos_adapters(
+                            &rc_ast2,
+                            &mut has_f2,
+                            &mut fclo2,
+                            &mut has_m2,
+                            &mut mclo2,
+                            &mut map_first2,
+                        );
                         if has_f2 && method == "rposition" {
                             return pos_loc_err(String::from("filter().rposition() nicht unterstützt (Filter ist kein ExactSizeIterator)"));
                         }
@@ -71384,6 +83580,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         if has_f2 {
                             fcid = self.px_ast(fclo2);
                         }
+                        let mut mcid: u32 = 0;
+                        if has_m2 {
+                            mcid = self.px_ast(mclo2);
+                        }
                         return PosLoc {
                             ok: true,
                             base: r.base,
@@ -71391,6 +83591,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             clo_id: cid,
                             last: method == "rposition",
                             fclo_id: fcid,
+                            mclo_id: mcid,
+                            map_first: map_first2,
                             err: String::new(),
                         };
                     }
@@ -71668,6 +83870,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out
     }
 
+    #[allow(unused_assignments)]
     fn option_scalar_parts(
         &mut self,
         recv: &crate::ast::Expr,
@@ -72015,7 +84218,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     f_e = fe0;
                     has_ff = true;
                 }
-                self.emit_position_scan(pl.base, pl.elem, &clo_e, found, fidx, pl.last, &f_e, has_ff, 0, false)?;
+                let mut m_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                let mut has_mm: bool = false;
+                if pl.mclo_id != 0 {
+                    let me0: crate::ast::Expr = self.ast_of(pl.mclo_id);
+                    m_e = me0;
+                    has_mm = true;
+                }
+                self.emit_position_scan(pl.base, pl.elem, &clo_e, found, fidx, pl.last, &f_e, has_ff, 0, false, &m_e, has_mm, pl.map_first, false)?;
                 let tbase = self.next_slot;
                 self.next_slot += 2;
                 self.locals.push(Ty::I32);
@@ -72038,6 +84248,75 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     base: tbase,
                     ty: Ty::I32,
                 });
+            }
+            if method == "find" && args.len() == 1 && self.is_iter_find_expr(recv) {
+                let rc: crate::ast::Expr = self.ast_of(*_rr);
+                let mut hf: bool = false;
+                let mut ff: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                let mut hm: bool = false;
+                let mut fm: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                let mut mf: bool = false;
+                let rc_in: crate::ast::Expr = self.peel_pos_adapters(
+                    &rc,
+                    &mut hf,
+                    &mut ff,
+                    &mut hm,
+                    &mut fm,
+                    &mut mf,
+                );
+                let loc: VecLoc = self.analyze_iter_base(&rc_in);
+                if !loc.ok {
+                    return Err(err(format!("{ctx}: {}", loc.err)));
+                }
+                let found = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                let mut out_base: u32 = 0;
+                let mut out_ty: Ty = Ty::I32;
+                if hm {
+                    out_base = self.next_slot;
+                    self.next_slot += 1;
+                    self.locals.push(Ty::I32);
+                } else if let VecElem::Scalar(t) = loc.elem {
+                    if t == Ty::Str {
+                        return Err(err(format!(
+                            "{ctx}: find() mit String-element nicht unterstützt"
+                        )));
+                    }
+                    out_base = self.next_slot;
+                    self.next_slot += 1;
+                    self.locals.push(t);
+                    out_ty = t;
+                } else {
+                    return Err(err(format!(
+                        "{ctx}: find() mit benanntem element braucht map(..) als skalares ergebnis"
+                    )));
+                }
+                let fidx = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(Ty::I32);
+                let clo_e: crate::ast::Expr = args[0].clone();
+                let mt: Ty = self.emit_position_scan(
+                    loc.base,
+                    loc.elem,
+                    &clo_e,
+                    found,
+                    fidx,
+                    false,
+                    &ff,
+                    hf,
+                    out_base,
+                    true,
+                    &fm,
+                    hm,
+                    mf,
+                    false,
+                )?;
+                if hm {
+                    self.locals[out_base as usize] = mt;
+                    out_ty = mt;
+                }
+                return Ok(ScalarOpt { base: found, ty: out_ty });
             }
         }
         if self.str_chars_next_expr(recv) {
@@ -72246,7 +84525,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             let rc_ast: Expr = self.ast_of(*recv);
                             let mut has_f: bool = false;
                             let mut fclo: Expr = Expr::Unreachable;
-                            let rc_in: Expr = self.peel_iter_filter(&rc_ast, &mut has_f, &mut fclo);
+                            let mut has_m: bool = false;
+                            let mut mclo: Expr = Expr::Unreachable;
+                            let mut map_first: bool = false;
+                            let rc_in: Expr = self.peel_pos_adapters(
+                                &rc_ast,
+                                &mut has_f,
+                                &mut fclo,
+                                &mut has_m,
+                                &mut mclo,
+                                &mut map_first,
+                            );
                             if has_f && method == "rposition" {
                                 return pos_info_err(String::from("filter().rposition() nicht unterstützt (Filter ist kein ExactSizeIterator)"));
                             }
@@ -72263,6 +84552,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                 last: method == "rposition",
                                 has_filter: has_f,
                                 fclo: fclo,
+                                has_map: has_m,
+                                mclo: mclo,
+                                map_first: map_first,
                                 _err: String::new(),
                             };
                         }
@@ -72300,6 +84592,54 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out
     }
 
+    fn peel_pos_adapters(
+        &self,
+        e: &crate::ast::Expr,
+        has_f: &mut bool,
+        fclo: &mut crate::ast::Expr,
+        has_m: &mut bool,
+        mclo: &mut crate::ast::Expr,
+        map_first: &mut bool,
+    ) -> crate::ast::Expr {
+        let mut cur: crate::ast::Expr = e.clone();
+        *has_f = false;
+        *has_m = false;
+        *map_first = false;
+        *fclo = crate::ast::Expr::Unreachable;
+        *mclo = crate::ast::Expr::Unreachable;
+        let mut saw_f: bool = false;
+        let mut saw_m: bool = false;
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+                if method == "filter" && args.len() == 1 && !saw_f {
+                    let f0: crate::ast::Expr = args[0].clone();
+                    *fclo = f0;
+                    saw_f = true;
+                    *has_f = true;
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if method == "map" && args.len() == 1 && !saw_m {
+                    let m0: crate::ast::Expr = args[0].clone();
+                    *mclo = m0;
+                    saw_m = true;
+                    *has_m = true;
+                    if saw_f {
+                        *map_first = true;
+                    }
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        cur
+    }
+
     fn infer_filter_pred(
         &mut self,
         fclo: &crate::ast::Expr,
@@ -72333,20 +84673,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         if pname.is_empty() {
             return Err(err("filter: closure mit genau 1 parameter erwartet"));
         }
-        if tys.len() == 1 {
-            let t0: Ty = tys[0];
-            self.env_define(
-                pname.clone(),
-                VarEntry::Single {
-                    idx: xs,
-                    ty: t0,
-                    mutable: false,
-                    enum_hint: 0,
-                },
-            );
-        } else {
-            self.env_define_multi(pname.clone(), xs, tys.clone(), false, kind);
-        }
+        self.env_define_elem_param(pname.clone(), xs, tys, kind);
         let pred: TExpr = self.infer_bool_closure_pred(&body, "filter")?;
         self.env_unbind(&pname);
         if TExpr::ty_of(&pred) != Ty::Bool {
@@ -72359,6 +84686,489 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out.pred = pred;
         out.pre = self.take_pending();
         Ok(out)
+    }
+
+    fn pos_map_var_named(
+        &self,
+        var: &str,
+        pname: &str,
+        src_elem: VecElem,
+        out: &mut String,
+        is_enum: &mut bool,
+    ) -> bool {
+        if var == pname {
+            if let VecElem::Named(fid) = src_elem {
+                *out = self.named_name(fid);
+                if fid & NAMED_ENUM_BIT != 0 {
+                    *is_enum = true;
+                }
+                return true;
+            }
+            return false;
+        }
+        if let Some((_b, kind)) = self.env_multi(var) {
+            match kind {
+                CompositeId::Struct(si) => {
+                    *out = self.struct_name_idx(si);
+                    *is_enum = false;
+                    return true;
+                }
+                CompositeId::Enum(ei) => {
+                    *out = self.enum_name_idx(ei);
+                    *is_enum = true;
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        let hh: usize = self.env_enum_hint(var);
+        if hh != 0 {
+            let ei: usize = hh - 1;
+            *out = self.enum_name_idx(ei);
+            *is_enum = true;
+            return true;
+        }
+        false
+    }
+
+    fn pos_map_field_named(
+        &self,
+        var: &str,
+        field: &str,
+        pname: &str,
+        src_elem: VecElem,
+        is_enum: &mut bool,
+    ) -> String {
+        let mut si: usize = 0;
+        let mut sok: bool = false;
+        if var == pname {
+            if let VecElem::Named(fid) = src_elem {
+                if fid & NAMED_ENUM_BIT == 0 {
+                    si = fid as usize;
+                    sok = true;
+                }
+            }
+        } else if let Some((_b, CompositeId::Struct(si0))) = self.env_multi(var) {
+            si = si0;
+            sok = true;
+        }
+        if !sok {
+            return String::new();
+        }
+        let fpos = self.struct_field_pos_opt(si, field);
+        let mut fi: usize = 0;
+        let mut fok: bool = false;
+        if let Some(f0) = fpos {
+            fi = f0;
+            fok = true;
+        }
+        if !fok {
+            return String::new();
+        }
+        let cn: String = self.struct_custom_name(si, fi);
+        if cn.is_empty() {
+            return String::new();
+        }
+        let (k0, _i0) = self.pos_map_named_kind(&cn);
+        if k0 != 0 {
+            if k0 == 2 {
+                *is_enum = true;
+            }
+            return cn;
+        }
+        String::new()
+    }
+
+    fn pos_map_named_expr_name(
+        &self,
+        e: &crate::ast::Expr,
+        pname: &str,
+        src_elem: VecElem,
+        is_enum: &mut bool,
+    ) -> String {
+        if let crate::ast::Expr::Block { .. } = e {
+            let te: crate::ast::Expr = closure_tail_ast(e);
+            return self.pos_map_named_expr_name(&te, pname, src_elem, is_enum);
+        }
+        if let crate::ast::Expr::StructLit { name, .. } = e {
+            return name.clone();
+        }
+        if let crate::ast::Expr::EnumLit { name, .. } = e {
+            *is_enum = true;
+            return name.clone();
+        }
+        if let crate::ast::Expr::Call { name, .. } = e {
+            let rn: String = self.call_ret_name(e);
+            if !rn.is_empty() {
+                let (k0, _i0) = self.pos_map_named_kind(&rn);
+                if k0 == 2 {
+                    *is_enum = true;
+                }
+                return rn;
+            }
+            let _ = name;
+            return String::new();
+        }
+        if let crate::ast::Expr::Var(v) = e {
+            let mut nm: String = String::new();
+            let mut en: bool = false;
+            if self.pos_map_var_named(v, pname, src_elem, &mut nm, &mut en) {
+                if en {
+                    *is_enum = true;
+                }
+                return nm;
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::FieldGet { var, field } = e {
+            let mut en: bool = false;
+            let nm: String = self.pos_map_field_named(var, field, pname, src_elem, &mut en);
+            if en {
+                *is_enum = true;
+            }
+            return nm;
+        }
+        if let crate::ast::Expr::FieldMethodCall { var, field, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                let mut en: bool = false;
+                let nm: String = self.pos_map_field_named(var, field, pname, src_elem, &mut en);
+                if en {
+                    *is_enum = true;
+                }
+                return nm;
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                let mut nm: String = String::new();
+                let mut en: bool = false;
+                if self.pos_map_var_named(var, pname, src_elem, &mut nm, &mut en) {
+                    if en {
+                        *is_enum = true;
+                    }
+                    return nm;
+                }
+                return String::new();
+            }
+            let rn: String = self.call_ret_name(e);
+            if !rn.is_empty() {
+                let (k0, _i0) = self.pos_map_named_kind(&rn);
+                if k0 == 2 {
+                    *is_enum = true;
+                }
+                return rn;
+            }
+            if *var == pname {
+                if let VecElem::Named(fid) = src_elem {
+                    let tn: String = self.named_name(fid);
+                    let fname: String = format!("{tn}::{method}");
+                    let fi = self.fn_idx_get(&fname);
+                    if let Some(idx) = fi {
+                        let rr: String = self.fn_ret_name_at(idx as usize);
+                        if !rr.is_empty() {
+                            let (k1, _i1) = self.pos_map_named_kind(&rr);
+                            if k1 == 2 {
+                                *is_enum = true;
+                            }
+                            return rr;
+                        }
+                    }
+                }
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                let r0: crate::ast::Expr = self.ast_of(*recv);
+                return self.pos_map_named_expr_name(&r0, pname, src_elem, is_enum);
+            }
+            return String::new();
+        }
+        String::new()
+    }
+
+    fn pos_map_named_name(&self, mclo: &crate::ast::Expr, src_elem: VecElem) -> String {
+        let mut pname: String = String::new();
+        let mut body_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut ok: bool = false;
+        if let crate::ast::Expr::Closure { params, tuple, body } = mclo {
+            if !*tuple && params.len() == 1 {
+                pname = params[0].clone();
+                let b0: crate::ast::Expr = self.ast_of(*body);
+                let b1: crate::ast::Expr = closure_tail_ast(&b0);
+                body_e = b1;
+                ok = true;
+            }
+        }
+        if !ok {
+            return String::new();
+        }
+        let mut en: bool = false;
+        self.pos_map_named_expr_name(&body_e, &pname, src_elem, &mut en)
+    }
+
+    fn pos_map_named_expr(&self, e: &crate::ast::Expr) -> crate::ast::Expr {
+        if let crate::ast::Expr::Block { .. } = e {
+            let te: crate::ast::Expr = closure_tail_ast(e);
+            return self.pos_map_named_expr(&te);
+        }
+        if let crate::ast::Expr::FieldMethodCall { var, field, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                return crate::ast::Expr::FieldGet {
+                    var: var.clone(),
+                    field: field.clone(),
+                };
+            }
+            return e.clone();
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                return crate::ast::Expr::Var(var.clone());
+            }
+            return e.clone();
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if args.is_empty()
+                && (method == "clone"
+                    || method == "to_owned"
+                    || method == "as_ref"
+                    || method == "into")
+            {
+                let r0: crate::ast::Expr = self.ast_of(*recv);
+                return self.pos_map_named_expr(&r0);
+            }
+            return e.clone();
+        }
+        e.clone()
+    }
+
+    fn pos_map_named_kind(&self, name: &str) -> (i32, usize) {
+        let sp = self.struct_pos_by_name(name.to_string());
+        if let Some(si) = sp {
+            return (1, si);
+        }
+        let ep = self.enum_pos_by_name(name.to_string());
+        if let Some(ei) = ep {
+            return (2, ei);
+        }
+        (0, 0)
+    }
+
+    fn pos_map_named_slots(&self, mk: i32, idx: usize) -> Vec<Ty> {
+        if mk == 1 {
+            return self.struct_slots_idx(idx);
+        }
+        self.enum_slots_idx(idx)
+    }
+
+    fn pos_map_named_cid(&self, mk: i32, idx: usize) -> CompositeId {
+        if mk == 1 {
+            return CompositeId::Struct(idx);
+        }
+        CompositeId::Enum(idx)
+    }
+
+    fn named_field_is_str(&self, fid: u32, field: &str) -> bool {
+        if fid & NAMED_ENUM_BIT != 0 {
+            return false;
+        }
+        let si: usize = fid as usize;
+        let fpos = self.struct_field_pos_opt(si, field);
+        let mut fi: usize = 0;
+        let mut ok: bool = false;
+        if let Some(f0) = fpos {
+            fi = f0;
+            ok = true;
+        }
+        if !ok {
+            return false;
+        }
+        let cn: String = self.struct_custom_name(si, fi);
+        if cn == "String" {
+            return true;
+        }
+        let t0: Ty = self.structs[si].field_tys[fi];
+        t0 == Ty::Str
+    }
+
+    fn pos_map_body_is_str(&self, mclo: &crate::ast::Expr, src_elem: VecElem) -> bool {
+        let mut pname: String = String::new();
+        let mut body_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut ok: bool = false;
+        if let crate::ast::Expr::Closure { params, tuple, body } = mclo {
+            if !*tuple && params.len() == 1 {
+                pname = params[0].clone();
+                let b0: crate::ast::Expr = self.ast_of(*body);
+                let b1: crate::ast::Expr = closure_tail_ast(&b0);
+                body_e = b1;
+                ok = true;
+            }
+        }
+        if !ok {
+            return false;
+        }
+        let e: &crate::ast::Expr = &body_e;
+        if let crate::ast::Expr::StrLit { .. } = e {
+            return true;
+        }
+        if let crate::ast::Expr::Format { .. } = e {
+            return true;
+        }
+        if let crate::ast::Expr::StrSlice { .. } = e {
+            return true;
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            let sret: bool = (method == "clone"
+                || method == "as_str"
+                || method == "to_string"
+                || method == "to_owned"
+                || method == "into_owned"
+                || method == "trim"
+                || method == "trim_start"
+                || method == "trim_end"
+                || method == "to_uppercase"
+                || method == "to_lowercase"
+                || method == "to_ascii_uppercase"
+                || method == "to_ascii_lowercase")
+                && args.is_empty()
+                || (method == "replace" && args.len() == 2)
+                || (method == "replacen" && args.len() == 3)
+                || (method == "repeat" && args.len() == 1);
+            if !sret {
+                return false;
+            }
+            if *var == pname {
+                if let VecElem::Scalar(t) = src_elem {
+                    if t == Ty::Str {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return self.is_str_operand(e);
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            let sret: bool = (method == "clone"
+                || method == "as_str"
+                || method == "to_string"
+                || method == "to_owned"
+                || method == "into_owned"
+                || method == "trim"
+                || method == "trim_start"
+                || method == "trim_end"
+                || method == "to_uppercase"
+                || method == "to_lowercase"
+                || method == "to_ascii_uppercase"
+                || method == "to_ascii_lowercase")
+                && args.is_empty()
+                || (method == "replace" && args.len() == 2)
+                || (method == "replacen" && args.len() == 3)
+                || (method == "repeat" && args.len() == 1);
+            if !sret {
+                return self.is_str_operand(e);
+            }
+            let r0: crate::ast::Expr = self.ast_of(*recv);
+            if let crate::ast::Expr::Var(v) = &r0 {
+                if *v == pname {
+                    if let VecElem::Scalar(t) = src_elem {
+                        if t == Ty::Str {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            if let crate::ast::Expr::FieldGet { var, field } = &r0 {
+                if *var == pname {
+                    if let VecElem::Named(fid) = src_elem {
+                        return self.named_field_is_str(fid, field);
+                    }
+                    return false;
+                }
+            }
+            return self.is_str_operand(e);
+        }
+        if let crate::ast::Expr::FieldMethodCall { var, field, method, args } = e {
+            let sret: bool = (method == "clone"
+                || method == "as_str"
+                || method == "to_string"
+                || method == "to_owned"
+                || method == "into_owned"
+                || method == "trim"
+                || method == "trim_start"
+                || method == "trim_end"
+                || method == "to_uppercase"
+                || method == "to_lowercase"
+                || method == "to_ascii_uppercase"
+                || method == "to_ascii_lowercase")
+                && args.is_empty()
+                || (method == "replace" && args.len() == 2)
+                || (method == "replacen" && args.len() == 3)
+                || (method == "repeat" && args.len() == 1);
+            if !sret {
+                return false;
+            }
+            if *var == pname {
+                if let VecElem::Named(fid) = src_elem {
+                    return self.named_field_is_str(fid, field);
+                }
+                return false;
+            }
+            return self.is_str_operand(e);
+        }
+        if let crate::ast::Expr::FieldGet { var, field } = e {
+            if *var == pname {
+                if let VecElem::Named(fid) = src_elem {
+                    return self.named_field_is_str(fid, field);
+                }
+                return false;
+            }
+            return self.is_str_operand(e);
+        }
+        if let crate::ast::Expr::Var(v) = e {
+            if *v == pname {
+                if let VecElem::Scalar(t) = src_elem {
+                    if t == Ty::Str {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return self.is_str_operand(e);
+        }
+        if let crate::ast::Expr::Call { name, .. } = e {
+            if name == "String::from" || name == "String::new" || name == "std::string::String::from" {
+                return true;
+            }
+            return self.is_str_operand(e);
+        }
+        false
     }
 
     #[allow(unused_assignments)]
@@ -72374,15 +85184,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         has_f: bool,
         out_base: u32,
         has_out: bool,
-    ) -> Result<(), TError> {
+        mclo: &crate::ast::Expr,
+        has_m: bool,
+        map_first: bool,
+        multi_ok: bool,
+    ) -> Result<Ty, TError> {
         let mut pname_v = String::new();
         let mut body_v: Option<crate::ast::Expr> = None;
-        if let crate::ast::Expr::Closure {
-            params,
-            tuple,
-            body,
-        } = clo
-        {
+        if let crate::ast::Expr::Closure { params, tuple, body } = clo {
             if !*tuple && params.len() == 1 {
                 pname_v = params[0].clone();
                 body_v = Some(self.ast_of(*body));
@@ -72423,7 +85232,6 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         }),
                     });
                 }
-                self.env_define_multi(pname.clone(), xs, tys.clone(), false, kind);
             }
             VecElem::Scalar(t) => {
                 xs = self.next_slot;
@@ -72440,15 +85248,6 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         off: 0,
                     }),
                 });
-                self.env_define(
-                    pname.clone(),
-                    VarEntry::Single {
-                        idx: xs,
-                        ty: t,
-                        mutable: false,
-                        enum_hint: 0,
-                    },
-                );
             }
             VecElem::Named(id) => {
                 let slots: Vec<Ty> = self.named_elem_slots(id);
@@ -72479,8 +85278,229 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
                 let kn0: CompositeId = composite_of_named_id(id);
                 kind = kn0;
-                self.env_define_multi(pname.clone(), xs, tys.clone(), false, kind);
             }
+        }
+        let mut map_stmts: Vec<TStmt> = Vec::new();
+        let mut has_map: bool = false;
+        let mut ys: u32 = xs;
+        let mut mt: Ty = Ty::I32;
+        let mut out_ty: Ty = Ty::Unit;
+        let mut map_tys: Vec<Ty> = Vec::new();
+        let mut map_kind: CompositeId = CompositeId::Vec(Ty::I32);
+        let mut map_is_str: bool = false;
+        let mut map_named: bool = false;
+        if has_m {
+            let mut mpname: String = String::new();
+            let mut mbodyv: Option<crate::ast::Expr> = None;
+            if let crate::ast::Expr::Closure { params, tuple, body: mb } = mclo {
+                if !*tuple && params.len() == 1 {
+                    mpname = params[0].clone();
+                    mbodyv = Some(self.ast_of(*mb));
+                }
+            }
+            let mbo = take_opt_expr(mbodyv);
+            if !mbo.ok {
+                return Err(err("position-map: closure mit genau 1 parameter erwartet"));
+            }
+            let mbody_owned: crate::ast::Expr = mbo.val;
+            self.env_define_elem_param(mpname.clone(), xs, &tys, kind);
+            let body_probe: crate::ast::Expr = closure_tail_ast(&mbody_owned);
+            let mut nm_name: String = self.pos_map_named_name(mclo, elem);
+            let mut nm_kind: i32 = 0;
+            let mut nm_idx: usize = 0;
+            if !nm_name.is_empty() {
+                let (k0, i0) = self.pos_map_named_kind(&nm_name);
+                nm_kind = k0;
+                nm_idx = i0;
+                if k0 == 0 {
+                    nm_name = String::new();
+                }
+            }
+            if !nm_name.is_empty() {
+                if !multi_ok {
+                    self.env_unbind(&mpname);
+                    return Err(err("position-map muss skalar liefern"));
+                }
+                let mut body_e: crate::ast::Expr = mbody_owned.clone();
+                let block_mark: usize = self.env_mark();
+                if let crate::ast::Expr::Block { body: blk } = &mbody_owned {
+                    let nblk: usize = blk.len();
+                    let mut tail_ok: bool = false;
+                    if nblk > 0 {
+                        let last_blk: Stmt = blk[nblk - 1].clone();
+                        if let crate::ast::Stmt::Tail { .. } = &last_blk {
+                            tail_ok = true;
+                        }
+                    }
+                    if !tail_ok {
+                        self.env_restore(block_mark);
+                        self.env_unbind(&mpname);
+                        return Err(err("position-map: block braucht tail-ausdruck"));
+                    }
+                    self.block_stmts(blk, "position-map")?;
+                    let tb0: crate::ast::Expr = closure_tail_ast(&mbody_owned);
+                    body_e = tb0;
+                }
+                let norm_e: crate::ast::Expr = self.pos_map_named_expr(&body_e);
+                if nm_kind == 1 {
+                    let mslots: Vec<Ty> = self.struct_slots_idx(nm_idx);
+                    ys = self.next_slot;
+                    self.next_slot += mslots.len() as u32;
+                    let mut mli: usize = 0;
+                    while mli < mslots.len() {
+                        let t0m: Ty = mslots[mli];
+                        self.locals.push(t0m);
+                        mli += 1;
+                    }
+                    let mvals: Vec<TExpr> = self.composite_values(&norm_e, nm_idx, "position-map")?;
+                    let mpre0: Vec<TStmt> = self.take_pending();
+                    self.env_restore(block_mark);
+                    self.env_unbind(&mpname);
+                    if mvals.len() != mslots.len() {
+                        return Err(err("position-map: struct-ergebnis-slots passen nicht"));
+                    }
+                    for st0 in mpre0.into_iter() {
+                        map_stmts.push(st0);
+                    }
+                    let mut mvi: usize = 0;
+                    while mvi < mvals.len() {
+                        let v0: TExpr = mvals[mvi].clone();
+                        map_stmts.push(TStmt::Assign {
+                            slot: ys + mvi as u32,
+                            value: Box::new(v0),
+                        });
+                        mvi += 1;
+                    }
+                    map_tys = mslots.clone();
+                    map_kind = CompositeId::Struct(nm_idx);
+                    map_named = true;
+                    mt = Ty::Unit;
+                } else {
+                    let mslots: Vec<Ty> = self.enum_slots_idx(nm_idx);
+                    ys = self.next_slot;
+                    self.next_slot += mslots.len() as u32;
+                    let mut mli: usize = 0;
+                    while mli < mslots.len() {
+                        let t0m: Ty = mslots[mli];
+                        self.locals.push(t0m);
+                        mli += 1;
+                    }
+                    let est: TStmt = self.enum_assign(ys, nm_idx, &norm_e, "position-map")?;
+                    let mpre0: Vec<TStmt> = self.take_pending();
+                    self.env_restore(block_mark);
+                    self.env_unbind(&mpname);
+                    for st0 in mpre0.into_iter() {
+                        map_stmts.push(st0);
+                    }
+                    map_stmts.push(est);
+                    map_tys = mslots.clone();
+                    map_kind = CompositeId::Enum(nm_idx);
+                    map_named = true;
+                    mt = Ty::Unit;
+                }
+                has_map = true;
+                out_ty = Ty::Unit;
+            } else if self.is_str_operand(&body_probe) {
+                if !multi_ok {
+                    self.env_unbind(&mpname);
+                    return Err(err("position-map muss skalar liefern"));
+                }
+                let mut body_e: crate::ast::Expr = mbody_owned.clone();
+                let block_mark: usize = self.env_mark();
+                if let crate::ast::Expr::Block { body: blk } = &mbody_owned {
+                    let nblk: usize = blk.len();
+                    let mut tail_ok: bool = false;
+                    if nblk > 0 {
+                        let last_blk: Stmt = blk[nblk - 1].clone();
+                        if let crate::ast::Stmt::Tail { .. } = &last_blk {
+                            tail_ok = true;
+                        }
+                    }
+                    if !tail_ok {
+                        self.env_restore(block_mark);
+                        self.env_unbind(&mpname);
+                        return Err(err("position-map: block braucht tail-ausdruck"));
+                    }
+                    self.block_stmts(blk, "position-map")?;
+                    let tb1: crate::ast::Expr = closure_tail_ast(&mbody_owned);
+                    body_e = tb1;
+                }
+                let (mp_e, ml_e) = self.clos_str_value_slots(&body_e, "position-map")?;
+                let mpre0: Vec<TStmt> = self.take_pending();
+                self.env_restore(block_mark);
+                self.env_unbind(&mpname);
+                ys = self.next_slot;
+                self.next_slot += 2;
+                self.locals.push(Ty::I32);
+                self.locals.push(Ty::I32);
+                for st0 in mpre0.into_iter() {
+                    map_stmts.push(st0);
+                }
+                map_stmts.push(TStmt::Assign {
+                    slot: ys,
+                    value: Box::new(mp_e),
+                });
+                map_stmts.push(TStmt::Assign {
+                    slot: ys + 1,
+                    value: Box::new(ml_e),
+                });
+                map_tys = Vec::new();
+                map_tys.push(Ty::I32);
+                map_tys.push(Ty::I32);
+                map_kind = CompositeId::Str;
+                map_is_str = true;
+                mt = Ty::Str;
+                has_map = true;
+                out_ty = Ty::Str;
+            } else {
+                let mv: TExpr = self.infer_value_closure(&mbody_owned, None, "position-map")?;
+                let mty: Ty = TExpr::ty_of(&mv);
+                self.env_unbind(&mpname);
+                if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                    return Err(err("position-map muss skalar liefern"));
+                }
+                let mpre: Vec<TStmt> = self.take_pending();
+                ys = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                for st0 in mpre.into_iter() {
+                    map_stmts.push(st0);
+                }
+                map_stmts.push(TStmt::Assign {
+                    slot: ys,
+                    value: Box::new(mv),
+                });
+                mt = mty;
+                map_tys.push(mty);
+                map_kind = CompositeId::Vec(mty);
+                has_map = true;
+                out_ty = mt;
+            }
+        }
+        if has_map {
+            if map_is_str {
+                self.env_define_multi(
+                    pname.clone(),
+                    ys,
+                    vec![Ty::I32, Ty::I32],
+                    false,
+                    CompositeId::Str,
+                );
+            } else if map_named {
+                self.env_define_elem_param(pname.clone(), ys, &map_tys, map_kind);
+            } else {
+                self.env_define(
+                    pname.clone(),
+                    VarEntry::Single {
+                        idx: ys,
+                        ty: mt,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
+        } else {
+            self.env_define_elem_param(pname.clone(), xs, &tys, kind);
         }
         let pred = self.infer_bool_closure_pred(body, "position")?;
         self.env_unbind(&pname);
@@ -72488,7 +85508,15 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             return Err(err("position-closure muss bool liefern"));
         }
         let pred_pre = self.take_pending();
-        let fp: ElemFilterPred = self.infer_filter_pred(fclo, has_f, xs, &tys, kind)?;
+        let mut f_xs: u32 = xs;
+        let mut f_tys: Vec<Ty> = tys.clone();
+        let mut f_kind: CompositeId = kind;
+        if has_map && map_first {
+            f_xs = ys;
+            f_tys = map_tys.clone();
+            f_kind = map_kind;
+        }
+        let fp: ElemFilterPred = self.infer_filter_pred(fclo, has_f, f_xs, &f_tys, f_kind)?;
         let mut fpred_g: TExpr = TExpr::BoolLit(false);
         if fp.has {
             let fp0: TExpr = fp.pred;
@@ -72514,17 +85542,32 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }),
         });
         if has_out {
-            let mut oi: u32 = 0;
-            while oi < tys.len() as u32 {
-                let t_o: Ty = tys[oi as usize];
-                inner_body.push(TStmt::Assign {
-                    slot: out_base + oi,
-                    value: Box::new(TExpr::Var {
-                        slot: xs + oi,
-                        ty: t_o,
-                    }),
-                });
-                oi += 1;
+            if has_map {
+                let mut mo_i: u32 = 0;
+                while mo_i < map_tys.len() as u32 {
+                    let t_mo: Ty = map_tys[mo_i as usize];
+                    inner_body.push(TStmt::Assign {
+                        slot: out_base + mo_i,
+                        value: Box::new(TExpr::Var {
+                            slot: ys + mo_i,
+                            ty: t_mo,
+                        }),
+                    });
+                    mo_i += 1;
+                }
+            } else {
+                let mut oi: u32 = 0;
+                while oi < tys.len() as u32 {
+                    let t_o: Ty = tys[oi as usize];
+                    inner_body.push(TStmt::Assign {
+                        slot: out_base + oi,
+                        value: Box::new(TExpr::Var {
+                            slot: xs + oi,
+                            ty: t_o,
+                        }),
+                    });
+                    oi += 1;
+                }
             }
         }
         let inner_if: TStmt = TStmt::Void(Box::new(TExpr::If {
@@ -72541,9 +85584,6 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }));
         let mut lb = loads;
         if fp.has {
-            for fst in fp.pre.into_iter() {
-                lb.push(fst);
-            }
             let mut gated: Vec<TStmt> = Vec::new();
             for pst in pred_pre.into_iter() {
                 gated.push(pst);
@@ -72559,19 +85599,71 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
                 }),
             });
-            lb.push(TStmt::Void(Box::new(TExpr::If {
-                cond: Box::new(fpred_g),
-                ty: Ty::Unit,
-                blocks: Box::new(IfPl::One {
-                    then_block: gated,
-                    then_val: Box::new(TExpr::Unit),
-                    then_has: false,
-                    else_block: Vec::new(),
-                    else_val: Box::new(TExpr::Unit),
-                    else_has: false,
-                }),
-            })));
+            if has_map && map_first {
+                for st0 in map_stmts.into_iter() {
+                    lb.push(st0);
+                }
+                for fst in fp.pre.into_iter() {
+                    lb.push(fst);
+                }
+                lb.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(fpred_g),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: gated,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else if has_map {
+                for fst in fp.pre.into_iter() {
+                    lb.push(fst);
+                }
+                let mut g2: Vec<TStmt> = Vec::new();
+                for st0 in map_stmts.into_iter() {
+                    g2.push(st0);
+                }
+                for pst in gated.into_iter() {
+                    g2.push(pst);
+                }
+                lb.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(fpred_g),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: g2,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for fst in fp.pre.into_iter() {
+                    lb.push(fst);
+                }
+                lb.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(fpred_g),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: gated,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            }
         } else {
+            if has_map {
+                for st0 in map_stmts.into_iter() {
+                    lb.push(st0);
+                }
+            }
             for pst in pred_pre.into_iter() {
                 lb.push(pst);
             }
@@ -72614,6 +85706,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         if last {
             cond = in_range;
         }
+        if has_out {
+            if has_map {
+                let mut zi: u32 = 0;
+                while zi < map_tys.len() as u32 {
+                    let t_z: Ty = map_tys[zi as usize];
+                    self.pending.push(TStmt::Assign {
+                        slot: out_base + zi,
+                        value: Box::new(zero_texpr(t_z)),
+                    });
+                    zi += 1;
+                }
+            } else {
+                let mut zi: u32 = 0;
+                while zi < tys.len() as u32 {
+                    let t_z: Ty = tys[zi as usize];
+                    self.pending.push(TStmt::Assign {
+                        slot: out_base + zi,
+                        value: Box::new(zero_texpr(t_z)),
+                    });
+                    zi += 1;
+                }
+            }
+        }
         self.pending.push(TStmt::Assign {
             slot: found,
             value: Box::new(TExpr::IntLit(Ty::I32, 0)),
@@ -72623,7 +85738,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             value: Box::new(TExpr::IntLit(Ty::I32, 0)),
         });
         self.pending.push(TStmt::While { cond: Box::new(cond), body: lb });
-        Ok(())
+        Ok(out_ty)
     }
 
     fn analyze_for_iter(
@@ -73893,6 +87008,57 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out: &mut Vec<TStmt>,
     ) -> Result<bool, TError> {
         if let Stmt::IfLet { expr, variant, tuple, inner_variant, binds, then_body, else_body, .. } = s {
+            if !*tuple && *variant == "Some" && binds.len() == 1 {
+                let tn_it: String = self.opt_iter_named_term_typename(&**expr);
+                if !tn_it.is_empty() {
+                    let tmp: String = format!("\u{1}nt{}", self.next_slot);
+                    let expr_r: &crate::ast::Expr = &**expr;
+                    let init_v: crate::ast::Expr = expr_r.clone();
+                    let letst: Stmt = Stmt::Let {
+                        name: tmp.clone(),
+                        mutable: false,
+                        ty: None,
+                        ty_name: None,
+                        vec_elem: None,
+                        vec_name: String::new(),
+                        opt_elem: Some(Ty::I32),
+                        opt_name: tn_it,
+                        init: Box::new(init_v),
+                        init_has: true,
+                    };
+                    let mut arms_v: Vec<Arm> = Vec::new();
+                    arms_v.push(Arm {
+                        variant: Some(variant.clone()),
+                        inner: inner_variant.clone(),
+                        at_bind: String::new(),
+                        binds: binds.clone(),
+                        guard: None,
+                        body: then_body.clone(),
+                    });
+                    arms_v.push(Arm {
+                        variant: None,
+                        inner: None,
+                        at_bind: String::new(),
+                        binds: Vec::new(),
+                        guard: None,
+                        body: else_body.clone(),
+                    });
+                    let mst: Stmt = Stmt::Match {
+                        scrutinee: tmp,
+                        field: None,
+                        arms: arms_v,
+                    };
+                    let v1: Vec<TStmt> = self.check_stmt(&letst, ret)?;
+                    for x in v1.into_iter() {
+                        out.push(x);
+                    }
+                    let v2: Vec<TStmt> = self.check_stmt(&mst, ret)?;
+                    for x in v2.into_iter() {
+                        out.push(x);
+                    }
+                    return Ok(true);
+                }
+            }
             if let crate::ast::Expr::OptLit { some, .. } = &**expr {
                 if !*some {
                     if *variant == "None" {
@@ -73966,6 +87132,45 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             return self.check_let_rc(s);
         }
         if let Stmt::IfLet { .. } = s {
+            if let Stmt::IfLet { expr, variant, tuple, binds, then_body, else_body, .. } = s {
+                if !*tuple {
+                    let mut ov_st: String = String::new();
+                    if let crate::ast::Expr::MethodCall { var, method, args } = &**expr {
+                        if (method == "first" || method == "last") && args.is_empty() {
+                            if let Some((_b, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                                if self.enum_name_idx(ei0).starts_with("__opt_") {
+                                    ov_st = var.clone();
+                                }
+                            }
+                        }
+                    }
+                    if !ov_st.is_empty() {
+                        let mut arms_v: Vec<Arm> = Vec::new();
+                        arms_v.push(Arm {
+                            variant: Some(variant.clone()),
+                            inner: None,
+                            at_bind: String::new(),
+                            binds: binds.clone(),
+                            guard: None,
+                            body: then_body.clone(),
+                        });
+                        arms_v.push(Arm {
+                            variant: None,
+                            inner: None,
+                            at_bind: String::new(),
+                            binds: Vec::new(),
+                            guard: None,
+                            body: else_body.clone(),
+                        });
+                        let mst: Stmt = Stmt::Match {
+                            scrutinee: ov_st,
+                            field: None,
+                            arms: arms_v,
+                        };
+                        return self.check_stmt(&mst, ret);
+                    }
+                }
+            }
             let mut olv: Vec<TStmt> = Vec::new();
             if self.check_stmt_iflet_optlit(s, ret, &mut olv)? {
                 return Ok(olv);
@@ -74241,7 +87446,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     && (method == "take"
                         || method == "pop"
                         || method == "checked_neg"
-                        || method == "checked_abs")
+                        || method == "checked_abs"
+                        || method == "checked_next_power_of_two")
                 {
                     is_tp = true;
                 }
@@ -74250,7 +87456,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         || method == "checked_sub"
                         || method == "checked_mul"
                         || method == "checked_div"
-                        || method == "checked_rem")
+                        || method == "checked_rem"
+                        || method == "checked_shl"
+                        || method == "checked_shr")
                 {
                     is_tp = true;
                 }
@@ -74262,12 +87470,46 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
             if !is_tp {
-                if let crate::ast::Expr::Chain { method: cm_tp, args: ca_tp, .. } = &**expr {
+                if let crate::ast::Expr::Chain { recv: cr_tp, method: cm_tp, args: ca_tp } = &**expr {
                     if is_scalar_opt_adapter_method(cm_tp) && ca_tp.len() == 1 {
                         is_tp = true;
                     }
                     if (cm_tp == "copied" || cm_tp == "cloned") && ca_tp.is_empty() {
                         is_tp = true;
+                    }
+                    let mut opt_tp_cand: bool = false;
+                    if (cm_tp == "next" || cm_tp == "last" || cm_tp == "min" || cm_tp == "max")
+                        && ca_tp.is_empty()
+                    {
+                        opt_tp_cand = true;
+                    }
+                    if (cm_tp == "find" || cm_tp == "position" || cm_tp == "rposition" || cm_tp == "find_map")
+                        && ca_tp.len() == 1
+                    {
+                        opt_tp_cand = true;
+                    }
+                    if (cm_tp == "min_by" || cm_tp == "max_by"
+                        || cm_tp == "min_by_key" || cm_tp == "max_by_key")
+                        && ca_tp.len() == 1
+                    {
+                        opt_tp_cand = true;
+                    }
+                    if opt_tp_cand {
+                        let ex_oi: &crate::ast::Expr = &**expr;
+                        if self.opt_iter_chain_is_next(ex_oi) {
+                            is_tp = true;
+                        }
+                    }
+                    if (cm_tp == "checked_add"
+                        || cm_tp == "checked_sub"
+                        || cm_tp == "checked_mul"
+                        || cm_tp == "checked_div")
+                        && ca_tp.len() == 1
+                    {
+                        let rc_tp: crate::ast::Expr = self.ast_of(*cr_tp);
+                        if self.dur_expr_like(&rc_tp) {
+                            is_tp = true;
+                        }
                     }
                 }
             }
@@ -74606,12 +87848,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     if nm2.starts_with("__bt_") {
                         out.ordered = true;
                     }
-                } else if nm2 == "__hs" || nm2 == "__bs" {
+                } else if nm2 == "__hs" || nm2.starts_with("__hs_")
+                    || nm2 == "__bs" || nm2.starts_with("__bs_")
+                {
                     out.ok = true;
                     out.base = b0;
                     out.sid = vid as usize;
                     out.is_set = true;
-                    if nm2 == "__bs" {
+                    if nm2 == "__bs" || nm2.starts_with("__bs_") {
                         out.ordered = true;
                     }
                 }
@@ -74620,7 +87864,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out
     }
 
-    fn hm_sort_stmts(&mut self, base: u32, stride: u32) -> Vec<TStmt> {
+    #[allow(unused_assignments)]
+    fn hm_sort_stmts(&mut self, base: u32, stride: u32, kstr: bool, kty: Ty) -> Vec<TStmt> {
         let pb = self.next_slot;
         self.next_slot += 1;
         self.locals.push(Ty::I32);
@@ -74686,41 +87931,99 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
             }),
         });
-        let cmp: TExpr = TExpr::Call {
-            func: BUILTIN_STR_CMP_IDX,
-            rets: vec![Ty::I32],
-            args: vec![
-                TExpr::LoadAt {
-                    base,
-                    idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
-                    stride,
-                    off: 0,
-                    ty: Ty::I32,
-                },
-                TExpr::LoadAt {
-                    base,
-                    idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
-                    stride,
-                    off: 4,
-                    ty: Ty::I32,
-                },
-                TExpr::LoadAt {
-                    base,
-                    idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
-                    stride,
-                    off: 0,
-                    ty: Ty::I32,
-                },
-                TExpr::LoadAt {
-                    base,
-                    idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
-                    stride,
-                    off: 4,
-                    ty: Ty::I32,
-                },
-            ],
-            mut_back: Vec::new(),
-        };
+        let mut cmp_cond: TExpr = TExpr::BoolLit(false);
+        if kstr {
+            let cmp: TExpr = TExpr::Call {
+                func: BUILTIN_STR_CMP_IDX,
+                rets: vec![Ty::I32],
+                args: vec![
+                    TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
+                        stride,
+                        off: 0,
+                        ty: Ty::I32,
+                    },
+                    TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
+                        stride,
+                        off: 4,
+                        ty: Ty::I32,
+                    },
+                    TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
+                        stride,
+                        off: 0,
+                        ty: Ty::I32,
+                    },
+                    TExpr::LoadAt {
+                        base,
+                        idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
+                        stride,
+                        off: 4,
+                        ty: Ty::I32,
+                    },
+                ],
+                mut_back: Vec::new(),
+            };
+            cmp_cond = TExpr::Bin {
+                op: BinOp::Gt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(cmp),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            };
+        } else if kty == Ty::Bool {
+            let va: TExpr = TExpr::LoadAt {
+                base,
+                idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
+                stride,
+                off: 0,
+                ty: Ty::Bool,
+            };
+            let vb: TExpr = TExpr::LoadAt {
+                base,
+                idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
+                stride,
+                off: 0,
+                ty: Ty::Bool,
+            };
+            cmp_cond = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(va),
+                rhs: Box::new(TExpr::Unary {
+                    op: UnOp::Not,
+                    ty: Ty::Bool,
+                    expr: Box::new(vb),
+                }),
+            };
+        } else {
+            let va: TExpr = TExpr::LoadAt {
+                base,
+                idx: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
+                stride,
+                off: 0,
+                ty: kty,
+            };
+            let vb: TExpr = TExpr::LoadAt {
+                base,
+                idx: Box::new(TExpr::Var { slot: sj, ty: Ty::I32 }),
+                stride,
+                off: 0,
+                ty: kty,
+            };
+            cmp_cond = TExpr::Bin {
+                op: BinOp::Gt,
+                ty: Ty::Bool,
+                operand: kty,
+                lhs: Box::new(va),
+                rhs: Box::new(vb),
+            };
+        }
         let mut swap: Vec<TStmt> = Vec::new();
         swap.push(TStmt::Assign {
             slot: sk,
@@ -74814,13 +88117,6 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             slot: sj,
             value: Box::new(TExpr::Var { slot: sr, ty: Ty::I32 }),
         });
-        let cmp_cond = TExpr::Bin {
-            op: BinOp::Gt,
-            ty: Ty::Bool,
-            operand: Ty::I32,
-            lhs: Box::new(cmp),
-            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
-        };
         inner.push(TStmt::Void(Box::new(TExpr::If { cond: Box::new(cmp_cond), ty: Ty::Unit, blocks: Box::new(IfPl::One { then_block: swap, then_val: Box::new(TExpr::Unit), then_has: false, else_block: vec![TStmt::Break], else_val: Box::new(TExpr::Unit), else_has: false }) })));
         outer.push(TStmt::While {
             cond: Box::new(inner_cond),
@@ -74854,6 +88150,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let stride: u32 = hl.stride;
         let voff: u32 = hl.voff;
         let vs: Vec<Ty> = hl.vslots.clone();
+        let kstr: bool = hl.kstr;
+        let kty: Ty = hl.kty;
         let is_set: bool = hp.is_set;
         let mode: u32 = hp.mode;
         if hp.range && (!hp.ordered || is_set) {
@@ -74984,7 +88282,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         );
         let k0 = self.next_slot;
         self.next_slot += 1;
-        self.locals.push(Ty::I32);
+        if kstr {
+            self.locals.push(Ty::I32);
+        } else {
+            self.locals.push(kty);
+        }
         let k1 = self.next_slot;
         self.next_slot += 1;
         self.locals.push(Ty::I32);
@@ -75003,13 +88305,25 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let mut names: Vec<String> = Vec::new();
         if mode != 2 && pat[0] != "_" {
-            self.env_define_multi(
-                pat[0].clone(),
-                k0,
-                vec![Ty::I32, Ty::I32],
-                false,
-                CompositeId::Str,
-            );
+            if kstr {
+                self.env_define_multi(
+                    pat[0].clone(),
+                    k0,
+                    vec![Ty::I32, Ty::I32],
+                    false,
+                    CompositeId::Str,
+                );
+            } else {
+                self.env_define(
+                    pat[0].clone(),
+                    VarEntry::Single {
+                        idx: k0,
+                        ty: kty,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+            }
             names.push(pat[0].clone());
         }
         if !is_set && mode != 1 {
@@ -75042,6 +88356,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let mut loads: Vec<TStmt> = Vec::new();
         if mode != 2 {
+            let mut kloadt: Ty = Ty::I32;
+            if !kstr {
+                kloadt = kty;
+            }
             loads.push(TStmt::Assign {
                 slot: k0,
                 value: Box::new(TExpr::LoadAt {
@@ -75049,19 +88367,21 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
                     stride,
                     off: 0,
-                    ty: Ty::I32,
+                    ty: kloadt,
                 }),
             });
-            loads.push(TStmt::Assign {
-                slot: k1,
-                value: Box::new(TExpr::LoadAt {
-                    base: hp.base,
-                    idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
-                    stride,
-                    off: 4,
-                    ty: Ty::I32,
-                }),
-            });
+            if kstr {
+                loads.push(TStmt::Assign {
+                    slot: k1,
+                    value: Box::new(TExpr::LoadAt {
+                        base: hp.base,
+                        idx: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                        stride,
+                        off: 4,
+                        ty: Ty::I32,
+                    }),
+                });
+            }
         }
         if !is_set && mode != 1 {
             if vstr {
@@ -75215,7 +88535,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         };
         let mut sort_pre: Vec<TStmt> = Vec::new();
         if hp.ordered {
-            sort_pre = self.hm_sort_stmts(hp.base, stride);
+            sort_pre = self.hm_sort_stmts(hp.base, stride, kstr, kty);
         }
         let mut out: Vec<TStmt> = Vec::new();
         for s0 in bounds_pre.into_iter() {
@@ -79038,11 +92358,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 cur_slot = ms;
                 pred_v.push(TExpr::Unit);
             } else {
+                let mut pctx: &str = "for-filter";
+                if a_kind2[j2] == 2 {
+                    pctx = "for-take_while";
+                } else if a_kind2[j2] == 3 {
+                    pctx = "for-skip_while";
+                }
                 let pv: TExpr =
-                    self.infer_bool_closure_pred(&adbod, "for-filter")?;
+                    self.infer_bool_closure_pred(&adbod, pctx)?;
                 if TExpr::ty_of(&pv) != Ty::Bool {
                     return Err(err(
-                        "for-iter: filter-closure muss bool liefern",
+                        "for-iter: filter/take_while/skip_while-closure muss bool liefern",
                     ));
                 }
                 let mut fi: usize = mark2;
@@ -79102,7 +92428,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             )));
         }
         let bd: Expr = self.ast_of(cp.body);
-        let kd: i32 = if method == "map" { 0 } else { 1 };
+        let mut kd: i32 = 1;
+        if method == "map" {
+            kd = 0;
+        } else if method == "take_while" {
+            kd = 2;
+        } else if method == "skip_while" {
+            kd = 3;
+        }
         let pr: String = cp.params[0].clone();
         Ok(ForMapClosure {
             kind: kd,
@@ -79556,13 +92889,208 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         })
     }
 
+    fn check_for_option_iter(
+        &mut self,
+        bname: &str,
+        var: &str,
+        body: &Vec<Stmt>,
+        ret: Ty,
+    ) -> Result<Vec<TStmt>, TError> {
+        let mut base: u32 = 0;
+        let mut ei: usize = 0;
+        let mut have: bool = false;
+        if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+            base = b0;
+            ei = ei0;
+            have = true;
+        }
+        if !have {
+            return Err(err("intern: option-iter: quelle verschwunden"));
+        }
+        let enm: String = self.enum_name_idx(ei);
+        if !enm.starts_with("__opt_") {
+            return Err(err(format!(
+                "for-iter: '{var}' ist keine Option (in fn '{}')",
+                self.name
+            )));
+        }
+        let sfx: String = enm[6..].to_string();
+        let ib: u32 = self.new_i32_slot();
+        let ts: u32 = self.new_i32_slot();
+        let mut out_p: Vec<TStmt> = self.take_pending();
+        out_p.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        out_p.push(TStmt::Assign {
+            slot: ts,
+            value: Box::new(TExpr::FieldGet {
+                base,
+                field: 0,
+                ty: Ty::I32,
+            }),
+        });
+        let bmark: usize = self.env_mark();
+        if bname != "_" && !bname.is_empty() {
+            let mut bkind: i32 = 0;
+            if sfx == "String" {
+                self.env_define_multi(
+                    bname.to_string(),
+                    base + 1,
+                    vec![Ty::I32, Ty::I32],
+                    false,
+                    CompositeId::Str,
+                );
+                bkind = 1;
+            } else if sfx == "i32"
+                || sfx == "i64"
+                || sfx == "f32"
+                || sfx == "f64"
+                || sfx == "bool"
+            {
+                let mut et: Ty = Ty::I32;
+                if sfx == "i64" {
+                    et = Ty::I64;
+                }
+                if sfx == "f32" {
+                    et = Ty::F32;
+                }
+                if sfx == "f64" {
+                    et = Ty::F64;
+                }
+                if sfx == "bool" {
+                    et = Ty::Bool;
+                }
+                self.env_define(
+                    bname.to_string(),
+                    VarEntry::Single {
+                        idx: base + 1,
+                        ty: et,
+                        mutable: false,
+                        enum_hint: 0,
+                    },
+                );
+                bkind = 1;
+            } else {
+                let nid_opt: Option<u32> = self.named_id(&sfx);
+                if let Some(nid) = nid_opt {
+                    if nid & NAMED_ENUM_BIT != 0 {
+                        let pei: usize = (nid & !NAMED_ENUM_BIT) as usize;
+                        let pslots: Vec<Ty> = self.enum_slots_idx(pei);
+                        if pslots.len() == 1 {
+                            let pt0: Ty = pslots[0];
+                            self.env_define(
+                                bname.to_string(),
+                                VarEntry::Single {
+                                    idx: base + 1,
+                                    ty: pt0,
+                                    mutable: false,
+                                    enum_hint: 1 + pei,
+                                },
+                            );
+                        } else {
+                            self.env_define_multi(
+                                bname.to_string(),
+                                base + 1,
+                                pslots,
+                                false,
+                                CompositeId::Enum(pei),
+                            );
+                        }
+                        bkind = 1;
+                    } else {
+                        let si: usize = nid as usize;
+                        let pslots2: Vec<Ty> = self.struct_slots_idx(si);
+                        self.env_define_multi(
+                            bname.to_string(),
+                            base + 1,
+                            pslots2,
+                            false,
+                            CompositeId::Struct(si),
+                        );
+                        bkind = 1;
+                    }
+                }
+            }
+            if bkind == 0 {
+                self.env_restore(bmark);
+                return Err(err(format!(
+                    "for-iter: Option-payload '{sfx}' nicht unterstuetzt (in fn '{}')",
+                    self.name
+                )));
+            }
+        }
+        let tbody0: Vec<TStmt> = self.check_block(body, ret, true)?;
+        let mut tbody: Vec<TStmt> = rewrite_for_tstmt(tbody0, ib, BinOp::Add, Ty::I32, 0);
+        self.env_restore(bmark);
+        tbody.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Lt,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+            rhs: Box::new(TExpr::Var { slot: ts, ty: Ty::I32 }),
+        };
+        let rest: Vec<TStmt> = self.take_pending();
+        for s0 in rest.into_iter() {
+            out_p.push(s0);
+        }
+        out_p.push(TStmt::While {
+            cond: Box::new(cond),
+            body: tbody,
+        });
+        Ok(out_p)
+    }
+
     fn check_for_iter(&mut self, s: &Stmt, ret: Ty) -> Result<Vec<TStmt>, TError> {
         if let Stmt::ForIter { pat, iter, body } = s {
             let iter_e: crate::ast::Expr = self.ast_of(*iter);
+            if pat.len() == 1 {
+                let ov0: String = self.opt_iter_var(&iter_e);
+                if !ov0.is_empty() {
+                    let pb0: String = pat[0].clone();
+                    return self.check_for_option_iter(&pb0, &ov0, body, ret);
+                }
+            }
+            {
+                let mut iter_ck: crate::ast::Expr = iter_e.clone();
+                let mut is_scan_for: bool = false;
+                loop {
+                    let mut peeled_ck: bool = false;
+                    if let crate::ast::Expr::Chain { recv, method: cm0, args: ca0 } = &iter_ck {
+                        if (cm0 == "copied" || cm0 == "cloned") && ca0.is_empty() {
+                            let nxt: crate::ast::Expr = self.ast_of(*recv);
+                            iter_ck = nxt;
+                            peeled_ck = true;
+                        } else if (cm0 == "map" || cm0 == "filter" || cm0 == "take_while" || cm0 == "skip_while" || cm0 == "skip" || cm0 == "take") && ca0.len() == 1 {
+                            let nxt: crate::ast::Expr = self.ast_of(*recv);
+                            iter_ck = nxt;
+                            peeled_ck = true;
+                        } else if cm0 == "scan" && ca0.len() == 2 {
+                            is_scan_for = true;
+                        }
+                    }
+                    if !peeled_ck {
+                        break;
+                    }
+                }
+                if is_scan_for {
+                    return self.check_for_scan(pat, &iter_e, body, ret);
+                }
+            }
             {
                 let mut ea_hit: bool = false;
                 if let crate::ast::Expr::Call { name: en, args: ea } = &iter_e {
-                    if (en == "env::args" || en == "std::env::args") && ea.is_empty() {
+                    if (en == "env::args" || en == "std::env::args" || en == "env::args_os" || en == "std::env::args_os") && ea.is_empty() {
                         ea_hit = true;
                     }
                 }
@@ -80355,7 +93883,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         peel_ctrs.push(0);
                         cur_id = *recv;
                         peeled = true;
-                    } else if (method == "map" || method == "filter") && args.len() == 1 {
+                    } else if (method == "map" || method == "filter" || method == "take_while" || method == "skip_while") && args.len() == 1 {
                         let mc: ForMapClosure = self.for_peel_map_closure(method, args)?;
                         a_kinds.push(mc.kind);
                         a_pars.push(mc.par);
@@ -80484,11 +94012,20 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             if !a_kind2.is_empty() {
                 let mut has_filt: bool = false;
                 let mut af0: usize = 0;
+                let mut has_wk: bool = false;
                 while af0 < a_kind2.len() {
                     if a_kind2[af0] == 1 {
                         has_filt = true;
                     }
+                    if a_kind2[af0] == 2 || a_kind2[af0] == 3 {
+                        has_wk = true;
+                    }
                     af0 += 1;
+                }
+                if has_wk && (has_bounds || enumerate || has_step) {
+                    return Err(err(
+                        "for-iter: take_while/skip_while zusammen mit take/skip/enumerate/step_by nicht unterstützt",
+                    ));
                 }
                 let use_rt: bool = has_filt && (has_bounds || enumerate || has_step);
                 if use_rt && rev {
@@ -80554,6 +94091,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 let mut en_idx_slot: u32 = ib;
                 let mut en_inc: bool = false;
                 let mut rt_stages: Vec<ForRuntimeStage> = Vec::new();
+                let mut wk_done_slot: u32 = 0;
+                let mut wk_skip_slots: Vec<u32> = Vec::new();
+                let mut wk_proc_slots: Vec<u32> = Vec::new();
                 if use_rt {
                     let mut ec_lbl: u32 = ib;
                     let mut ec_ctr: u32 = 0;
@@ -80638,6 +94178,30 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         cur_body,
                     );
                 } else {
+                    let mut wi: usize = 0;
+                    while wi < nads {
+                        if a_kind2[wi] == 2 && wk_done_slot == 0 {
+                            wk_done_slot = self.new_i32_slot();
+                            pre_loop.push(TStmt::Assign {
+                                slot: wk_done_slot,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                            });
+                        }
+                        if a_kind2[wi] == 3 {
+                            let sk: u32 = self.new_i32_slot();
+                            let pr: u32 = self.new_i32_slot();
+                            wk_skip_slots.push(sk);
+                            wk_proc_slots.push(pr);
+                            pre_loop.push(TStmt::Assign {
+                                slot: sk,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            });
+                        } else {
+                            wk_skip_slots.push(0);
+                            wk_proc_slots.push(0);
+                        }
+                        wi += 1;
+                    }
                     let mut j3: usize = nads;
                     while j3 > 0 {
                         j3 -= 1;
@@ -80655,6 +94219,102 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             let mut inb: Vec<TStmt> = pre;
                             inb.push(TStmt::Void(Box::new(TExpr::If { cond: Box::new(cnd), ty: Ty::Unit, blocks: Box::new(IfPl::One { then_block: cur_body, then_val: Box::new(TExpr::Unit), then_has: false, else_block: Vec::new(), else_val: Box::new(TExpr::Unit), else_has: false }) })));
                             cur_body = inb;
+                        } else if a_kind2[j3] == 2 {
+                            let cnd: TExpr = pred_v[j3].clone();
+                            let mut inb: Vec<TStmt> = pre;
+                            let mut d_else: Vec<TStmt> = Vec::new();
+                            d_else.push(TStmt::Assign {
+                                slot: wk_done_slot,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            });
+                            inb.push(TStmt::Void(Box::new(TExpr::If {
+                                cond: Box::new(cnd),
+                                ty: Ty::Unit,
+                                blocks: Box::new(IfPl::One {
+                                    then_block: cur_body,
+                                    then_val: Box::new(TExpr::Unit),
+                                    then_has: false,
+                                    else_block: d_else,
+                                    else_val: Box::new(TExpr::Unit),
+                                    else_has: false,
+                                }),
+                            })));
+                            cur_body = inb;
+                        } else if a_kind2[j3] == 3 {
+                            let cnd: TExpr = pred_v[j3].clone();
+                            let sk: u32 = wk_skip_slots[j3];
+                            let pr: u32 = wk_proc_slots[j3];
+                            let mut p_then: Vec<TStmt> = Vec::new();
+                            p_then.push(TStmt::Assign {
+                                slot: pr,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                            });
+                            let mut p_else: Vec<TStmt> = Vec::new();
+                            p_else.push(TStmt::Assign {
+                                slot: sk,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                            });
+                            p_else.push(TStmt::Assign {
+                                slot: pr,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            });
+                            let mut skip_then: Vec<TStmt> = pre;
+                            skip_then.push(TStmt::Void(Box::new(TExpr::If {
+                                cond: Box::new(cnd),
+                                ty: Ty::Unit,
+                                blocks: Box::new(IfPl::One {
+                                    then_block: p_then,
+                                    then_val: Box::new(TExpr::Unit),
+                                    then_has: false,
+                                    else_block: p_else,
+                                    else_val: Box::new(TExpr::Unit),
+                                    else_has: false,
+                                }),
+                            })));
+                            let mut nn: Vec<TStmt> = Vec::new();
+                            nn.push(TStmt::Assign {
+                                slot: pr,
+                                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            });
+                            let skip_cond: TExpr = TExpr::Bin {
+                                op: BinOp::Eq,
+                                ty: Ty::Bool,
+                                operand: Ty::I32,
+                                lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            };
+                            nn.push(TStmt::Void(Box::new(TExpr::If {
+                                cond: Box::new(skip_cond),
+                                ty: Ty::Unit,
+                                blocks: Box::new(IfPl::One {
+                                    then_block: skip_then,
+                                    then_val: Box::new(TExpr::Unit),
+                                    then_has: false,
+                                    else_block: Vec::new(),
+                                    else_val: Box::new(TExpr::Unit),
+                                    else_has: false,
+                                }),
+                            })));
+                            let go_cond: TExpr = TExpr::Bin {
+                                op: BinOp::Eq,
+                                ty: Ty::Bool,
+                                operand: Ty::I32,
+                                lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                            };
+                            nn.push(TStmt::Void(Box::new(TExpr::If {
+                                cond: Box::new(go_cond),
+                                ty: Ty::Unit,
+                                blocks: Box::new(IfPl::One {
+                                    then_block: cur_body,
+                                    then_val: Box::new(TExpr::Unit),
+                                    then_has: false,
+                                    else_block: Vec::new(),
+                                    else_val: Box::new(TExpr::Unit),
+                                    else_has: false,
+                                }),
+                            })));
+                            cur_body = nn;
                         } else {
                             pre.extend(cur_body);
                             cur_body = pre;
@@ -80699,13 +94359,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     }),
                 });
                 let cond_rhs: TExpr = head.cond_rhs;
-                let cond = TExpr::Bin {
+                let mut cond = TExpr::Bin {
                     op: head.cond_op,
                     ty: Ty::Bool,
                     operand: Ty::I32,
                     lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
                     rhs: Box::new(cond_rhs),
                 };
+                if wk_done_slot != 0 {
+                    let dcond: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: wk_done_slot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    };
+                    cond = TExpr::Bin {
+                        op: BinOp::And,
+                        ty: Ty::Bool,
+                        operand: Ty::Bool,
+                        lhs: Box::new(cond),
+                        rhs: Box::new(dcond),
+                    };
+                }
                 let init_v: TExpr = head.init_v;
                 let mut out_p: Vec<TStmt> = Vec::new();
                 for x in pre_loop.into_iter() {
@@ -82535,6 +96211,18 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                     },
                                 );
                             }
+                            if self.stime_expr_like(e) {
+                                let stmk: String = format!("\u{1}stime:{}", name);
+                                self.env_define(
+                                    stmk,
+                                    VarEntry::Single {
+                                        idx,
+                                        ty: Ty::I64,
+                                        mutable: false,
+                                        enum_hint: 0,
+                                    },
+                                );
+                            }
                         }
                         if tt == Ty::I32 {
                             let mut parith: bool = false;
@@ -83138,6 +96826,110 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             );
                         }
                     }
+                    if self.opt_iter_str_collect_info(e0) {
+                        *handled = true;
+                        return self.check_let_vec(
+                            name, *mutable, Ty::Str, "", init_opt, name,
+                        );
+                    }
+                    let tn_named: String = self.opt_iter_named_collect_typename(e0);
+                    if !tn_named.is_empty() {
+                        *handled = true;
+                        return self.check_let_vec(
+                            name, *mutable, Ty::I32, tn_named.as_str(), init_opt, name,
+                        );
+                    }
+                    if self.opt_iter_chain_is_collect(e0) {
+                        let pmark_uc: usize = self.pending.len();
+                        let emark_uc: usize = self.env_mark();
+                        let nslot_uc: u32 = self.next_slot;
+                        let llen_uc: usize = self.locals.len();
+                        let mut tag_uc: u32 = 0;
+                        let mut val_uc: u32 = 0;
+                        let mut vt_uc: Ty = Ty::Unit;
+                        let hit_uc: bool = self.opt_iter_chain_option_temp(
+                            e0, &mut tag_uc, &mut val_uc, &mut vt_uc,
+                        )?;
+                        self.pending.truncate(pmark_uc);
+                        self.env_restore(emark_uc);
+                        self.next_slot = nslot_uc;
+                        self.locals.truncate(llen_uc);
+                        if hit_uc && (scalar_opt_ty(vt_uc) || vt_uc == Ty::Str) {
+                            *handled = true;
+                            return self.check_let_vec(
+                                name, *mutable, vt_uc, "", init_opt, name,
+                            );
+                        }
+                    }
+                    let tn_term: String = self.opt_iter_named_term_typename(e0);
+                    if !tn_term.is_empty() {
+                        let synth_o: Stmt = Stmt::Let {
+                            name: name.clone(),
+                            mutable: *mutable,
+                            ty: None,
+                            ty_name: None,
+                            vec_elem: None,
+                            vec_name: String::new(),
+                            opt_elem: Some(Ty::I32),
+                            opt_name: tn_term,
+                            init: Box::new(e0.clone()),
+                            init_has: true,
+                        };
+                        *handled = true;
+                        return self.check_stmt1(&synth_o, ret);
+                    }
+                    if let crate::ast::Expr::MethodCall { var, method, args } = e0 {
+                        if args.is_empty() && (method == "first" || method == "last") {
+                            let mut oe_it: Option<Ty> = None;
+                            let mut on_it: String = String::new();
+                            let mut oit_ok: bool = false;
+                            if let Some((_b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                                let enm0: String = self.enum_name_idx(ei0);
+                                if enm0.starts_with("__opt_") {
+                                    let sfx0: String = enm0[6..].to_string();
+                                    if sfx0 == "i32" {
+                                        oe_it = Some(Ty::I32);
+                                        oit_ok = true;
+                                    } else if sfx0 == "i64" {
+                                        oe_it = Some(Ty::I64);
+                                        oit_ok = true;
+                                    } else if sfx0 == "f32" {
+                                        oe_it = Some(Ty::F32);
+                                        oit_ok = true;
+                                    } else if sfx0 == "f64" {
+                                        oe_it = Some(Ty::F64);
+                                        oit_ok = true;
+                                    } else if sfx0 == "bool" {
+                                        oe_it = Some(Ty::Bool);
+                                        oit_ok = true;
+                                    } else if sfx0 == "String" {
+                                        oe_it = Some(Ty::Str);
+                                        oit_ok = true;
+                                    } else {
+                                        oe_it = Some(Ty::I32);
+                                        on_it = sfx0;
+                                        oit_ok = true;
+                                    }
+                                }
+                            }
+                            if oit_ok {
+                                let synth_o: Stmt = Stmt::Let {
+                                    name: name.clone(),
+                                    mutable: *mutable,
+                                    ty: None,
+                                    ty_name: None,
+                                    vec_elem: None,
+                                    vec_name: String::new(),
+                                    opt_elem: oe_it,
+                                    opt_name: on_it,
+                                    init: Box::new(crate::ast::Expr::Var(var.clone())),
+                                    init_has: true,
+                                };
+                                *handled = true;
+                                return self.check_stmt1(&synth_o, ret);
+                            }
+                        }
+                    }
                     if let crate::ast::Expr::MethodCall { var, method, args } = e0 {
                         if args.is_empty()
                             && (method == "clone"
@@ -83207,6 +96999,40 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             return self.check_stmt1(&synth_s, ret);
                         }
                     }
+                    if let crate::ast::Expr::MethodCall { var, method, args } = e0 {
+                        if method.starts_with("overflowing_") && self.env_has_single(var) {
+                            let rt: Ty = self.env_single_ty(var);
+                            let opn: String = overflowing_op_name(method, args.len());
+                            if (rt == Ty::I32 || rt == Ty::I64) && !opn.is_empty() {
+                                let mut key0: String = String::from("@tret(");
+                                key0.push_str(Ty::name(rt));
+                                key0.push_str(",bool)");
+                                let customs0: Vec<String> = vec![String::new(), String::new()];
+                                let mut tys0: Vec<Ty> = Vec::new();
+                                tys0.push(rt);
+                                tys0.push(Ty::Bool);
+                                let widths0: Vec<u32> = vec![1, 1];
+                                let slots0: Vec<Ty> = vec![rt, Ty::Bool];
+                                self.ensure_tup_local_struct(
+                                    &key0, &customs0, &tys0, &widths0, &slots0,
+                                );
+                                let synth_t: Stmt = Stmt::Let {
+                                    name: name.clone(),
+                                    mutable: *mutable,
+                                    ty: None,
+                                    ty_name: Some(key0),
+                                    vec_elem: None,
+                                    vec_name: String::new(),
+                                    opt_elem: None,
+                                    opt_name: String::new(),
+                                    init: Box::new(e0.clone()),
+                                    init_has: true,
+                                };
+                                *handled = true;
+                                return self.check_stmt1(&synth_t, ret);
+                            }
+                        }
+                    }
                     if let crate::ast::Expr::Call { name: cn0, .. } = e0 {
                         if let Some(fi0) = self.fn_idx_get(cn0) {
                             let rtu: Vec<Ty> = self.fn_ret_tuple_at(fi0 as usize);
@@ -83254,6 +97080,100 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             }
                         }
                     }
+                    if let crate::ast::Expr::MethodCall { var, method, args } = e0 {
+                        let mut um_ok: bool = false;
+                        if (method == "unwrap" || method == "unwrap_or_default") && args.is_empty() {
+                            um_ok = true;
+                        }
+                        if (method == "expect"
+                            || method == "unwrap_or"
+                            || method == "unwrap_or_else"
+                            || method == "get_or_insert"
+                            || method == "get_or_insert_with"
+                            || method == "insert")
+                            && args.len() == 1
+                        {
+                            um_ok = true;
+                        }
+                        if um_ok {
+                            let sfx_u: String = self.opt_custom_opt_suffix(var);
+                            if !sfx_u.is_empty() {
+                                let mut tn_u: String = String::new();
+                                if self.struct_pos_by_name(sfx_u.clone()).is_some()
+                                    || self.enum_pos_by_name(sfx_u.clone()).is_some()
+                                {
+                                    tn_u = sfx_u;
+                                }
+                                if !tn_u.is_empty() {
+                                    let synth_u: Stmt = Stmt::Let {
+                                        name: name.clone(),
+                                        mutable: *mutable,
+                                        ty: None,
+                                        ty_name: Some(tn_u),
+                                        vec_elem: None,
+                                        vec_name: String::new(),
+                                        opt_elem: None,
+                                        opt_name: String::new(),
+                                        init: Box::new(e0.clone()),
+                                        init_has: true,
+                                    };
+                                    *handled = true;
+                                    return self.check_stmt1(&synth_u, ret);
+                                }
+                            }
+                        }
+                    }
+                    if let crate::ast::Expr::Chain { recv, method, args } = e0 {
+                        let mut um_ok: bool = false;
+                        if (method == "unwrap" || method == "unwrap_or_default") && args.is_empty() {
+                            um_ok = true;
+                        }
+                        if (method == "expect" || method == "unwrap_or" || method == "unwrap_or_else")
+                            && args.len() == 1
+                        {
+                            um_ok = true;
+                        }
+                        if um_ok {
+                            let rc_u: crate::ast::Expr = self.ast_of(*recv);
+                            let tn_u: String = self.opt_iter_named_term_typename(&rc_u);
+                            if !tn_u.is_empty() {
+                                let synth_u: Stmt = Stmt::Let {
+                                    name: name.clone(),
+                                    mutable: *mutable,
+                                    ty: None,
+                                    ty_name: Some(tn_u),
+                                    vec_elem: None,
+                                    vec_name: String::new(),
+                                    opt_elem: None,
+                                    opt_name: String::new(),
+                                    init: Box::new(e0.clone()),
+                                    init_has: true,
+                                };
+                                *handled = true;
+                                return self.check_stmt1(&synth_u, ret);
+                            }
+                            let mut sfx_ch: String = String::new();
+                            if self.opt_ad_is_custom_root(&rc_u) {
+                                sfx_ch = self.opt_ad_probe_named_sfx(&rc_u)?;
+                            }
+                            if !sfx_ch.is_empty() {
+                                let synth_c: Stmt = Stmt::Let {
+                                    name: name.clone(),
+                                    mutable: *mutable,
+                                    ty: None,
+                                    ty_name: Some(sfx_ch),
+                                    vec_elem: None,
+                                    vec_name: String::new(),
+                                    opt_elem: None,
+                                    opt_name: String::new(),
+                                    init: Box::new(e0.clone()),
+                                    init_has: true,
+                                };
+                                *handled = true;
+                                return self.check_stmt1(&synth_c, ret);
+                            }
+                        }
+                    }
                     if self.try_let_tuple_local(name, *mutable, e0)? {
                         *handled = true; return Ok(TStmt::Void(Box::new(TExpr::Unit)));
                     }
@@ -83296,6 +97216,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         *handled = true; return Ok(TStmt::Void(Box::new(TExpr::Unit)));
                     }
                     let mut st_ld: TStmt = TStmt::Void(Box::new(TExpr::Unit));
+                    if self.try_let_map_or_named(name, *mutable, e0, &mut st_ld)? {
+                        *handled = true;
+                        return Ok(st_ld);
+                    }
                     if self.try_let_opt_lit_default(name, *mutable, e0, &mut st_ld)? {
                         *handled = true;
                         return Ok(st_ld);
@@ -83714,6 +97638,57 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             });
                         }
                     }
+                    let mut el_recv: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                    let mut el_hit: bool = false;
+                    if let crate::ast::Expr::MethodCall { var: ev0, method: em0, args: ea0 } = e0 {
+                        if em0 == "elapsed" && ea0.is_empty() {
+                            let rv0: crate::ast::Expr = crate::ast::Expr::Var(ev0.clone());
+                            if self.stime_expr_like(&rv0) {
+                                el_recv = rv0;
+                                el_hit = true;
+                            }
+                        }
+                    }
+                    if !el_hit {
+                        if let crate::ast::Expr::Chain { recv, method: em1, args: ea1 } = e0 {
+                            if em1 == "elapsed" && ea1.is_empty() {
+                                let rv1: crate::ast::Expr = self.ast_of(*recv);
+                                if self.stime_expr_like(&rv1) {
+                                    el_recv = rv1;
+                                    el_hit = true;
+                                }
+                            }
+                        }
+                    }
+                    if el_hit {
+                        let _rv_el: TExpr = self.systime_i64(&el_recv, "elapsed")?;
+                        let slots_el: Vec<Ty> = vec![Ty::I32, Ty::I64, Ty::I32];
+                        let si_el: u32 = self.ensure_res_struct("@res(i64,i32)", &slots_el, 1);
+                        let base_el: u32 = self.next_slot;
+                        self.next_slot += 3;
+                        let mut sei: usize = 0;
+                        while sei < slots_el.len() {
+                            let st_el: Ty = slots_el[sei];
+                            self.locals.push(st_el);
+                            sei += 1;
+                        }
+                        self.env_define_multi(
+                            name.clone(),
+                            base_el,
+                            slots_el.clone(),
+                            *mutable,
+                            CompositeId::Struct(si_el as usize),
+                        );
+                        *handled = true;
+                        return Ok(TStmt::InitGroup {
+                            base: base_el,
+                            values: vec![
+                                TExpr::IntLit(Ty::I32, 1),
+                                TExpr::IntLit(Ty::I64, 0),
+                                TExpr::IntLit(Ty::I32, 0),
+                            ],
+                        });
+                    }
                     let mut ebind_t: Ty = Ty::Unit;
                     if self.entry_bind_target(e0, &mut ebind_t) {
                         *handled = true;
@@ -83722,6 +97697,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     let mut lp_recv: crate::ast::Expr = crate::ast::Expr::Unreachable;
                     let mut lp_clo: crate::ast::Expr = crate::ast::Expr::Unreachable;
                     let mut pos_hit0: bool = false;
+                    let mut find_hit0: bool = false;
                     if let crate::ast::Expr::Chain { method: pm0, args: pa0, .. } = e0 {
                         if (pm0 == "position" || pm0 == "rposition") && pa0.len() == 1 {
                             pos_hit0 = true;
@@ -83729,6 +97705,203 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         if pm0 == "error_len" && pa0.is_empty() {
                             pos_hit0 = true;
                         }
+                        if pm0 == "find" && pa0.len() == 1 && self.is_iter_find_expr(e0) {
+                            find_hit0 = true;
+                        }
+                    }
+                    if find_hit0 {
+                        let mut fu_recv: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                        let mut fu_clo: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                        if let crate::ast::Expr::Chain { recv, method: fm, args: fa } = e0 {
+                            if fm == "find" && fa.len() == 1 {
+                                let r0: crate::ast::Expr = self.ast_of(*recv);
+                                fu_recv = r0;
+                                let fuc0: crate::ast::Expr = fa[0].clone();
+                                fu_clo = fuc0;
+                            }
+                        }
+                        let mut fu_hf: bool = false;
+                        let mut fu_fc: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                        let mut fu_hm: bool = false;
+                        let mut fu_mc: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                        let mut fu_mf: bool = false;
+                        let fu_rin: crate::ast::Expr = self.peel_pos_adapters(
+                            &fu_recv,
+                            &mut fu_hf,
+                            &mut fu_fc,
+                            &mut fu_hm,
+                            &mut fu_mc,
+                            &mut fu_mf,
+                        );
+                        let fuloc: VecLoc = self.analyze_iter_base(&fu_rin);
+                        if !fuloc.ok {
+                            return Err(err(format!("let '{name}': {}", fuloc.err)));
+                        }
+                        if !fu_hm {
+                            let mut fu_opt_eidx: usize = 0;
+                            let mut fu_direct: bool = false;
+                            if let VecElem::Scalar(ft) = fuloc.elem {
+                                if ft == Ty::Str {
+                                    fu_opt_eidx = self.opt_enum_idx(false, "", Ty::Str)?;
+                                    fu_direct = true;
+                                }
+                            }
+                            if !fu_direct {
+                                if let VecElem::Named(fid) = fuloc.elem {
+                                    let fname: String = self.named_name(fid);
+                                    fu_opt_eidx = self.opt_enum_idx(true, &fname, Ty::I32)?;
+                                    fu_direct = true;
+                                }
+                            }
+                            if fu_direct {
+                                let fslots: Vec<Ty> = self.enum_slots_idx(fu_opt_eidx);
+                                let fsc: usize = fslots.len();
+                                let fbase: u32 = self.next_slot;
+                                self.next_slot += fsc as u32;
+                                let mut fsi: usize = 0;
+                                while fsi < fslots.len() {
+                                    let fst: Ty = fslots[fsi];
+                                    self.locals.push(fst);
+                                    fsi += 1;
+                                }
+                                self.env_define_multi(
+                                    name.to_string(),
+                                    fbase,
+                                    fslots,
+                                    *mutable,
+                                    CompositeId::Enum(fu_opt_eidx),
+                                );
+                                let fidx_u: u32 = self.new_i32_slot();
+                                self.emit_position_scan(
+                                    fuloc.base,
+                                    fuloc.elem,
+                                    &fu_clo,
+                                    fbase,
+                                    fidx_u,
+                                    false,
+                                    &fu_fc,
+                                    fu_hf,
+                                    fbase + 1,
+                                    true,
+                                    &crate::ast::Expr::Unreachable,
+                                    false,
+                                    false,
+                                    false,
+                                )?;
+                                if fsc == 4 {
+                                    self.pending.push(TStmt::Assign {
+                                        slot: fbase + 3,
+                                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                                    });
+                                }
+                                *handled = true;
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                            }
+                        }
+                        if fu_hm {
+                            let mut fu_map_done: bool = false;
+                            let mut fu_map_str: bool = false;
+                            let mut fu_map_name: String = self.pos_map_named_name(&fu_mc, fuloc.elem);
+                            if !fu_map_name.is_empty() {
+                                let (nk_m, _ni_m) = self.pos_map_named_kind(&fu_map_name);
+                                if nk_m == 0 {
+                                    fu_map_name = String::new();
+                                }
+                            }
+                            if fu_map_name.is_empty() && self.pos_map_body_is_str(&fu_mc, fuloc.elem) {
+                                fu_map_str = true;
+                            }
+                            let mut fu_opt_eidx: usize = 0;
+                            if !fu_map_name.is_empty() {
+                                fu_opt_eidx = self.opt_enum_idx(true, &fu_map_name, Ty::I32)?;
+                                fu_map_done = true;
+                            } else if fu_map_str {
+                                fu_opt_eidx = self.opt_enum_idx(false, "", Ty::Str)?;
+                                fu_map_done = true;
+                            }
+                            if fu_map_done {
+                                let fslots: Vec<Ty> = self.enum_slots_idx(fu_opt_eidx);
+                                let fsc: usize = fslots.len();
+                                let fbase: u32 = self.next_slot;
+                                self.next_slot += fsc as u32;
+                                let mut fsi: usize = 0;
+                                while fsi < fslots.len() {
+                                    let fst: Ty = fslots[fsi];
+                                    self.locals.push(fst);
+                                    fsi += 1;
+                                }
+                                self.env_define_multi(
+                                    name.to_string(),
+                                    fbase,
+                                    fslots,
+                                    *mutable,
+                                    CompositeId::Enum(fu_opt_eidx),
+                                );
+                                let fidx_mu: u32 = self.new_i32_slot();
+                                let rt_u: Ty = self.emit_position_scan(
+                                    fuloc.base,
+                                    fuloc.elem,
+                                    &fu_clo,
+                                    fbase,
+                                    fidx_mu,
+                                    false,
+                                    &fu_fc,
+                                    fu_hf,
+                                    fbase + 1,
+                                    true,
+                                    &fu_mc,
+                                    true,
+                                    fu_mf,
+                                    true,
+                                )?;
+                                if fu_map_str && rt_u != Ty::Str {
+                                    return Err(err(format!(
+                                        "let '{name}': find-map muss String liefern"
+                                    )));
+                                }
+                                if !fu_map_str && rt_u != Ty::Unit {
+                                    return Err(err(format!(
+                                        "let '{name}': find-map liefert kein benanntes ergebnis"
+                                    )));
+                                }
+                                if fu_map_str && fsc >= 4 {
+                                    self.pending.push(TStmt::Assign {
+                                        slot: fbase + 3,
+                                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                                    });
+                                }
+                                *handled = true;
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                            }
+                        }
+                        let so: ScalarOpt = self.option_scalar_parts(e0, "let")?;
+                        if so.ty == Ty::Str {
+                            return Err(err(format!(
+                                "let '{name}': find() mit String-element nicht unterstützt"
+                            )));
+                        }
+                        let feidx: usize = self.opt_enum_idx(false, "", so.ty)?;
+                        let fslots: Vec<Ty> = self.enum_slots_idx(feidx);
+                        let fbase: u32 = self.next_slot;
+                        self.next_slot += fslots.len() as u32;
+                        let mut fsi: usize = 0;
+                        while fsi < fslots.len() {
+                            let fst: Ty = fslots[fsi];
+                            self.locals.push(fst);
+                            fsi += 1;
+                        }
+                        self.env_define_multi(
+                            name.to_string(),
+                            fbase,
+                            fslots,
+                            *mutable,
+                            CompositeId::Enum(feidx),
+                        );
+                        let mut fpvals: Vec<TExpr> = Vec::new();
+                        fpvals.push(TExpr::Var { slot: so.base, ty: Ty::I32 });
+                        fpvals.push(TExpr::Var { slot: so.base + 1, ty: so.ty });
+                        *handled = true;
+                        return Ok(TStmt::InitGroup { base: fbase, values: fpvals });
                     }
                     let mut lp_fclo0: crate::ast::Expr = crate::ast::Expr::Unreachable;
                     let mut lp_hf0: bool = false;
@@ -84009,7 +98182,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             if vec_elem.is_none() && opt_elem.is_none() && ty.is_none() && ty_name.is_none() {
                 if let Some(e0) = init_opt {
-                    if self.opt_ad_has_adapter(e0) && self.opt_ad_is_call_root(e0) {
+                    if self.opt_ad_has_adapter(e0)
+                        && (self.opt_ad_is_call_root(e0) || self.opt_ad_is_custom_root(e0))
+                    {
                         if self.try_let_option(name, *mutable, e0)? {
                             *handled = true;
                             return Ok(TStmt::Void(Box::new(TExpr::Unit)));
@@ -84082,6 +98257,28 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         let mut c2_ok: bool = is_scalar_opt_adapter_method(cm2) && ca2.len() == 1;
                         if (cm2 == "copied" || cm2 == "cloned") && ca2.is_empty() {
                             c2_ok = true;
+                        }
+                        if (cm2 == "next" || cm2 == "last" || cm2 == "min" || cm2 == "max")
+                            && ca2.is_empty()
+                        {
+                            if self.opt_iter_chain_is_next(e0) {
+                                c2_ok = true;
+                            }
+                        }
+                        if (cm2 == "find" || cm2 == "position" || cm2 == "rposition" || cm2 == "find_map")
+                            && ca2.len() == 1
+                        {
+                            if self.opt_iter_chain_is_next(e0) {
+                                c2_ok = true;
+                            }
+                        }
+                        if (cm2 == "min_by" || cm2 == "max_by"
+                            || cm2 == "min_by_key" || cm2 == "max_by_key")
+                            && ca2.len() == 1
+                        {
+                            if self.opt_iter_chain_is_next(e0) {
+                                c2_ok = true;
+                            }
                         }
                         if c2_ok {
                             if self.try_let_scalar_opt_temp(name, *mutable, e0)? {
@@ -86026,6 +100223,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         name: &str,
         out: &mut Vec<TExpr>,
     ) -> Result<(), TError> {
+        let saved_outer: Vec<TStmt> = self.take_pending();
         let mut cb: OptClosureBody = self.opt_closure_body_prep(body, name)?;
         let defaults: Vec<TExpr> = self.composite_values(&cb.tail, sidx, name)?;
         let dpost: Vec<TStmt> = self.take_pending_from(cb.pending_mark);
@@ -86033,6 +100231,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             cb.pre.push(st);
         }
         self.env_restore(cb.env_mark);
+        self.pending = saved_outer;
         if defaults.len() != field_tys.len() {
             return Err(err(format!(
                 "let '{name}': unwrap_or_else-standard passt nicht zu '{}'",
@@ -86102,6 +100301,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         name: &str,
         out: &mut Vec<TExpr>,
     ) -> Result<(), TError> {
+        let saved_outer: Vec<TStmt> = self.take_pending();
         let mut cb: OptClosureBody = self.opt_closure_body_prep(body, name)?;
         let defaults: Vec<TExpr> = self.enum_return_values(eidx, &cb.tail, name)?;
         let dpost: Vec<TStmt> = self.take_pending_from(cb.pending_mark);
@@ -86109,6 +100309,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             cb.pre.push(st);
         }
         self.env_restore(cb.env_mark);
+        self.pending = saved_outer;
         if defaults.len() != field_tys.len() {
             return Err(err(format!(
                 "let '{name}': unwrap_or_else-standard passt nicht zu '{}'",
@@ -86167,6 +100368,406 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             k3 += 1;
         }
         Ok(())
+    }
+
+    fn option_custom_payload_vals(
+        &mut self,
+        arg: &crate::ast::Expr,
+        pkind: i32,
+        pid: usize,
+        ctx: &str,
+    ) -> Result<Vec<TExpr>, TError> {
+        if pkind == 1 {
+            return self.composite_values(arg, pid, ctx);
+        }
+        return self.enum_return_values(pid, arg, ctx);
+    }
+
+    fn option_custom_replace_make(
+        &mut self,
+        rbase: u32,
+        sfx: &str,
+        args: &Vec<crate::ast::Expr>,
+        ctx: &str,
+    ) -> Result<OptCustomRes, TError> {
+        let bad: OptCustomRes = OptCustomRes {
+            ok: false,
+            base: 0,
+            elem: Ty::Unit,
+            eidx: 0,
+        };
+        if args.len() != 1 {
+            return Err(err(format!(
+                "{ctx}: option-replace erwartet genau 1 argument"
+            )));
+        }
+        let (pkind, pid, _u) = self.opt_custom_payload_bind(sfx, rbase);
+        if pkind == 0 {
+            return Ok(bad);
+        }
+        let eidx: usize = self.opt_enum_idx(true, sfx, Ty::I32)?;
+        let slots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let arg0: crate::ast::Expr = args[0].clone();
+        let vals: Vec<TExpr> =
+            self.option_custom_payload_vals(&arg0, pkind, pid, ctx)?;
+        if vals.len() + 1 != slots.len() {
+            return Err(err(format!(
+                "{ctx}: option-replace payload passt nicht zu '{sfx}'"
+            )));
+        }
+        let s0: u32 = self.next_slot;
+        self.next_slot += slots.len() as u32;
+        let mut li: usize = 0;
+        while li < slots.len() {
+            let tl: Ty = slots[li];
+            self.locals.push(tl);
+            li += 1;
+        }
+        let mut j: usize = 0;
+        while j < slots.len() {
+            let tj: Ty = slots[j];
+            self.pending.push(TStmt::Assign {
+                slot: s0 + j as u32,
+                value: Box::new(TExpr::FieldGet {
+                    base: rbase + j as u32,
+                    field: 0,
+                    ty: tj,
+                }),
+            });
+            j += 1;
+        }
+        self.pending.push(TStmt::Assign {
+            slot: rbase,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let mut k: usize = 0;
+        while k < vals.len() {
+            let vk: TExpr = vals[k].clone();
+            self.pending.push(TStmt::Assign {
+                slot: rbase + 1 + k as u32,
+                value: Box::new(vk),
+            });
+            k += 1;
+        }
+        Ok(OptCustomRes {
+            ok: true,
+            base: s0,
+            elem: Ty::I32,
+            eidx,
+        })
+    }
+
+    fn option_custom_insert_mut(
+        &mut self,
+        rbase: u32,
+        sfx: &str,
+        args: &Vec<crate::ast::Expr>,
+        ctx: &str,
+    ) -> Result<bool, TError> {
+        if args.len() != 1 {
+            return Err(err("'insert' erwartet genau 1 argument"));
+        }
+        let (pkind, pid, _u) = self.opt_custom_payload_bind(sfx, rbase);
+        if pkind == 0 {
+            return Ok(false);
+        }
+        let arg0: crate::ast::Expr = args[0].clone();
+        let mark: usize = self.pending.len();
+        let vals: Vec<TExpr> =
+            self.option_custom_payload_vals(&arg0, pkind, pid, ctx)?;
+        let pre_e: Vec<TStmt> = self.take_pending_from(mark);
+        for st0 in pre_e.into_iter() {
+            self.pending.push(st0);
+        }
+        if vals.is_empty() {
+            return Err(err(format!("{ctx}: option-insert payload fehlt")));
+        }
+        let t0: u32 = self.next_slot;
+        self.next_slot += vals.len() as u32;
+        let mut ti: usize = 0;
+        while ti < vals.len() {
+            let vt_i: TExpr = vals[ti].clone();
+            let tv: Ty = TExpr::ty_of(&vt_i);
+            self.locals.push(tv);
+            ti += 1;
+        }
+        let mut k: usize = 0;
+        while k < vals.len() {
+            let vk: TExpr = vals[k].clone();
+            self.pending.push(TStmt::Assign {
+                slot: t0 + k as u32,
+                value: Box::new(vk),
+            });
+            k += 1;
+        }
+        self.pending.push(TStmt::Assign {
+            slot: rbase,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let mut k2: usize = 0;
+        while k2 < vals.len() {
+            let vv2: TExpr = vals[k2].clone();
+            let tv2: Ty = TExpr::ty_of(&vv2);
+            self.pending.push(TStmt::Assign {
+                slot: rbase + 1 + k2 as u32,
+                value: Box::new(TExpr::Var {
+                    slot: t0 + k2 as u32,
+                    ty: tv2,
+                }),
+            });
+            k2 += 1;
+        }
+        Ok(true)
+    }
+
+    #[allow(unused_assignments)]
+    fn option_custom_get_or_insert_mut(
+        &mut self,
+        rbase: u32,
+        sfx: &str,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        ctx: &str,
+    ) -> Result<bool, TError> {
+        if method != "get_or_insert" && method != "get_or_insert_with" {
+            return Ok(false);
+        }
+        if args.len() != 1 {
+            return Err(err(format!("'{method}' erwartet genau 1 argument")));
+        }
+        let (pkind, pid, _u) = self.opt_custom_payload_bind(sfx, rbase);
+        if pkind == 0 {
+            return Ok(false);
+        }
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet {
+                base: rbase,
+                field: 0,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        };
+        let arg0: crate::ast::Expr = args[0].clone();
+        let mut vals: Vec<TExpr> = Vec::new();
+        let mut lazy_pre: Vec<TStmt> = Vec::new();
+        if method == "get_or_insert_with" {
+            let cp = closure_parts(&arg0);
+            if !cp.ok || cp.tuple || !cp.params.is_empty() {
+                return Err(err(format!(
+                    "'{method}' erwartet eine closure ohne parameter"
+                )));
+            }
+            let body_e: crate::ast::Expr = self.ast_of(cp.body);
+            let mark: usize = self.pending.len();
+            vals = self.option_custom_payload_vals(&body_e, pkind, pid, ctx)?;
+            lazy_pre = self.take_pending_from(mark);
+        } else {
+            let mark: usize = self.pending.len();
+            vals = self.option_custom_payload_vals(&arg0, pkind, pid, ctx)?;
+            let pre_e: Vec<TStmt> = self.take_pending_from(mark);
+            for st0 in pre_e.into_iter() {
+                self.pending.push(st0);
+            }
+        }
+        let mut tb: Vec<TStmt> = Vec::new();
+        if method == "get_or_insert_with" {
+            for st0 in lazy_pre.into_iter() {
+                tb.push(st0);
+            }
+            tb.push(TStmt::Assign {
+                slot: rbase,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            let mut k: usize = 0;
+            while k < vals.len() {
+                let vk: TExpr = vals[k].clone();
+                tb.push(TStmt::Assign {
+                    slot: rbase + 1 + k as u32,
+                    value: Box::new(vk),
+                });
+                k += 1;
+            }
+        } else {
+            let t0: u32 = self.next_slot;
+            self.next_slot += vals.len() as u32;
+            let mut ti: usize = 0;
+            while ti < vals.len() {
+                let vt_i: TExpr = vals[ti].clone();
+                let tv: Ty = TExpr::ty_of(&vt_i);
+                self.locals.push(tv);
+                ti += 1;
+            }
+            let mut k2: usize = 0;
+            while k2 < vals.len() {
+                let vk2: TExpr = vals[k2].clone();
+                self.pending.push(TStmt::Assign {
+                    slot: t0 + k2 as u32,
+                    value: Box::new(vk2),
+                });
+                k2 += 1;
+            }
+            tb.push(TStmt::Assign {
+                slot: rbase,
+                value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            });
+            let mut k3: usize = 0;
+            while k3 < vals.len() {
+                let vv3: TExpr = vals[k3].clone();
+                let tv3: Ty = TExpr::ty_of(&vv3);
+                tb.push(TStmt::Assign {
+                    slot: rbase + 1 + k3 as u32,
+                    value: Box::new(TExpr::Var {
+                        slot: t0 + k3 as u32,
+                        ty: tv3,
+                    }),
+                });
+                k3 += 1;
+            }
+        }
+        self.pending.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(cond),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: tb,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        Ok(true)
+    }
+
+    fn opt_struct_get_or_insert_vals(
+        &mut self,
+        e: &crate::ast::Expr,
+        sidx: usize,
+        field_tys: &Vec<Ty>,
+        name: &str,
+        out: &mut Vec<TExpr>,
+    ) -> Result<bool, TError> {
+        let mut vname: String = String::new();
+        let mut meth: String = String::new();
+        let mut args0: Vec<crate::ast::Expr> = Vec::new();
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            vname = var.clone();
+            meth = method.clone();
+            args0 = args.clone();
+        }
+        if vname.is_empty() {
+            return Ok(false);
+        }
+        if meth != "get_or_insert" && meth != "get_or_insert_with" && meth != "insert" {
+            return Ok(false);
+        }
+        if !self.is_var_mutable(&vname) {
+            return Err(err(format!(
+                "'{meth}' braucht eine mut-variable ('{vname}')"
+            )));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut hit: bool = false;
+        if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(&vname) {
+            obase = b0;
+            oei = ei0;
+            hit = true;
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let enm: String = self.enum_name_idx(oei);
+        let sname: String = self.struct_name_idx(sidx);
+        let want: String = format!("__opt_{sname}");
+        if enm != want {
+            return Ok(false);
+        }
+        let mut gi_ok: bool =
+            self.option_custom_get_or_insert_mut(obase, &sname, &meth, &args0, name)?;
+        if meth == "insert" {
+            gi_ok = self.option_custom_insert_mut(obase, &sname, &args0, name)?;
+        }
+        if gi_ok {
+            let mut j: usize = 0;
+            while j < field_tys.len() {
+                let tj: Ty = field_tys[j];
+                out.push(TExpr::Var {
+                    slot: obase + 1 + j as u32,
+                    ty: tj,
+                });
+                j += 1;
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn opt_enum_get_or_insert_vals(
+        &mut self,
+        e: &crate::ast::Expr,
+        eidx: usize,
+        field_tys: &Vec<Ty>,
+        name: &str,
+        out: &mut Vec<TExpr>,
+    ) -> Result<bool, TError> {
+        let mut vname: String = String::new();
+        let mut meth: String = String::new();
+        let mut args0: Vec<crate::ast::Expr> = Vec::new();
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            vname = var.clone();
+            meth = method.clone();
+            args0 = args.clone();
+        }
+        if vname.is_empty() {
+            return Ok(false);
+        }
+        if meth != "get_or_insert" && meth != "get_or_insert_with" && meth != "insert" {
+            return Ok(false);
+        }
+        if !self.is_var_mutable(&vname) {
+            return Err(err(format!(
+                "'{meth}' braucht eine mut-variable ('{vname}')"
+            )));
+        }
+        let mut obase: u32 = 0;
+        let mut oei: usize = 0;
+        let mut hit: bool = false;
+        if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(&vname) {
+            obase = b0;
+            oei = ei0;
+            hit = true;
+        }
+        if !hit {
+            return Ok(false);
+        }
+        let enm: String = self.enum_name_idx(oei);
+        let tname: String = self.enum_name_idx(eidx);
+        let want: String = format!("__opt_{tname}");
+        if enm != want {
+            return Ok(false);
+        }
+        let mut gi_ok: bool =
+            self.option_custom_get_or_insert_mut(obase, &tname, &meth, &args0, name)?;
+        if meth == "insert" {
+            gi_ok = self.option_custom_insert_mut(obase, &tname, &args0, name)?;
+        }
+        if gi_ok {
+            let mut j: usize = 0;
+            while j < field_tys.len() {
+                let tj: Ty = field_tys[j];
+                out.push(TExpr::Var {
+                    slot: obase + 1 + j as u32,
+                    ty: tj,
+                });
+                j += 1;
+            }
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn opt_enum_unwrap_vals(
@@ -86745,6 +101346,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             self.env_define_multi(name.clone(), base, field_tys.clone(), *mutable, CompositeId::Struct(sidx));
                             return Ok(TStmt::InitGroup { base, values: uv });
                         }
+                        let mut gi_uv: Vec<TExpr> = Vec::new();
+                        if self.opt_struct_get_or_insert_vals(e, sidx, &field_tys, name, &mut gi_uv)? {
+                            self.env_define_multi(name.clone(), base, field_tys.clone(), *mutable, CompositeId::Struct(sidx));
+                            return Ok(TStmt::InitGroup { base, values: gi_uv });
+                        }
                     }
                     if let Some(e) = init_opt {
                         let (ni_found, values) =
@@ -86762,6 +101368,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         if rq_found {
                             self.env_define_multi(name.clone(), base, field_tys.clone(), *mutable, CompositeId::Struct(sidx));
                             return Ok(TStmt::InitGroup { base, values });
+                        }
+                    }
+                    if let Some(e) = init_opt {
+                        if self.opt_map_or_named_init(e, sidx as u32, base, &field_tys, name)? {
+                            self.env_define_multi(name.clone(), base, field_tys.clone(), *mutable, CompositeId::Struct(sidx));
+                            return Ok(TStmt::Void(Box::new(TExpr::Unit)));
                         }
                     }
                     let mut init_is_call: bool = false;
@@ -86880,6 +101492,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             if self.opt_enum_unwrap_vals(e, eidx, &islots, name, &mut uv_e)? {
                                 return Ok(TStmt::InitGroup { base, values: uv_e });
                             }
+                            let mut gi_ue: Vec<TExpr> = Vec::new();
+                            if self.opt_enum_get_or_insert_vals(e, eidx, &islots, name, &mut gi_ue)? {
+                                return Ok(TStmt::InitGroup { base, values: gi_ue });
+                            }
                         }
                         if let Some(e) = init_opt {
                             let(ni_found, values) = self.named_index_init(
@@ -86899,6 +101515,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                 self.result_question_init(e, Some(&want), name, &mut rq_ok)?;
                             if rq_found {
                                 return Ok(TStmt::InitGroup { base, values });
+                            }
+                        }
+                        if let Some(e) = init_opt {
+                            if self.opt_map_or_named_init(
+                                e,
+                                NAMED_ENUM_BIT | eidx as u32,
+                                base,
+                                &islots,
+                                name,
+                            )? {
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
                             }
                         }
                         if let Some(e) = init_opt {
@@ -91223,10 +105850,18 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     let mut fd_fclo: crate::ast::Expr = crate::ast::Expr::Unreachable;
                     let mut fd_hf: bool = false;
                     let mut fd_last: bool = false;
+                    let mut fd_findmap: bool = false;
+                    let mut fd_fclo_m: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                    let mut fd_hm: bool = false;
+                    let mut fd_mf: bool = false;
                     if let crate::ast::Expr::Chain { recv, method, args } = &**expr {
                         let mut fd_go: bool = false;
                         if method == "find" && args.len() == 1 {
                             fd_go = true;
+                        }
+                        if method == "find_map" && args.len() == 1 {
+                            fd_go = true;
+                            fd_findmap = true;
                         }
                         if method == "last" && args.is_empty() {
                             fd_go = true;
@@ -91236,11 +105871,28 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             let fd_ra: crate::ast::Expr = self.ast_of(*recv);
                             let mut fd_h0: bool = false;
                             let mut fd_f0: crate::ast::Expr = crate::ast::Expr::Unreachable;
-                            let fd_rp: crate::ast::Expr = self.peel_iter_filter(&fd_ra, &mut fd_h0, &mut fd_f0);
+                            let mut fd_hm0: bool = false;
+                            let mut fd_m0: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                            let mut fd_mf0: bool = false;
+                            let mut fd_rp: crate::ast::Expr = crate::ast::Expr::Unreachable;
+                            if method == "find" && !fd_last && !fd_findmap {
+                                let fdx: crate::ast::Expr = self.peel_pos_adapters(
+                                    &fd_ra,
+                                    &mut fd_h0,
+                                    &mut fd_f0,
+                                    &mut fd_hm0,
+                                    &mut fd_m0,
+                                    &mut fd_mf0,
+                                );
+                                fd_rp = fdx;
+                            } else {
+                                let fdy: crate::ast::Expr = self.peel_iter_filter(&fd_ra, &mut fd_h0, &mut fd_f0);
+                                fd_rp = fdy;
+                            }
                             let loc: VecLoc = self.analyze_iter_base(&fd_rp);
                             if loc.ok {
                                 let mut fd_c0: crate::ast::Expr = crate::ast::Expr::Unreachable;
-                                if method == "find" {
+                                if method == "find" || method == "find_map" {
                                     let a0fd: crate::ast::Expr = args[0].clone();
                                     fd_c0 = a0fd;
                                 } else {
@@ -91268,6 +105920,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                 fd_clo = fd_c0;
                                 fd_fclo = fd_f0;
                                 fd_hf = fd_h0;
+                                fd_fclo_m = fd_m0;
+                                fd_hm = fd_hm0;
+                                fd_mf = fd_mf0;
                                 fd_hit = true;
                             }
                         }
@@ -91276,10 +105931,16 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         if binds.len() != 1 || binds[0] == "_" {
                             return Err(err("'if let Some(x) = v.iter().find(..)' braucht eine bindung"));
                         }
-                        if fd_scalar {
+                        if fd_findmap {
+                            return self.check_iflet_find_map(
+                                fd_base, fd_elem, &fd_clo, &binds[0], then_body, else_body,
+                                ret, &fd_fclo, fd_hf,
+                            );
+                        }
+                        if fd_scalar || fd_hm {
                             return self.check_iflet_find_scalar(
                                 fd_base, fd_elem, &fd_clo, &binds[0], then_body, else_body, ret,
-                                &fd_fclo, fd_hf, fd_last,
+                                &fd_fclo, fd_hf, fd_last, &fd_fclo_m, fd_hm, fd_mf,
                             );
                         }
                         return self.check_iflet_find_named(
@@ -91344,6 +106005,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             ppi.last,
                             &ppi.fclo,
                             ppi.has_filter,
+                            &ppi.mclo,
+                            ppi.has_map,
+                            ppi.map_first,
                         );
                     }
                 }
@@ -93356,7 +108020,30 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                     &mut pm_drops,
                                 )?;
                             }
+                            let mut arm_inst_binds: Vec<String> = Vec::new();
+                            if field.is_none() && arm.binds.len() == 1 {
+                                if self.is_inst_opt_var(scrutinee) {
+                                    let bi_n: String = arm.binds[0].clone();
+                                    if bi_n != "_" && self.env_has_single(&bi_n) && self.env_single_ty(&bi_n) == Ty::I64 {
+                                        let bi_m: String = format!("\u{1}inst:{}", bi_n);
+                                        self.env_define(
+                                            bi_m,
+                                            VarEntry::Single {
+                                                idx: 0,
+                                                ty: Ty::I64,
+                                                mutable: false,
+                                                enum_hint: 0,
+                                            },
+                                        );
+                                        arm_inst_binds.push(bi_n);
+                                    }
+                                }
+                            }
                             let mut body = self.check_block(&arm.body, self.ret, false)?;
+                            for bi_n in arm_inst_binds.into_iter() {
+                                let bi_m: String = format!("\u{1}inst:{}", bi_n);
+                                self.env_unbind(&bi_m);
+                            }
                             if bdrop_ok {
                                 let mut bi0: usize = bind_names.len();
                                 while bi0 > 0 {
@@ -94648,6 +109335,58 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         om_hit = true;
                         om_ei = oei;
                         om_base = ob0;
+                    }
+                }
+                if om_hit {
+                    let sfx_st: String = self.opt_custom_opt_suffix(var);
+                    if !sfx_st.is_empty() {
+                        if method == "replace" && args.len() == 1 {
+                            if !self.is_var_mutable(var) {
+                                return Err(err(format!(
+                                    "'replace' braucht eine mut-variable ('{var}')"
+                                )));
+                            }
+                            let rr_st: OptCustomRes =
+                                self.option_custom_replace_make(om_base, &sfx_st, args, "replace")?;
+                            if rr_st.ok {
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                            }
+                        }
+                        if (method == "get_or_insert" || method == "get_or_insert_with")
+                            && args.len() == 1
+                        {
+                            if !self.is_var_mutable(var) {
+                                return Err(err(format!(
+                                    "'{method}' braucht eine mut-variable ('{var}')"
+                                )));
+                            }
+                            let hm_st: bool = self.option_custom_get_or_insert_mut(
+                                om_base,
+                                &sfx_st,
+                                method,
+                                args,
+                                "get_or_insert",
+                            )?;
+                            if hm_st {
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                            }
+                        }
+                        if method == "insert" && args.len() == 1 {
+                            if !self.is_var_mutable(var) {
+                                return Err(err(format!(
+                                    "'insert' braucht eine mut-variable ('{var}')"
+                                )));
+                            }
+                            let ins_st: bool = self.option_custom_insert_mut(
+                                om_base,
+                                &sfx_st,
+                                args,
+                                "insert",
+                            )?;
+                            if ins_st {
+                                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                            }
+                        }
                     }
                 }
                 let mut om_go: bool = false;
@@ -98605,19 +113344,16 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             return String::new();
         }
+        let reqs: Vec<String> = self.trait_all_methods(tr.as_str());
         let mut i2: usize = 0;
-        while i2 < self.tr_req_meta.len() {
-            let t2: String = self.tr_req_meta[i2].tr.clone();
-            if t2 == *tr {
-                let m2eq: String = self.tr_req_meta[i2].m.clone();
-                let m2: String = req_method_name(m2eq.as_str());
-                let full: String = format!("{}::{}", tname, m2);
-                if self.fn_idx_get(&full).is_none() {
-                    return format!(
-                        "typparameter '{tp}' erfüllt bound '{tr}' nicht (typ '{}': methode '{}' fehlt)",
-                        tname, m2
-                    );
-                }
+        while i2 < reqs.len() {
+            let m2: String = reqs[i2].clone();
+            let full: String = format!("{}::{}", tname, m2);
+            if self.fn_idx_get(&full).is_none() {
+                return format!(
+                    "typparameter '{tp}' erfüllt bound '{tr}' nicht (typ '{}': methode '{}' fehlt)",
+                    tname, m2
+                );
             }
             i2 += 1;
         }
@@ -99361,6 +114097,22 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     let _ = args;
                     return Ok(TExpr::Unreachable(Ty::Unit));
                 }
+                if name == "std::process::exit" || name == "process::exit" {
+                    if args.len() != 1 {
+                        return Err(err("'process::exit' erwartet genau 1 argument"));
+                    }
+                    let a0: crate::ast::Expr = args[0].clone();
+                    let av: TExpr = self.infer(&a0, Some(Ty::I32))?;
+                    if TExpr::ty_of(&av) != Ty::I32 {
+                        return Err(err("'process::exit': code muss i32 sein"));
+                    }
+                    self.pending.push(TStmt::Void(Box::new(av)));
+                    let mut ety: Ty = Ty::Unit;
+                    if let Some(et) = _expected {
+                        ety = et;
+                    }
+                    return Ok(TExpr::Unreachable(ety));
+                }
                 if name == "std::panic::take_hook"
                     || name == "panic::take_hook"
                     || name == "core::panic::take_hook"
@@ -99368,12 +114120,47 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     let _ = args;
                     return Ok(TExpr::IntLit(Ty::I32, 0));
                 }
-                if name == "env::set_var"
-                    || name == "env::remove_var"
-                    || name == "std::env::set_var"
-                    || name == "std::env::remove_var"
-                {
-                    return Ok(TExpr::Unreachable(Ty::Unit));
+                if name == "env::set_var" || name == "std::env::set_var" {
+                    if args.len() != 2 {
+                        return Err(err("'env::set_var' erwartet genau 2 argumente (key, wert)"));
+                    }
+                    let k0: crate::ast::Expr = args[0].clone();
+                    let v0: crate::ast::Expr = args[1].clone();
+                    if self.is_str_operand(&k0) {
+                        let _ = self.str_slots(&k0, "env::set_var")?;
+                    } else {
+                        let _ = self.infer(&k0, Some(Ty::Str))?;
+                    }
+                    if self.is_str_operand(&v0) {
+                        let _ = self.str_slots(&v0, "env::set_var")?;
+                    } else {
+                        let _ = self.infer(&v0, Some(Ty::Str))?;
+                    }
+                    return Ok(TExpr::Unit);
+                }
+                if name == "env::remove_var" || name == "std::env::remove_var" {
+                    if args.len() != 1 {
+                        return Err(err("'env::remove_var' erwartet genau 1 argument (key)"));
+                    }
+                    let k0: crate::ast::Expr = args[0].clone();
+                    if self.is_str_operand(&k0) {
+                        let _ = self.str_slots(&k0, "env::remove_var")?;
+                    } else {
+                        let _ = self.infer(&k0, Some(Ty::Str))?;
+                    }
+                    return Ok(TExpr::Unit);
+                }
+                if is_env_set_current_dir_name(name) {
+                    if args.len() != 1 {
+                        return Err(err("'env::set_current_dir' erwartet genau 1 argument"));
+                    }
+                    let a0: crate::ast::Expr = args[0].clone();
+                    if self.is_str_operand(&a0) || self.is_path_expr(&a0) {
+                        let _ = self.str_slots(&a0, "env::set_current_dir")?;
+                    } else {
+                        let _ = self.infer(&a0, Some(Ty::Str))?;
+                    }
+                    return Ok(TExpr::Unit);
                 }
                 if name.starts_with("Duration::") {
                     return self.duration_call(name, args, _expected);
@@ -101884,6 +116671,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     if is_thread_now_name(name) {
                         return Ok(TExpr::IntLit(Ty::I32, 0));
                     }
+                    if name == "std::process::id" || name == "process::id" {
+                        return Ok(TExpr::IntLit(Ty::I32, 1));
+                    }
                 }
                 if (name == "thread::sleep"
                     || name == "std::thread::sleep"
@@ -101899,6 +116689,23 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     && args.len() == 1
                 {
                     return Ok(TExpr::Unreachable(Ty::I32));
+                }
+                if is_thread_avail_parallel_name(name) && args.is_empty() {
+                    return Ok(TExpr::IntLit(Ty::I32, 1));
+                }
+                if (name == "thread::yield_now"
+                    || name == "std::thread::yield_now"
+                    || name == "core::thread::yield_now")
+                    && args.is_empty()
+                {
+                    return Ok(TExpr::Unit);
+                }
+                if (name == "thread::panicking"
+                    || name == "std::thread::panicking"
+                    || name == "core::thread::panicking")
+                    && args.is_empty()
+                {
+                    return Ok(TExpr::BoolLit(false));
                 }
                 let mut is_rd: bool = false;
                 if name == "ptr::read"
@@ -103196,6 +118003,823 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         e.clone()
     }
 
+    fn int_next_power_slot(&mut self, rv: &TExpr, rt: Ty, minv: i64) -> u32 {
+        let rslot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(rt);
+        let yslot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(rt);
+        let shslot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(rt);
+        self.pending.push(TStmt::Assign {
+            slot: rslot,
+            value: Box::new(TExpr::IntLit(rt, 1)),
+        });
+        let mut body: Vec<TStmt> = Vec::new();
+        body.push(TStmt::Assign {
+            slot: yslot,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Sub,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(rv.clone()),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            }),
+        });
+        body.push(TStmt::Assign {
+            slot: shslot,
+            value: Box::new(TExpr::IntLit(rt, 0)),
+        });
+        let mut wb: Vec<TStmt> = Vec::new();
+        wb.push(TStmt::Assign {
+            slot: yslot,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Shr,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Var { slot: yslot, ty: rt }),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            }),
+        });
+        wb.push(TStmt::Assign {
+            slot: shslot,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Var { slot: shslot, ty: rt }),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            }),
+        });
+        body.push(TStmt::While {
+            cond: Box::new(TExpr::Bin {
+                op: BinOp::Gt,
+                ty: Ty::Bool,
+                operand: rt,
+                lhs: Box::new(TExpr::Var { slot: yslot, ty: rt }),
+                rhs: Box::new(TExpr::IntLit(rt, 0)),
+            }),
+            body: wb,
+        });
+        body.push(TStmt::Assign {
+            slot: rslot,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Shl,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::IntLit(rt, 1)),
+                rhs: Box::new(TExpr::Var { slot: shslot, ty: rt }),
+            }),
+        });
+        let inner: TStmt = TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(TExpr::Bin {
+                op: BinOp::Gt,
+                ty: Ty::Bool,
+                operand: rt,
+                lhs: Box::new(rv.clone()),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            }),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: body,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        }));
+        let mut min_then: Vec<TStmt> = Vec::new();
+        min_then.push(TStmt::Assign {
+            slot: rslot,
+            value: Box::new(TExpr::IntLit(rt, minv)),
+        });
+        let mut min_else: Vec<TStmt> = Vec::new();
+        min_else.push(inner);
+        self.pending.push(TStmt::Void(Box::new(TExpr::If {
+            cond: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: rt,
+                lhs: Box::new(rv.clone()),
+                rhs: Box::new(TExpr::IntLit(rt, minv)),
+            }),
+            ty: Ty::Unit,
+            blocks: Box::new(IfPl::One {
+                then_block: min_then,
+                then_val: Box::new(TExpr::Unit),
+                then_has: false,
+                else_block: min_else,
+                else_val: Box::new(TExpr::Unit),
+                else_has: false,
+            }),
+        })));
+        rslot
+    }
+
+    fn int_method_extra(
+        &mut self,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        rv: &TExpr,
+        rt: Ty,
+        has_exp: bool,
+        exp_ty: Ty,
+        out: &mut TExpr,
+    ) -> Result<bool, TError> {
+        let mut bits: i64 = 32;
+        let mut minv: i64 = -2147483648;
+        if rt == Ty::I64 {
+            bits = 64;
+            minv = -9223372036854775807 - 1;
+        }
+        if args.is_empty()
+            && (method == "count_zeros"
+                || method == "leading_ones"
+                || method == "trailing_ones")
+        {
+            if !ty_expected_ok(has_exp, exp_ty, Ty::I32) {
+                return Err(err(format!(
+                    "'{method}' ergibt 'i32', anderer typ erwartet"
+                )));
+            }
+            let vslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let cslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let kslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let fslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I32);
+            self.pending.push(TStmt::Assign {
+                slot: vslot,
+                value: Box::new(rv.clone()),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: cslot,
+                value: Box::new(TExpr::IntLit(rt, 0)),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: fslot,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            let bitv: TExpr = TExpr::Bin {
+                op: BinOp::BitAnd,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Shr,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: vslot, ty: rt }),
+                    rhs: Box::new(TExpr::Var { slot: kslot, ty: rt }),
+                }),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            };
+            let mut wb: Vec<TStmt> = Vec::new();
+            if method == "count_zeros" {
+                self.pending.push(TStmt::Assign {
+                    slot: kslot,
+                    value: Box::new(TExpr::IntLit(rt, 0)),
+                });
+                wb.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: rt }),
+                        rhs: Box::new(TExpr::Bin {
+                            op: BinOp::Sub,
+                            ty: rt,
+                            operand: rt,
+                            lhs: Box::new(TExpr::IntLit(rt, 1)),
+                            rhs: Box::new(bitv.clone()),
+                        }),
+                    }),
+                });
+                wb.push(TStmt::Assign {
+                    slot: kslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: kslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, 1)),
+                    }),
+                });
+                self.pending.push(TStmt::While {
+                    cond: Box::new(TExpr::Bin {
+                        op: BinOp::Lt,
+                        ty: Ty::Bool,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: kslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, bits)),
+                    }),
+                    body: wb,
+                });
+            } else {
+                let leading: bool = method == "leading_ones";
+                let mut start: i64 = 0;
+                let mut lim_op: BinOp = BinOp::Lt;
+                let mut lim_val: i64 = bits;
+                let mut step: i64 = 1;
+                if leading {
+                    start = bits - 1;
+                    lim_op = BinOp::Ge;
+                    lim_val = 0;
+                    step = 0 - 1;
+                }
+                self.pending.push(TStmt::Assign {
+                    slot: kslot,
+                    value: Box::new(TExpr::IntLit(rt, start)),
+                });
+                let mut ft: Vec<TStmt> = Vec::new();
+                ft.push(TStmt::Assign {
+                    slot: fslot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let mut fe: Vec<TStmt> = Vec::new();
+                fe.push(TStmt::Assign {
+                    slot: cslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: cslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, 1)),
+                    }),
+                });
+                wb.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: fslot, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    }),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                            cond: Box::new(TExpr::Bin {
+                                op: BinOp::Eq,
+                                ty: Ty::Bool,
+                                operand: rt,
+                                lhs: Box::new(bitv.clone()),
+                                rhs: Box::new(TExpr::IntLit(rt, 0)),
+                            }),
+                            ty: Ty::Unit,
+                            blocks: Box::new(IfPl::One {
+                                then_block: ft,
+                                then_val: Box::new(TExpr::Unit),
+                                then_has: false,
+                                else_block: fe,
+                                else_val: Box::new(TExpr::Unit),
+                                else_has: false,
+                            }),
+                        }))),
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                wb.push(TStmt::Assign {
+                    slot: kslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: kslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, step)),
+                    }),
+                });
+                self.pending.push(TStmt::While {
+                    cond: Box::new(TExpr::Bin {
+                        op: lim_op,
+                        ty: Ty::Bool,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: kslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, lim_val)),
+                    }),
+                    body: wb,
+                });
+            }
+            let mut res: TExpr = TExpr::Var { slot: cslot, ty: rt };
+            if rt == Ty::I64 {
+                res = TExpr::Cast {
+                    ty: Ty::I32,
+                    expr: Box::new(res),
+                };
+            }
+            *out = res;
+            return Ok(true);
+        }
+        if args.is_empty() && (method == "ilog2" || method == "ilog10") {
+            if !ty_expected_ok(has_exp, exp_ty, Ty::I32) {
+                return Err(err(format!(
+                    "'{method}' ergibt 'i32', anderer typ erwartet"
+                )));
+            }
+            self.pending.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(TExpr::Bin {
+                    op: BinOp::Le,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(rv.clone()),
+                    rhs: Box::new(TExpr::IntLit(rt, 0)),
+                }),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            let vslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let cslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I32);
+            self.pending.push(TStmt::Assign {
+                slot: vslot,
+                value: Box::new(rv.clone()),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: cslot,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+            let mut wb: Vec<TStmt> = Vec::new();
+            wb.push(TStmt::Assign {
+                slot: cslot,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: Ty::I32,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: cslot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                }),
+            });
+            if method == "ilog2" {
+                wb.push(TStmt::Assign {
+                    slot: vslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Shr,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: vslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, 1)),
+                    }),
+                });
+                let cond: TExpr = TExpr::Bin {
+                    op: BinOp::Gt,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: vslot, ty: rt }),
+                    rhs: Box::new(TExpr::IntLit(rt, 1)),
+                };
+                self.pending.push(TStmt::While {
+                    cond: Box::new(cond),
+                    body: wb,
+                });
+            } else {
+                wb.push(TStmt::Assign {
+                    slot: vslot,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Div,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(TExpr::Var { slot: vslot, ty: rt }),
+                        rhs: Box::new(TExpr::IntLit(rt, 10)),
+                    }),
+                });
+                let cond: TExpr = TExpr::Bin {
+                    op: BinOp::Ge,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: vslot, ty: rt }),
+                    rhs: Box::new(TExpr::IntLit(rt, 10)),
+                };
+                self.pending.push(TStmt::While {
+                    cond: Box::new(cond),
+                    body: wb,
+                });
+            }
+            *out = TExpr::Var { slot: cslot, ty: Ty::I32 };
+            return Ok(true);
+        }
+        if args.is_empty() && method == "isqrt" {
+            if !ty_expected_ok(has_exp, exp_ty, rt) {
+                return Err(err(format!(
+                    "'isqrt' ergibt '{}', anderer typ erwartet",
+                    Ty::name(rt)
+                )));
+            }
+            self.pending.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(rv.clone()),
+                    rhs: Box::new(TExpr::IntLit(rt, 0)),
+                }),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            let loslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let hislot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let midslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            self.pending.push(TStmt::Assign {
+                slot: loslot,
+                value: Box::new(TExpr::IntLit(rt, 0)),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: hislot,
+                value: Box::new(rv.clone()),
+            });
+            let diff: TExpr = TExpr::Bin {
+                op: BinOp::Sub,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Var { slot: hislot, ty: rt }),
+                rhs: Box::new(TExpr::Var { slot: loslot, ty: rt }),
+            };
+            let midv: TExpr = TExpr::Bin {
+                op: BinOp::Add,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: loslot, ty: rt }),
+                    rhs: Box::new(TExpr::Bin {
+                        op: BinOp::Div,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(diff.clone()),
+                        rhs: Box::new(TExpr::IntLit(rt, 2)),
+                    }),
+                }),
+                rhs: Box::new(TExpr::Bin {
+                    op: BinOp::Mod,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(diff.clone()),
+                    rhs: Box::new(TExpr::IntLit(rt, 2)),
+                }),
+            };
+            let mut wb: Vec<TStmt> = Vec::new();
+            wb.push(TStmt::Assign {
+                slot: midslot,
+                value: Box::new(midv),
+            });
+            let mut lt_then: Vec<TStmt> = Vec::new();
+            lt_then.push(TStmt::Assign {
+                slot: loslot,
+                value: Box::new(TExpr::Var { slot: midslot, ty: rt }),
+            });
+            let mut lt_else: Vec<TStmt> = Vec::new();
+            lt_else.push(TStmt::Assign {
+                slot: hislot,
+                value: Box::new(TExpr::Bin {
+                    op: BinOp::Sub,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: midslot, ty: rt }),
+                    rhs: Box::new(TExpr::IntLit(rt, 1)),
+                }),
+            });
+            wb.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(TExpr::Bin {
+                    op: BinOp::Le,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: midslot, ty: rt }),
+                    rhs: Box::new(TExpr::Bin {
+                        op: BinOp::Div,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(rv.clone()),
+                        rhs: Box::new(TExpr::Var { slot: midslot, ty: rt }),
+                    }),
+                }),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: lt_then,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: lt_else,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            self.pending.push(TStmt::While {
+                cond: Box::new(TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Var { slot: loslot, ty: rt }),
+                    rhs: Box::new(TExpr::Var { slot: hislot, ty: rt }),
+                }),
+                body: wb,
+            });
+            *out = TExpr::Var { slot: loslot, ty: rt };
+            return Ok(true);
+        }
+        if args.is_empty() && method == "next_power_of_two" {
+            if !ty_expected_ok(has_exp, exp_ty, rt) {
+                return Err(err(format!(
+                    "'next_power_of_two' ergibt '{}', anderer typ erwartet",
+                    Ty::name(rt)
+                )));
+            }
+            let bad: TExpr = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(rv.clone()),
+                    rhs: Box::new(TExpr::IntLit(rt, 0)),
+                }),
+                rhs: Box::new(TExpr::Bin {
+                    op: BinOp::Ne,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(rv.clone()),
+                    rhs: Box::new(TExpr::IntLit(rt, minv)),
+                }),
+            };
+            self.pending.push(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(bad),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block: one_tstmt_vec(TStmt::Void(Box::new(TExpr::Unreachable(Ty::Unit)))),
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            let rslot: u32 = self.int_next_power_slot(rv, rt, minv);
+            *out = TExpr::Var { slot: rslot, ty: rt };
+            return Ok(true);
+        }
+        if args.len() == 1 && method == "midpoint" {
+            if !ty_expected_ok(has_exp, exp_ty, rt) {
+                return Err(err(format!(
+                    "'midpoint' ergibt '{}', anderer typ erwartet",
+                    Ty::name(rt)
+                )));
+            }
+            let a0: crate::ast::Expr = args[0].clone();
+            let av: TExpr = self.infer(&a0, Some(rt))?;
+            if TExpr::ty_of(&av) != rt {
+                return Err(err(format!(
+                    "'midpoint' erwartet ein argument vom typ '{}'",
+                    Ty::name(rt)
+                )));
+            }
+            let aslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            let bslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(rt);
+            self.pending.push(TStmt::Assign {
+                slot: aslot,
+                value: Box::new(rv.clone()),
+            });
+            self.pending.push(TStmt::Assign {
+                slot: bslot,
+                value: Box::new(av),
+            });
+            let ae: TExpr = TExpr::Var { slot: aslot, ty: rt };
+            let be: TExpr = TExpr::Var { slot: bslot, ty: rt };
+            let half: TExpr = TExpr::Bin {
+                op: BinOp::Div,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(ae.clone()),
+                    rhs: Box::new(be.clone()),
+                }),
+                rhs: Box::new(TExpr::IntLit(rt, 2)),
+            };
+            let floor: TExpr = TExpr::Bin {
+                op: BinOp::Add,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::Add,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Bin {
+                        op: BinOp::Shr,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(ae.clone()),
+                        rhs: Box::new(TExpr::IntLit(rt, 1)),
+                    }),
+                    rhs: Box::new(TExpr::Bin {
+                        op: BinOp::Shr,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(be.clone()),
+                        rhs: Box::new(TExpr::IntLit(rt, 1)),
+                    }),
+                }),
+                rhs: Box::new(TExpr::Bin {
+                    op: BinOp::BitAnd,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(TExpr::Bin {
+                        op: BinOp::BitAnd,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(ae.clone()),
+                        rhs: Box::new(be.clone()),
+                    }),
+                    rhs: Box::new(TExpr::IntLit(rt, 1)),
+                }),
+            };
+            let a_neg: TExpr = TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: rt,
+                lhs: Box::new(ae.clone()),
+                rhs: Box::new(TExpr::IntLit(rt, 0)),
+            };
+            let b_neg: TExpr = TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: rt,
+                lhs: Box::new(be.clone()),
+                rhs: Box::new(TExpr::IntLit(rt, 0)),
+            };
+            let not_a: TExpr = TExpr::Unary {
+                op: UnOp::Not,
+                ty: Ty::Bool,
+                expr: Box::new(a_neg.clone()),
+            };
+            let not_b: TExpr = TExpr::Unary {
+                op: UnOp::Not,
+                ty: Ty::Bool,
+                expr: Box::new(b_neg.clone()),
+            };
+            let mixed: TExpr = TExpr::Bin {
+                op: BinOp::Or,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(a_neg.clone()),
+                    rhs: Box::new(not_b),
+                }),
+                rhs: Box::new(TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(not_a),
+                    rhs: Box::new(b_neg.clone()),
+                }),
+            };
+            let both_neg: TExpr = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(a_neg),
+                rhs: Box::new(b_neg),
+            };
+            let odd: TExpr = TExpr::Bin {
+                op: BinOp::BitAnd,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(TExpr::Bin {
+                    op: BinOp::BitXor,
+                    ty: rt,
+                    operand: rt,
+                    lhs: Box::new(ae),
+                    rhs: Box::new(be),
+                }),
+                rhs: Box::new(TExpr::IntLit(rt, 1)),
+            };
+            let neg_res: TExpr = TExpr::Bin {
+                op: BinOp::Add,
+                ty: rt,
+                operand: rt,
+                lhs: Box::new(floor.clone()),
+                rhs: Box::new(odd),
+            };
+            let same: TExpr = TExpr::If {
+                cond: Box::new(both_neg),
+                ty: rt,
+                blocks: Box::new(IfPl::One {
+                    then_block: Vec::new(),
+                    then_val: Box::new(neg_res),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(floor),
+                    else_has: true,
+                }),
+            };
+            *out = TExpr::If {
+                cond: Box::new(mixed),
+                ty: rt,
+                blocks: Box::new(IfPl::One {
+                    then_block: Vec::new(),
+                    then_val: Box::new(half),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(same),
+                    else_has: true,
+                }),
+            };
+            return Ok(true);
+        }
+        if args.len() == 1 && method == "abs_diff" {
+            if !ty_expected_ok(has_exp, exp_ty, rt) {
+                return Err(err(format!(
+                    "'abs_diff' ergibt '{}', anderer typ erwartet",
+                    Ty::name(rt)
+                )));
+            }
+            let a0: crate::ast::Expr = args[0].clone();
+            let av: TExpr = self.infer(&a0, Some(rt))?;
+            if TExpr::ty_of(&av) != rt {
+                return Err(err(format!(
+                    "'abs_diff' erwartet ein argument vom typ '{}'",
+                    Ty::name(rt)
+                )));
+            }
+            *out = TExpr::If {
+                cond: Box::new(TExpr::Bin {
+                    op: BinOp::Ge,
+                    ty: Ty::Bool,
+                    operand: rt,
+                    lhs: Box::new(rv.clone()),
+                    rhs: Box::new(av.clone()),
+                }),
+                ty: rt,
+                blocks: Box::new(IfPl::One {
+                    then_block: Vec::new(),
+                    then_val: Box::new(TExpr::Bin {
+                        op: BinOp::Sub,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(rv.clone()),
+                        rhs: Box::new(av.clone()),
+                    }),
+                    then_has: true,
+                    else_block: Vec::new(),
+                    else_val: Box::new(TExpr::Bin {
+                        op: BinOp::Sub,
+                        ty: rt,
+                        operand: rt,
+                        lhs: Box::new(av),
+                        rhs: Box::new(rv.clone()),
+                    }),
+                    else_has: true,
+                }),
+            };
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     #[allow(unused_assignments)]
     fn infer_methodcall_single(
         &mut self,
@@ -103216,6 +118840,16 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 if let Some(exp) = expected {
                     has_exp = true;
                     exp_ty = exp;
+                }
+                if isi {
+                    let mut imx_ok: bool = false;
+                    let mut imx_out: TExpr = TExpr::Unit;
+                    imx_ok = self.int_method_extra(
+                        method, args, &rv, rt, has_exp, exp_ty, &mut imx_out,
+                    )?;
+                    if imx_ok {
+                        return Ok(imx_out);
+                    }
                 }
                 if isi
                     && rt == Ty::I64
@@ -105354,6 +120988,55 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let e: &crate::ast::Expr = &e_mc;
         if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if method.starts_with("overflowing_") && self.env_has_single(var) {
+                let rt: Ty = self.env_single_ty(var);
+                if rt == Ty::I32 || rt == Ty::I64 {
+                    let opn: String = overflowing_op_name(method, args.len());
+                    if !opn.is_empty() {
+                        let mut sfx: &str = "i32";
+                        if rt == Ty::I64 {
+                            sfx = "i64";
+                        }
+                        let hname: String = format!("__wrs_ovf_{}_{}", opn, sfx);
+                        let hidx_o: Option<u32> = self.fn_idx_get(&hname);
+                        let mut hidx: u32 = 0;
+                        let mut hok: bool = false;
+                        if let Some(h0) = hidx_o {
+                            hidx = h0;
+                            hok = true;
+                        }
+                        if hok {
+                            let abase: u32 = self.env_single_idx(var);
+                            let mut cargs: Vec<TExpr> = Vec::new();
+                            cargs.push(TExpr::Var { slot: abase, ty: rt });
+                            if args.len() == 1 {
+                                let a0: crate::ast::Expr = args[0].clone();
+                                let mut aty: Ty = rt;
+                                if opn == "shl" || opn == "shr" {
+                                    aty = Ty::I32;
+                                }
+                                let av: TExpr = self.infer(&a0, Some(aty))?;
+                                if TExpr::ty_of(&av) != aty {
+                                    return Err(err(format!(
+                                        "'{method}' erwartet ein argument vom typ '{}'",
+                                        Ty::name(aty)
+                                    )));
+                                }
+                                cargs.push(av);
+                            }
+                            let mut rets: Vec<Ty> = Vec::new();
+                            rets.push(rt);
+                            rets.push(Ty::Bool);
+                            return Ok(TExpr::Call {
+                                func: hidx,
+                                rets: rets,
+                                args: cargs,
+                                mut_back: Vec::new(),
+                            });
+                        }
+                    }
+                }
+            }
             if method == "elapsed" && args.is_empty() && self.env_has_single(var) {
                 if self.env_single_ty(var) == Ty::I64 {
                     return Ok(TExpr::IntLit(Ty::I64, 0));
@@ -105772,6 +121455,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             if self.env_has_single(var)
                 && self.env_single_ty(var) == Ty::I64
                 && is_duration_method(method)
+                && (method != "abs_diff" || self.is_dur_var(var))
             {
                 return self.duration_method(var, method, args, expected);
             }
@@ -106412,6 +122096,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             || method == "is_err_and"
                             || method == "unwrap"
                             || method == "unwrap_or"
+                            || method == "unwrap_or_else"
                             || method == "expect")
                     {
                         if method == "is_ok_and" || method == "is_err_and" {
@@ -106466,6 +122151,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         if method == "unwrap_or" && args.len() != 1 {
                             return Err(err("'unwrap_or' erwartet genau 1 argument"));
                         }
+                        if method == "unwrap_or_else" && args.len() != 1 {
+                            return Err(err("'unwrap_or_else' erwartet genau 1 argument"));
+                        }
                         if method == "expect" && args.len() != 1 {
                             return Err(err("'expect' erwartet genau 1 argument"));
                         }
@@ -106473,9 +122161,72 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             return Err(err("'unwrap' erwartet keine argumente"));
                         }
                         let mut else_val: TExpr = TExpr::Unreachable(okt);
+                        let mut else_pre: Vec<TStmt> = Vec::new();
                         if method == "unwrap_or" {
                             let a0c: crate::ast::Expr = args[0].clone();
                             else_val = self.infer(&a0c, Some(okt))?;
+                        }
+                        if method == "unwrap_or_else" {
+                            let clo0: crate::ast::Expr = args[0].clone();
+                            let cp0 = closure_parts(&clo0);
+                            if !cp0.ok || cp0.tuple || cp0.params.len() > 1 {
+                                return Err(err(
+                                    "'unwrap_or_else' erwartet closure mit hoechstens 1 parameter",
+                                ));
+                            }
+                            let mut pnm0: String = String::new();
+                            let mut bound0: bool = false;
+                            if cp0.params.len() == 1 {
+                                pnm0 = cp0.params[0].clone();
+                                if pnm0 != "_" && !pnm0.is_empty() {
+                                    let erp_m: PayloadTy = self.payload_ty_from_name(&er_name);
+                                    let mut ert: Ty = Ty::Unit;
+                                    if let PayloadTy::Scalar(t1) = &erp_m {
+                                        ert = *t1;
+                                    }
+                                    if ert == Ty::Unit {
+                                        return Err(err(format!(
+                                            "'unwrap_or_else' auf Result nur mit skalarem Err unterstuetzt (in fn '{}')",
+                                            self.name
+                                        )));
+                                    }
+                                    let ok_sl: Vec<Ty> =
+                                        payload_slots(&okp_m, &self.structs, &self.enums)?;
+                                    let eslot: u32 = base + 1 + ok_sl.len() as u32;
+                                    self.env_define(
+                                        pnm0.clone(),
+                                        VarEntry::Single {
+                                            idx: eslot,
+                                            ty: ert,
+                                            mutable: false,
+                                            enum_hint: 0,
+                                        },
+                                    );
+                                    bound0 = true;
+                                }
+                            }
+                            let bdy0: crate::ast::Expr = self.ast_of(cp0.body);
+                            let mark0: usize = self.pending.len();
+                            let ev0: TExpr = self.infer(&bdy0, Some(okt))?;
+                            if bound0 {
+                                self.env_unbind(&pnm0);
+                            }
+                            let evty0: Ty = TExpr::ty_of(&ev0);
+                            if evty0 != okt {
+                                return Err(err(format!(
+                                    "'unwrap_or_else'-closure liefert '{}', erwartet '{}'",
+                                    Ty::name(evty0),
+                                    Ty::name(okt)
+                                )));
+                            }
+                            let mut ep0: usize = mark0;
+                            while ep0 < self.pending.len() {
+                                let stp0: TStmt = self.pending[ep0].clone();
+                                else_pre.push(stp0);
+                                ep0 += 1;
+                            }
+                            self.pending.truncate(mark0);
+                            else_val = ev0;
                         }
                         if let Some(exp) = expected {
                             if exp != okt {
@@ -106508,7 +122259,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                     ty: okt,
                                 }),
                                 then_has: true,
-                                else_block: Vec::new(),
+                                else_block: else_pre,
                                 else_val: Box::new(else_val),
                                 else_has: true,
                             }),
@@ -108048,11 +123799,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         let a0: Expr = args[0].clone();
                         let hl: HmLayout = self.hm_layout(vid as usize);
                         let stride: u32 = hl.stride;
-                        let (kp, kl) = self.str_slots(&a0, "insert")?;
-                        let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
-                        elems.push((0, Ty::I32, kp));
-                        elems.push((4, Ty::I32, kl));
-                        let hs: HmScan = self.hm_find(base, vid as usize, &a0)?;
+                        let (kp, kl) = self.hm_key_tv(vid as usize, &a0, "insert")?;
+                        let elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl, &kp, &kl);
+                        let hs: HmScan = self.hm_find_key_tv(
+                            base,
+                            vid as usize,
+                            kp,
+                            kl,
+                        )?;
                         let fnd: u32 = hs.found;
                         let st: Vec<TStmt> = hs.stmts;
                         for x in st.into_iter() {
@@ -108108,12 +123862,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             let hl: HmLayout = self.hm_layout(vid as usize);
                             let stride: u32 = hl.stride;
                             let voff: u32 = hl.voff;
-                            let vs: Vec<Ty> = hl.vslots;
-                            let (kp, kl) = self.str_slots(&a0, "insert")?;
+                            let vs: Vec<Ty> = hl.vslots.clone();
+                            let (kp, kl) = self.hm_key_tv(vid as usize, &a0, "insert")?;
                             let ep: Vec<TStmt> = self.take_pending();
-                            let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
-                            elems.push((0, Ty::I32, kp.clone()));
-                            elems.push((4, Ty::I32, kl.clone()));
+                            let mut elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl, &kp, &kl);
                             let mut store: Vec<TStmt> = Vec::new();
                             let hs: HmScan =
                                 self.hm_find(base, vid as usize, &a0)?;
@@ -109973,12 +125725,478 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
     }
 
+    fn bind_result_payload_var(
+        &mut self,
+        bindname: &str,
+        pty: &PayloadTy,
+        pslots: &Vec<Ty>,
+        bslot: u32,
+    ) -> bool {
+        if bindname.is_empty() || pslots.is_empty() {
+            return false;
+        }
+        let mut named_struct: bool = false;
+        let mut named_enum: bool = false;
+        let mut nid: u32 = 0;
+        if let PayloadTy::Named(nn) = pty {
+            if let Some(id) = self.named_id(nn) {
+                nid = id;
+                if id & NAMED_ENUM_BIT != 0 {
+                    named_enum = true;
+                } else {
+                    named_struct = true;
+                }
+            }
+        }
+        let p0: Ty = pslots[0];
+        if named_struct {
+            self.env_define_multi(
+                bindname.to_string(),
+                bslot,
+                pslots.clone(),
+                false,
+                CompositeId::Struct(nid as usize),
+            );
+            return true;
+        }
+        if named_enum && pslots.len() == 1 {
+            self.env_define(
+                bindname.to_string(),
+                VarEntry::Single {
+                    idx: bslot,
+                    ty: p0,
+                    mutable: false,
+                    enum_hint: 1 + ((nid & !NAMED_ENUM_BIT) as usize),
+                },
+            );
+            return true;
+        }
+        if pslots.len() == 1 {
+            self.env_define(
+                bindname.to_string(),
+                VarEntry::Single {
+                    idx: bslot,
+                    ty: p0,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+            return true;
+        }
+        let mut kind: CompositeId = CompositeId::Str;
+        let mut kind_ok: bool = false;
+        if let PayloadTy::Str = pty {
+            kind = CompositeId::Str;
+            kind_ok = true;
+        }
+        if named_enum {
+            kind = CompositeId::Enum((nid & !NAMED_ENUM_BIT) as usize);
+            kind_ok = true;
+        }
+        if kind_ok {
+            self.env_define_multi(
+                bindname.to_string(),
+                bslot,
+                pslots.clone(),
+                false,
+                kind,
+            );
+            return true;
+        }
+        false
+    }
+
+    fn wrap_guard_if(&self, gv: TExpr, gpre: Vec<TStmt>) -> TExpr {
+        if gpre.is_empty() {
+            return gv;
+        }
+        TExpr::If {
+            cond: Box::new(true_texpr()),
+            ty: Ty::Bool,
+            blocks: Box::new(IfPl::One {
+                then_block: gpre,
+                then_val: Box::new(gv),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::BoolLit(false)),
+                else_has: true,
+            }),
+        }
+    }
+
+    fn infer_matche_result_local(
+        &mut self,
+        scrutinee: &str,
+        recv_base: u32,
+        recv_si: usize,
+        arms: &Vec<MArm>,
+        wild: &Vec<MArm>,
+        expected: Option<Ty>,
+    ) -> Result<TExpr, TError> {
+        let nm: String = self.struct_name_idx(recv_si);
+        let mut ok_name: String = String::new();
+        let mut er_name: String = String::new();
+        if !res_marker_names(&nm, &mut ok_name, &mut er_name) {
+            return Err(err(format!(
+                "match auf Result-lokal: marker '{nm}' ungueltig (fn '{}')",
+                self.name
+            )));
+        }
+        let okp: PayloadTy = self.payload_ty_from_name(&ok_name);
+        let errp: PayloadTy = self.payload_ty_from_name(&er_name);
+        let ok_slots: Vec<Ty> = payload_slots(&okp, &self.structs, &self.enums)?;
+        let err_slots: Vec<Ty> = payload_slots(&errp, &self.structs, &self.enums)?;
+        let mut acc_val: TExpr = TExpr::Unreachable(Ty::Unit);
+        let mut acc_ty: Option<Ty> = None;
+        let mut acc_block: Vec<TStmt> = Vec::new();
+        let mut have_acc: bool = false;
+        let mut have_wild: bool = false;
+        let mut wild_unguarded: i32 = 0;
+        let mut wi: usize = wild.len();
+        while wi > 0 {
+            wi -= 1;
+            let wa: &MArm = &wild[wi];
+            let mut wbind: String = String::new();
+            if wa.binds.len() > 1 {
+                return Err(err(format!(
+                    "match auf Result-lokal: hoechstens eine bindung im _-arm (in fn '{}')",
+                    self.name
+                )));
+            }
+            if wa.binds.len() == 1 {
+                let b0: String = wa.binds[0].clone();
+                if b0 != "_" && !b0.is_empty() {
+                    wbind = b0;
+                }
+            }
+            let mut wdid: bool = false;
+            if !wbind.is_empty() {
+                let rslots: Vec<Ty> = self.struct_slots_idx(recv_si);
+                self.env_define_multi(
+                    wbind.clone(),
+                    recv_base,
+                    rslots,
+                    false,
+                    CompositeId::Struct(recv_si),
+                );
+                wdid = true;
+            }
+            let mut wcond: Option<TExpr> = None;
+            if let Some(g) = &wa.guard {
+                let mark_w: usize = self.pending.len();
+                let mut gvw: TExpr = self.infer(g, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gvw) != Ty::Bool {
+                    return Err(err("match-guard muss bool sein"));
+                }
+                let mut gpre: Vec<TStmt> = Vec::new();
+                let mut giw: usize = mark_w;
+                while giw < self.pending.len() {
+                    let stw: TStmt = self.pending[giw].clone();
+                    gpre.push(stw);
+                    giw += 1;
+                }
+                self.pending.truncate(mark_w);
+                let gvw2: TExpr = self.wrap_guard_if(gvw, gpre);
+                gvw = gvw2;
+                wcond = Some(gvw);
+            } else {
+                wild_unguarded += 1;
+            }
+            let (wb, wv) = self.match_arm_body(&wa.body, &wa.val, scrutinee)?;
+            if wdid {
+                self.env_unbind(&wbind);
+            }
+            let mut wty: Ty = Ty::Unit;
+            let mut wtv: TExpr = TExpr::Unit;
+            let mut wth: bool = false;
+            let mut wdiv: bool = false;
+            if let Some(tv0) = wv {
+                wty = TExpr::ty_of(&tv0);
+                if let TExpr::Unreachable(_) = &tv0 {
+                    wdiv = true;
+                }
+                wtv = tv0;
+                wth = true;
+            } else if is_terminal(&wb) {
+                wdiv = true;
+            } else {
+                let mut wunit: bool = false;
+                if let Some(etw) = expected {
+                    if etw == Ty::Unit {
+                        wunit = true;
+                    }
+                }
+                if let Some(prev) = acc_ty {
+                    if prev == Ty::Unit {
+                        wunit = true;
+                    }
+                }
+                if !wunit {
+                    return Err(err(format!(
+                        "_-arm braucht wert oder muss divergieren (scrut '{}', in fn '{}')",
+                        scrutinee, self.name
+                    )));
+                }
+            }
+            if wdiv {
+                let mut dt: Ty = Ty::Unit;
+                if let Some(prev) = acc_ty {
+                    dt = prev;
+                } else if let Some(etw2) = expected {
+                    dt = etw2;
+                }
+                wty = dt;
+                if wth {
+                    wtv = TExpr::Unreachable(dt);
+                }
+            }
+            if let Some(prev) = acc_ty {
+                if prev != wty {
+                    return Err(err(format!(
+                        "match-zweige unverträglich: '{}' und '{}'",
+                        prev.name(),
+                        wty.name()
+                    )));
+                }
+            } else {
+                acc_ty = Some(wty);
+            }
+            if let Some(cond_w) = wcond {
+                let mut welse: TExpr = TExpr::Unreachable(wty);
+                let mut welseb: Vec<TStmt> = Vec::new();
+                if have_acc {
+                    welse = acc_val;
+                    welseb = acc_block;
+                }
+                acc_val = TExpr::If {
+                    cond: Box::new(cond_w),
+                    ty: wty,
+                    blocks: Box::new(IfPl::One {
+                        then_block: wb,
+                        then_val: Box::new(wtv),
+                        then_has: wth,
+                        else_block: welseb,
+                        else_val: Box::new(welse),
+                        else_has: true,
+                    }),
+                };
+                acc_block = Vec::new();
+                have_acc = true;
+            } else {
+                acc_val = wtv;
+                acc_block = wb;
+                have_acc = true;
+                have_wild = true;
+            }
+        }
+        if wild_unguarded > 1 {
+            return Err(err(format!(
+                "match auf Result-lokal: mehrere unbedingte _-arme (in fn '{}')",
+                self.name
+            )));
+        }
+        let mut cov_ok: bool = false;
+        let mut cov_err: bool = false;
+        let mut i: usize = arms.len();
+        while i > 0 {
+            i -= 1;
+            let arm: &MArm = &arms[i];
+            let mut is_ok_arm: bool = false;
+            if arm.variant == "Ok" {
+                is_ok_arm = true;
+            } else if arm.variant != "Err" {
+                return Err(err(format!(
+                    "match auf Result-lokal: nur Ok/Err/_ unterstuetzt (variante '{}', in fn '{}')",
+                    arm.variant, self.name
+                )));
+            }
+            let want: i64 = if is_ok_arm { 1 } else { 0 };
+            let mut bindname: String = String::new();
+            if arm.binds.len() > 1 {
+                return Err(err(format!(
+                    "match auf Result-lokal: hoechstens eine payload-bindung (in fn '{}')",
+                    self.name
+                )));
+            }
+            if arm.binds.len() == 1 {
+                let b0: String = arm.binds[0].clone();
+                if b0 != "_" && !b0.is_empty() {
+                    bindname = b0;
+                }
+            }
+            let mut pslots: Vec<Ty> = err_slots.clone();
+            let mut bslot: u32 = recv_base + 1 + ok_slots.len() as u32;
+            let mut pty: PayloadTy = errp.clone();
+            if is_ok_arm {
+                pslots = ok_slots.clone();
+                bslot = recv_base + 1;
+                pty = okp.clone();
+            }
+            let mut did_bind: bool = false;
+            if !bindname.is_empty() && !pslots.is_empty() {
+                did_bind = self.bind_result_payload_var(&bindname, &pty, &pslots, bslot);
+            }
+            let mut cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::FieldGet {
+                    base: recv_base,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, want)),
+            };
+            let mut guarded: bool = false;
+            if let Some(g) = &arm.guard {
+                guarded = true;
+                let mark_g: usize = self.pending.len();
+                let mut gv: TExpr = self.infer(g, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gv) != Ty::Bool {
+                    return Err(err("match-guard muss bool sein"));
+                }
+                let mut gpre: Vec<TStmt> = Vec::new();
+                let mut gi: usize = mark_g;
+                while gi < self.pending.len() {
+                    let stg: TStmt = self.pending[gi].clone();
+                    gpre.push(stg);
+                    gi += 1;
+                }
+                self.pending.truncate(mark_g);
+                let gv2: TExpr = self.wrap_guard_if(gv, gpre);
+                gv = gv2;
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(gv),
+                };
+            }
+            if !guarded {
+                if is_ok_arm {
+                    cov_ok = true;
+                } else {
+                    cov_err = true;
+                }
+            }
+            let (tbody, tval) = self.match_arm_body(&arm.body, &arm.val, scrutinee)?;
+            if did_bind {
+                self.env_unbind(&bindname);
+            }
+            let mut aty: Ty = Ty::Unit;
+            let mut tv: TExpr = TExpr::Unit;
+            let mut th: bool = false;
+            let mut div_arm: bool = false;
+            if let Some(v0) = tval {
+                aty = TExpr::ty_of(&v0);
+                if let TExpr::Unreachable(_) = &v0 {
+                    div_arm = true;
+                }
+                tv = v0;
+                th = true;
+            } else if is_terminal(&tbody) {
+                div_arm = true;
+            } else {
+                let mut unit_ok: bool = false;
+                if let Some(et1) = expected {
+                    if et1 == Ty::Unit {
+                        unit_ok = true;
+                    }
+                }
+                if let Some(prev) = acc_ty {
+                    if prev == Ty::Unit {
+                        unit_ok = true;
+                    }
+                }
+                if !unit_ok {
+                    return Err(err(format!(
+                        "arm '{}' braucht wert oder muss divergieren (scrut '{}', in fn '{}')",
+                        arm.variant, scrutinee, self.name
+                    )));
+                }
+            }
+            if div_arm {
+                let mut dt: Ty = Ty::Unit;
+                if let Some(prev) = acc_ty {
+                    dt = prev;
+                } else if let Some(et2) = expected {
+                    dt = et2;
+                }
+                aty = dt;
+                if th {
+                    tv = TExpr::Unreachable(dt);
+                }
+            }
+            if let Some(prev) = acc_ty {
+                if prev != aty {
+                    return Err(err(format!(
+                        "match-zweige unverträglich: '{}' und '{}'",
+                        prev.name(),
+                        aty.name()
+                    )));
+                }
+            } else {
+                acc_ty = Some(aty);
+            }
+            let mut else_val: TExpr = TExpr::Unreachable(aty);
+            let mut else_block: Vec<TStmt> = Vec::new();
+            if have_acc {
+                else_val = acc_val;
+                else_block = acc_block;
+            }
+            let ife: TExpr = TExpr::If {
+                cond: Box::new(cond),
+                ty: aty,
+                blocks: Box::new(IfPl::One {
+                    then_block: tbody,
+                    then_val: Box::new(tv),
+                    then_has: th,
+                    else_block,
+                    else_val: Box::new(else_val),
+                    else_has: true,
+                }),
+            };
+            acc_val = ife;
+            acc_block = Vec::new();
+            have_acc = true;
+        }
+        if !have_acc {
+            return Err(err("leeres match"));
+        }
+        if !have_wild && (!cov_ok || !cov_err) {
+            return Err(err(format!(
+                "match auf Result-lokal: nicht alle varianten (Ok/Err) abgedeckt (in fn '{}')",
+                self.name
+            )));
+        }
+        Ok(acc_val)
+    }
+
     fn infer_matche(
         &mut self,
         e: &crate::ast::Expr,
         expected: Option<Ty>,
     ) -> Result<TExpr, TError> {
         if let crate::ast::Expr::MatchE { scrutinee, field, arms, wild } = e {
+                if field.is_none() {
+                    let mut rbase: u32 = 0;
+                    let mut rsi: usize = 0;
+                    let mut rhave: bool = false;
+                    if let Some((b0, CompositeId::Struct(si0))) = self.env_multi(scrutinee) {
+                        let sn0: String = self.struct_name_idx(si0);
+                        if sn0.starts_with("@res(") {
+                            rbase = b0;
+                            rsi = si0;
+                            rhave = true;
+                        }
+                    }
+                    if rhave {
+                        return self.infer_matche_result_local(
+                            scrutinee, rbase, rsi, arms, wild, expected,
+                        );
+                    }
+                }
                 self.moved_mark();
                 let (base, eidx) = self.match_scrutinee_loc(scrutinee, field, "match-ausdruck")?;
                 let ei_name: String = self.enum_name_idx(eidx);
@@ -111898,6 +128116,15 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
     }
 
     fn str_assign_uses_slots(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "map_or" || method == "map_or_else") && args.len() == 2 {
+                let rc_v: crate::ast::Expr = self.ast_of(*recv);
+                if self.opt_str_map_or_src_ok(&rc_v) {
+                    return true;
+                }
+                return false;
+            }
+        }
         if let crate::ast::Expr::MethodCall { var, method, args } = e {
             let rv: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
             if (method == "map_or" || method == "map_or_else") && args.len() == 2 {
@@ -111953,8 +128180,51 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         false
     }
 
+    fn map_or_result_is_str(&self, method: &str, args: &Vec<crate::ast::Expr>) -> bool {
+        if args.len() != 2 {
+            return false;
+        }
+        if method == "map_or" {
+            let a0: crate::ast::Expr = args[0].clone();
+            if self.str_opt_body_is_str(&a0, "") {
+                return true;
+            }
+            let a1: crate::ast::Expr = args[1].clone();
+            let cp = closure_parts(&a1);
+            if cp.ok && !cp.tuple && cp.params.len() == 1 {
+                let body: crate::ast::Expr = self.ast_of(cp.body);
+                let pn: String = cp.params[0].clone();
+                if self.str_opt_body_is_str(&body, &pn) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        let d0: crate::ast::Expr = args[0].clone();
+        let cp0 = closure_parts(&d0);
+        if cp0.ok && !cp0.tuple && cp0.params.is_empty() {
+            let body0: crate::ast::Expr = self.ast_of(cp0.body);
+            if self.str_opt_body_is_str(&body0, "") {
+                return true;
+            }
+        }
+        let f0: crate::ast::Expr = args[1].clone();
+        let cpf = closure_parts(&f0);
+        if cpf.ok && !cpf.tuple && cpf.params.len() == 1 {
+            let bodyf: crate::ast::Expr = self.ast_of(cpf.body);
+            let pnf: String = cpf.params[0].clone();
+            if self.str_opt_body_is_str(&bodyf, &pnf) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn opt_str_map_or_src_ok(&self, rc: &crate::ast::Expr) -> bool {
         if self.str_opt_source_ok(rc) {
+            return true;
+        }
+        if !self.opt_iter_named_term_typename(rc).is_empty() {
             return true;
         }
         if let crate::ast::Expr::Var(v) = rc {
@@ -111993,6 +128263,20 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         *ok = false;
         if args.len() != 2 {
             return Err(err(format!("'{method}' erwartet genau 2 argumente")));
+        }
+        if !self.opt_iter_named_term_typename(rc).is_empty() {
+            let mut vn: String = String::new();
+            let mut nb: u32 = 0;
+            let mut nei: usize = 0;
+            if !self.opt_iter_named_term_env(rc, ctx, &mut vn, &mut nb, &mut nei)? {
+                return Ok(());
+            }
+            let vrc: crate::ast::Expr = crate::ast::Expr::Var(vn.clone());
+            self.opt_str_map_or_slots(
+                method, &vrc, args, ctx, ok, out_p, out_l,
+            )?;
+            self.env_unbind(&vn);
+            return Ok(());
         }
         let mut is_str_src: bool = self.str_opt_source_ok(rc);
         let mut base: u32 = 0;
@@ -113903,6 +130187,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     || k.starts_with("\u{1}fnp:")
                     || k.starts_with("\u{1}fnpv:")
                     || k.starts_with("\u{1}dur:")
+                    || k.starts_with("\u{1}inst:")
+                    || k.starts_with("\u{1}instopt:")
+                    || k.starts_with("\u{1}stime:")
                     || k.starts_with("\u{1}meta:")
                 {
                     return true;
@@ -114056,6 +130343,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let dmk: String = format!("\u{1}dur:{}", name);
         self.env_unbind(&dmk);
+        let imk: String = format!("\u{1}inst:{}", name);
+        self.env_unbind(&imk);
+        let iomk: String = format!("\u{1}instopt:{}", name);
+        self.env_unbind(&iomk);
+        let stmk: String = format!("\u{1}stime:{}", name);
+        self.env_unbind(&stmk);
         let mmk: String = format!("\u{1}meta:{}", name);
         self.env_unbind(&mmk);
     }
@@ -114190,6 +130483,18 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
             vi5 += 1;
+        }
+        let imk: String = format!("\u{1}inst:{}", name);
+        if let Some(mv7) = self.env_lookup(&imk) {
+            out.push((imk.clone(), mv7));
+        }
+        let iomk: String = format!("\u{1}instopt:{}", name);
+        if let Some(mv7o) = self.env_lookup(&iomk) {
+            out.push((iomk.clone(), mv7o));
+        }
+        let stmk: String = format!("\u{1}stime:{}", name);
+        if let Some(mv8) = self.env_lookup(&stmk) {
+            out.push((stmk.clone(), mv8));
         }
         out
     }
@@ -116940,6 +133245,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         &mut self,
         base: u32,
         payload: Ty,
+        kind: CompositeId,
         arms: &Vec<MatchCallArm>,
         wild: &Vec<MatchCallArm>,
     ) -> Result<TExpr, TError> {
@@ -116953,15 +133259,34 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 _ => {}
             }
             if let Some(bn) = &bindname {
-                self.env_define(
-                    bn.clone(),
-                    VarEntry::Single {
-                        idx: base + 1,
-                        ty: payload,
-                        mutable: false,
-                        enum_hint: 0,
-                    },
-                );
+                if kind == CompositeId::Str {
+                    let mut fsb: Vec<Ty> = Vec::new();
+                    fsb.push(Ty::I32);
+                    fsb.push(Ty::I32);
+                    self.env_define_multi(
+                        bn.clone(),
+                        base + 1,
+                        fsb,
+                        false,
+                        CompositeId::Str,
+                    );
+                } else if let CompositeId::Struct(si) = kind {
+                    let psl: Vec<Ty> = self.struct_slots_idx(si);
+                    self.env_define_elem_param(bn.clone(), base + 1, &psl, kind);
+                } else if let CompositeId::Enum(ei) = kind {
+                    let psl: Vec<Ty> = self.enum_slots_idx(ei);
+                    self.env_define_elem_param(bn.clone(), base + 1, &psl, kind);
+                } else {
+                    self.env_define(
+                        bn.clone(),
+                        VarEntry::Single {
+                            idx: base + 1,
+                            ty: payload,
+                            mutable: false,
+                            enum_hint: 0,
+                        },
+                    );
+                }
             }
             let mut cond: TExpr = true_texpr();
             if let crate::ast::MatchPat::NonePat = &arm.pat {
@@ -116991,6 +133316,15 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 };
             }
             if let crate::ast::MatchPat::SomeLit(lit) = &arm.pat {
+                let mut lit_scalar: bool = false;
+                if let CompositeId::Vec(_) = kind {
+                    lit_scalar = true;
+                }
+                if !lit_scalar {
+                    return Err(err(
+                        "match-aufruf: literalmuster nur für skalare Option-payloads unterstützt",
+                    ));
+                }
                 let lv = self.infer_id(*lit, Some(payload))?;
                 let tagc = TExpr::Bin {
                     op: BinOp::Eq,
@@ -117156,7 +133490,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         out: &mut TExpr,
     ) -> Result<(), TError> {
         *ok_out = false;
-        if !(self.str_chars_next_expr(init) || self.is_scalar_opt_adapter_expr(init)) {
+        if self.is_iter_option_chain_expr(init) {
+            let mut mb: u32 = 0;
+            let mut me: usize = 0;
+            let mut mk: CompositeId = CompositeId::Vec(Ty::I32);
+            if self.iter_find_string_named_temp(init, &mut mb, &mut me, &mut mk)? {
+                let pre: Vec<TStmt> = self.take_pending();
+                let val: TExpr = self.scalar_opt_match_build(mb, Ty::I32, mk, arms, wild)?;
+                for s0 in pre.into_iter() {
+                    self.pending.push(s0);
+                }
+                *ok_out = true;
+                *out = val;
+                return Ok(());
+            }
+        }
+        if !(self.str_chars_next_expr(init)
+            || self.is_scalar_opt_adapter_expr(init)
+            || self.is_duration_checked_expr(init)
+            || self.is_int_checked_expr(init)
+            || self.is_iter_option_chain_expr(init)
+            || self.is_hm_first_scalar_expr(init)
+            || self.opt_iter_chain_is_next(init))
+        {
             return Ok(());
         }
         let mut th: u32 = 0;
@@ -117167,7 +133523,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             return Ok(());
         }
         let pre: Vec<TStmt> = self.take_pending();
-        let val: TExpr = self.scalar_opt_match_build(th, tt, arms, wild)?;
+        let val: TExpr = self.scalar_opt_match_build(th, tt, CompositeId::Vec(tt), arms, wild)?;
         for s0 in pre.into_iter() {
             self.pending.push(s0);
         }
@@ -117737,7 +134093,13 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     self.locals.push(*t);
                 }
                 let pre = self.take_pending();
-                let outv: TExpr = self.scalar_opt_match_build(base, payload, arms, wild)?;
+                let outv: TExpr = self.scalar_opt_match_build(
+                    base,
+                    payload,
+                    CompositeId::Vec(payload),
+                    arms,
+                    wild,
+                )?;
                 for st in pre.into_iter() {
                     self.pending.push(st);
                 }
@@ -117836,6 +134198,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
         }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                if let Some((_b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                    if self.enum_is_opt_string(ei0) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn is_thread_name_expr(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "name" && args.is_empty() {
+                let r0: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Call { name, args: ca } = r0 {
+                    if is_thread_now_name(&name) && ca.is_empty() {
+                        return true;
+                    }
+                }
+            }
+        }
         false
     }
 
@@ -117886,6 +134271,15 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
 
     fn str_opt_chain_src(&self, e: &crate::ast::Expr) -> bool {
         let ec: crate::ast::Expr = e.clone();
+        if self.is_opt_str_var_expr(&ec) {
+            return true;
+        }
+        if self.opt_iter_str_chain_info(&ec) {
+            return true;
+        }
+        if self.is_thread_name_expr(&ec) {
+            return true;
+        }
         if self.is_fsv_lookup_expr(&ec) {
             return true;
         }
@@ -118242,6 +134636,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 return Err(err(format!("{ctx}: option-if braucht else-zweig")));
             }
             return self.str_opt_if_parts(*cond, then_block, else_block, ctx);
+        }
+        if let crate::ast::Expr::MatchE { scrutinee, arms, wild, .. } = e {
+            return self.str_opt_match_parts(scrutinee, arms, wild, ctx);
         }
         if let crate::ast::Expr::OptLit { some, arg } = e {
             if *some {
@@ -118986,6 +135383,13 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         e: &crate::ast::Expr,
         ctx: &str,
     ) -> Result<(TExpr, TExpr, TExpr), TError> {
+        if self.is_thread_name_expr(e) {
+            let e0: crate::ast::Expr = crate::ast::Expr::StrLit {
+                value: String::from("main"),
+            };
+            let (p0, l0) = self.str_slots(&e0, ctx)?;
+            return Ok((TExpr::IntLit(Ty::I32, 1), p0, l0));
+        }
         if self.is_fsv_lookup_expr(e) {
             return self.opt_str_chain_parts_fsv(e, ctx);
         }
@@ -119016,6 +135420,39 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 };
                 return Ok((tgv, ppv, plv));
             }
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "first" || method == "last") && args.is_empty() {
+                let mut vhit2: bool = false;
+                let mut vb2: u32 = 0;
+                if let Some((b0, CompositeId::Enum(ei0))) = self.env_multi(var) {
+                    if self.enum_is_opt_string(ei0) {
+                        vb2 = b0;
+                        vhit2 = true;
+                    }
+                }
+                if vhit2 {
+                    let tgv: TExpr = TExpr::FieldGet {
+                        base: vb2,
+                        field: 0,
+                        ty: Ty::I32,
+                    };
+                    let ppv: TExpr = TExpr::FieldGet {
+                        base: vb2 + 1,
+                        field: 0,
+                        ty: Ty::I32,
+                    };
+                    let plv: TExpr = TExpr::FieldGet {
+                        base: vb2 + 2,
+                        field: 0,
+                        ty: Ty::I32,
+                    };
+                    return Ok((tgv, ppv, plv));
+                }
+            }
+        }
+        if self.opt_iter_str_chain_info(e) {
+            return self.opt_str_iter_chain_parts(e, ctx);
         }
         let mut rc0: crate::ast::Expr = crate::ast::Expr::Unreachable;
         let mut method0: String = String::new();
@@ -122108,6 +138545,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
     }
 
     fn str_find_expr(&self, e: &crate::ast::Expr) -> bool {
+        if self.opt_iter_chain_is_next(e) {
+            return false;
+        }
         let ec: crate::ast::Expr = e.clone();
         if let crate::ast::Expr::MethodCall { var, method, args } = &ec {
             if (method == "find" || method == "rfind") && args.len() == 1 && self.is_str_var(var) {
@@ -122115,7 +138555,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
         }
         if let crate::ast::Expr::Chain { method, args, .. } = &ec {
-            if (method == "find" || method == "rfind") && args.len() == 1 {
+            if (method == "find" || method == "rfind")
+                && args.len() == 1
+                && !self.is_iter_find_expr(&ec)
+            {
                 return true;
             }
         }
@@ -122830,6 +139273,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                                     &ppv.fclo,
                                     ppv.has_filter,
                                     0,
+                                    false,
+                                    &ppv.mclo,
+                                    ppv.has_map,
+                                    ppv.map_first,
                                     false,
                                 )?;
                                 obase = b0p;
@@ -123654,7 +140101,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let voff: u32 = hl.voff;
         let stride: u32 = hl.stride;
-        let (kp, kl) = self.str_slots(key_e, "entry-or_default")?;
+        let (kp, kl) = self.hm_key_tv(vid as usize, key_e, "entry-or_default")?;
         let mut z0: TExpr = TExpr::IntLit(Ty::I32, 0);
         if !vstr {
             let zt: TExpr = zero_texpr(vt);
@@ -123688,7 +140135,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let vt: Ty = vs[0];
         let voff: u32 = hl.voff;
         let stride: u32 = hl.stride;
-        let (kp, kl) = self.str_slots(key_e, "entry-or_insert")?;
+        let (kp, kl) = self.hm_key_tv(vid as usize, key_e, "entry-or_insert")?;
         if !lazy {
             if vstr {
                 let (vp, vl) = self.str_slots(varg, "entry-or_insert")?;
@@ -123945,9 +140392,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 value: Box::new(vexpr1),
             });
         }
-        let mut elems: Vec<(u32, Ty, TExpr)> = Vec::new();
-        elems.push((0, Ty::I32, kp));
-        elems.push((4, Ty::I32, kl));
+        let hl_e: HmLayout = self.hm_layout(vid as usize);
+        let mut elems: Vec<(u32, Ty, TExpr)> = self.hm_key_elems(&hl_e, &kp, &kl);
         if vstr {
             elems.push((voff, Ty::I32, TExpr::Var { slot: out, ty: Ty::I32 }));
             elems.push((voff + 4, Ty::I32, TExpr::Var { slot: out + 1, ty: Ty::I32 }));
@@ -124588,12 +141034,150 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         expected: Option<Ty>,
     ) -> Result<TExpr, TError> {
         use crate::ast::Expr as E;
+        let oi_o: OptIterOut = self.opt_iter_adapters_eval(e, expected)?;
+        if oi_o.hit {
+            let oi_v: TExpr = oi_o.val;
+            return Ok(oi_v);
+        }
         if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "count" && args.is_empty() {
+                let rc_c0: crate::ast::Expr = self.ast_of(*recv);
+                let ov0: String = self.opt_iter_var(&rc_c0);
+                if !ov0.is_empty() {
+                    if let Some(exp) = expected {
+                        if exp != Ty::I32 {
+                            return Err(err(format!(
+                                "'count' ergibt i32, aber '{}' erwartet",
+                                Ty::name(exp)
+                            )));
+                        }
+                    }
+                    let mut cbase: u32 = 0;
+                    if let Some((cb0, CompositeId::Enum(_))) = self.env_multi(&ov0) {
+                        cbase = cb0;
+                    }
+                    return Ok(TExpr::FieldGet {
+                        base: cbase,
+                        field: 0,
+                        ty: Ty::I32,
+                    });
+                }
+            }
+            {
+                let r_early: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Call { name: en, args: ea } = &r_early {
+                    if is_env_set_current_dir_name(en) && ea.len() == 1 {
+                        let a0: crate::ast::Expr = ea[0].clone();
+                        if self.is_str_operand(&a0) || self.is_path_expr(&a0) {
+                            let _ = self.str_slots(&a0, "env::set_current_dir")?;
+                        } else {
+                            let _ = self.infer(&a0, Some(Ty::Str))?;
+                        }
+                        if method == "is_ok" && args.is_empty() {
+                            return Ok(TExpr::BoolLit(true));
+                        }
+                        if method == "is_err" && args.is_empty() {
+                            return Ok(TExpr::BoolLit(false));
+                        }
+                        if method == "unwrap" && args.is_empty() {
+                            return Ok(TExpr::Unit);
+                        }
+                        if method == "expect" && args.len() == 1 {
+                            let m0: crate::ast::Expr = args[0].clone();
+                            if self.is_str_operand(&m0) {
+                                let _ = self.str_slots(&m0, "env::set_current_dir::expect")?;
+                            } else {
+                                let _ = self.infer(&m0, Some(Ty::Str))?;
+                            }
+                            return Ok(TExpr::Unit);
+                        }
+                        if method == "unwrap_or_default" && args.is_empty() {
+                            return Ok(TExpr::Unit);
+                        }
+                        if method == "unwrap_or" && args.len() == 1 {
+                            let d0: crate::ast::Expr = args[0].clone();
+                            let _ = self.infer(&d0, None)?;
+                            return Ok(TExpr::Unit);
+                        }
+                        return Err(err(format!(
+                            "env::set_current_dir: methode '{method}' nicht unterstützt (nur is_ok/is_err/unwrap/expect/unwrap_or/unwrap_or_default)"
+                        )));
+                    }
+                }
+            }
+            {
+                let r_tp: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Call { name: en, args: ea } = &r_tp {
+                    if is_thread_avail_parallel_name(en) && ea.is_empty() {
+                        if method == "is_ok" && args.is_empty() {
+                            return Ok(TExpr::BoolLit(true));
+                        }
+                        if method == "is_err" && args.is_empty() {
+                            return Ok(TExpr::BoolLit(false));
+                        }
+                        if method == "unwrap" && args.is_empty() {
+                            return Ok(TExpr::IntLit(Ty::I32, 1));
+                        }
+                        if method == "expect" && args.len() == 1 {
+                            let m0: crate::ast::Expr = args[0].clone();
+                            if self.is_str_operand(&m0) {
+                                let _ = self.str_slots(&m0, "thread::available_parallelism::expect")?;
+                            } else {
+                                let _ = self.infer(&m0, Some(Ty::Str))?;
+                            }
+                            return Ok(TExpr::IntLit(Ty::I32, 1));
+                        }
+                    }
+                }
+                if method == "get" && args.is_empty() {
+                    if let crate::ast::Expr::Chain { recv: ur, method: um, args: ua } = &r_tp {
+                        if (um == "unwrap" && ua.is_empty()) || (um == "expect" && ua.len() == 1) {
+                            let ur_ast: crate::ast::Expr = self.ast_of(*ur);
+                            if let crate::ast::Expr::Call { name: en, args: ea } = &ur_ast {
+                                if is_thread_avail_parallel_name(en) && ea.is_empty() {
+                                    if um == "expect" {
+                                        let m0: crate::ast::Expr = ua[0].clone();
+                                        if self.is_str_operand(&m0) {
+                                            let _ = self.str_slots(&m0, "thread::available_parallelism::expect")?;
+                                        } else {
+                                            let _ = self.infer(&m0, Some(Ty::Str))?;
+                                        }
+                                    }
+                                    return Ok(TExpr::IntLit(Ty::I32, 1));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if method == "elapsed" && args.is_empty() {
                 return Ok(TExpr::IntLit(Ty::I64, 0));
             }
             if is_option_chain_terminal(method) {
                 let rc_cd: crate::ast::Expr = self.ast_of(*recv);
+                if (method == "is_some_and" || method == "is_none_or") && args.len() == 1 {
+                    let mut itp_ok: bool = false;
+                    let mut itp_base: u32 = 0;
+                    let mut itp_eidx: usize = 0;
+                    let mut itp_kind: CompositeId = CompositeId::Vec(Ty::I32);
+                    if self.is_iter_option_chain_expr(&rc_cd) {
+                        itp_ok = self.iter_find_string_named_temp(
+                            &rc_cd,
+                            &mut itp_base,
+                            &mut itp_eidx,
+                            &mut itp_kind,
+                        )?;
+                    }
+                    if itp_ok {
+                        return self.opt_pred_slots(
+                            itp_base,
+                            CompositeId::Enum(itp_eidx),
+                            method,
+                            args,
+                            expected,
+                        );
+                    }
+                }
                 let mut cd_ok: bool = false;
                 let mut cd_out: TExpr = TExpr::Unit;
                 self.checked_duration_since_chain(
@@ -124770,6 +141354,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 if gp_ok {
                     return Ok(gp_out);
                 }
+                if self.is_iter_option_chain_expr(&rc0) {
+                    let so: ScalarOpt = self.option_scalar_parts(&rc0, method)?;
+                    let eidx: usize = self.opt_enum_idx(false, "", so.ty)?;
+                    return self.opt_pred_slots(so.base, CompositeId::Enum(eidx), method, args, expected);
+                }
                 if self.split_next_last_expr(&rc0) || self.str_opt_chain_src(&rc0) {
                     return self.split_chain_pred_slots(
                         &rc0,
@@ -124861,7 +141450,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
                 if !fr_hit {
                     if let crate::ast::Expr::Chain { recv: frr, method: fm2, args: fa2 } = &rc0 {
-                        if (fm2 == "find" || fm2 == "rfind") && fa2.len() == 1 {
+                        if (fm2 == "find" || fm2 == "rfind")
+                            && fa2.len() == 1
+                            && !self.is_iter_find_expr(&rc0)
+                        {
                             let frt: crate::ast::Expr = self.ast_of(*frr);
                             fr_base = frt;
                             fr_rev = fm2 == "rfind";
@@ -124998,6 +141590,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
             let r0x: crate::ast::Expr = self.ast_of(*recv);
+            let mut tok_ok: bool = false;
+            let mut tok_out: TExpr = TExpr::Unit;
+            self.time_okerr_chain_call(method, args, &r0x, expected, &mut tok_ok, &mut tok_out)?;
+            if tok_ok {
+                return Ok(tok_out);
+            }
             if let crate::ast::Expr::Index { var: iv0, idx: ii0 } = &r0x {
                 let mut vhit: bool = false;
                 let mut vb0: u32 = 0;
@@ -125105,6 +141703,13 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         is_dsu = true;
                     }
                 }
+                if !is_dsu {
+                    if let crate::ast::Expr::Chain { method: dm1, args: da1, .. } = &r0x {
+                        if dm1 == "duration_since" && da1.len() == 1 {
+                            is_dsu = true;
+                        }
+                    }
+                }
             }
             if is_dsu {
                 return self.duration_since_unwrap_call(&r0x);
@@ -125125,6 +141730,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 if dh_ok {
                     return Ok(dh_out);
                 }
+            }
+            let mut el_ok: bool = false;
+            let mut el_out: TExpr = TExpr::Unit;
+            self.elapsed_chain_terminal(method, args, &r0x, expected, &mut el_ok, &mut el_out)?;
+            if el_ok {
+                return Ok(el_out);
             }
             let mut is_elu: bool = false;
             if method == "unwrap" && args.is_empty() {
@@ -125331,7 +141942,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             if args.is_empty() && (method == "is_err" || method == "is_ok") {
                 if let E::Call { name: cn, .. } = &r0x {
-                    if is_env_fn(cn, "current_dir") {
+                    if is_env_fn(cn, "current_dir") || is_env_fn(cn, "current_exe") {
                         return Ok(TExpr::BoolLit(method == "is_ok"));
                     }
                     let mut fi: i32 = -1;
@@ -126001,7 +142612,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             if method == "count" && args.is_empty() {
                 if let crate::ast::Expr::Call { name: en, args: _ } = &envr {
-                    if en == "env::args" || en == "std::env::args" {
+                    if en == "env::args" || en == "std::env::args" || en == "env::args_os" || en == "std::env::args_os" {
                         return Ok(TExpr::IntLit(Ty::I32, 0));
                     }
                 }
@@ -126009,7 +142620,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     if m1 == "skip" && a1.len() == 1 {
                         let r2: crate::ast::Expr = self.ast_of(*r1);
                         if let crate::ast::Expr::Call { name: en2, args: _ } = &r2 {
-                            if en2 == "env::args" || en2 == "std::env::args" {
+                            if en2 == "env::args" || en2 == "std::env::args" || en2 == "env::args_os" || en2 == "std::env::args_os" {
                                 return Ok(TExpr::IntLit(Ty::I32, 0));
                             }
                         }
@@ -126452,6 +143063,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 || method == "count_ones"
                 || method == "leading_zeros"
                 || method == "trailing_zeros"
+                || method == "count_zeros"
+                || method == "leading_ones"
+                || method == "trailing_ones"
+                || method == "ilog2"
+                || method == "ilog10"
+                || method == "isqrt"
+                || method == "next_power_of_two"
+                || method == "midpoint"
                 || method == "rotate_left"
                 || method == "rotate_right"
                 || method == "reverse_bits"
@@ -127387,6 +144006,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     }
                 }
                 if method == "any" || method == "all" || method == "count" {
+                    {
+                        let rasc: crate::ast::Expr = self.ast_of(*recv);
+                        let mut sc_ok: bool = false;
+                        let mut sc_out: TExpr = TExpr::Unit;
+                        if let crate::ast::Expr::Chain { .. } = &rasc {
+                            sc_ok = self.infer_iter_scan_term(&rasc, method, args, &mut sc_out)?;
+                        }
+                        if sc_ok {
+                            return Ok(sc_out);
+                        }
+                    }
                     if method == "count" {
                         let rast: crate::ast::Expr = self.ast_of(*recv);
                         let hpc: HmIter = self.hm_iter_parts(&rast);
@@ -127730,6 +144360,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     }
                 }
                 if method == "fold" {
+                    {
+                        let rastf: crate::ast::Expr = self.ast_of(*recv);
+                        let mut sf_ok: bool = false;
+                        let mut sf_out: TExpr = TExpr::Unit;
+                        if let crate::ast::Expr::Chain { .. } = &rastf {
+                            sf_ok = self.infer_iter_scan_fold(&rastf, args, &mut sf_out)?;
+                        }
+                        if sf_ok {
+                            return Ok(sf_out);
+                        }
+                    }
                     let r2: VecLoc = self.peel_iter_map_loc(*recv);
                     if r2.ok {
                         let hasm: bool = self.is_iter_map_chain(*recv);
@@ -127748,6 +144389,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     let mut ste: TExpr = TExpr::Unit;
                     if self.infer_iter_step_sum(&rast2, "sum", &mut ste)? {
                         return Ok(ste);
+                    }
+                    let mut wks: TExpr = TExpr::Unit;
+                    if self.infer_iter_while_sum_opt(&rast2, &mut wks)? {
+                        return Ok(wks);
+                    }
+                    let mut scs: TExpr = TExpr::Unit;
+                    if self.infer_iter_scan_sum(&rast2, &mut scs)? {
+                        return Ok(scs);
                     }
                     {
                         let mut s_hf: bool = false;
@@ -128409,7 +145058,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                         have_base = true;
                     }
                     if let crate::ast::Expr::Chain { method: pm, args: pa, .. } = &recv_ast_t {
-                        if ((pm == "position" || pm == "rposition") && pa.len() == 1)
+                        let mut itf_hit: bool = false;
+                        if pm == "find" && pa.len() == 1 && self.is_iter_find_expr(&recv_ast_t) {
+                            itf_hit = true;
+                        }
+                        if itf_hit
+                            || ((pm == "position" || pm == "rposition") && pa.len() == 1)
                             || (pm == "filter" && pa.len() == 1)
                             || (pm == "map" && pa.len() == 1)
                             || (pm == "error_len" && pa.is_empty())
@@ -129725,6 +146379,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     return Ok(TExpr::If { cond: Box::new(cond), ty: ft, blocks: Box::new(IfPl::One { then_block: Vec::new(), then_val: Box::new(zero), then_has: true, else_block: Vec::new(), else_val: Box::new(diff), else_has: true }) });
                 }
                 if elem == Ty::Unit {
+                    let ft_sf: Ty = self.structs[sidx].field_tys[fidx];
+                    if fcn.is_empty() && scalar_opt_ty(ft_sf) {
+                        let off_sf: u32 = self.structs[sidx].foff[fidx];
+                        let alias_sf: String =
+                            format!("\u{1}scf{}x{}", base + off_sf, self.env_keys.len());
+                        self.env_define(
+                            alias_sf.clone(),
+                            VarEntry::Single {
+                                idx: base + off_sf,
+                                ty: ft_sf,
+                                mutable: self.is_var_mutable(var),
+                                enum_hint: 0,
+                            },
+                        );
+                        let synth_sf: crate::ast::Expr = crate::ast::Expr::MethodCall {
+                            var: alias_sf.clone(),
+                            method: method.clone(),
+                            args: args.clone(),
+                        };
+                        let te_sf: TExpr = self.infer(&synth_sf, expected)?;
+                        self.env_unbind(&alias_sf);
+                        return Ok(te_sf);
+                    }
                     return Err(err(format!(
                         "methode '{method}' auf '{var}.{field}': feld ist kein Vec"
                     )));
@@ -129949,6 +146626,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         if name == "Duration::MAX" && args.is_empty() {
             return Ok(TExpr::IntLit(Ty::I64, 9223372036854775807));
         }
+        if name == "Duration::default" && args.is_empty() {
+            return Ok(TExpr::IntLit(Ty::I64, 0));
+        }
         if name == "Duration::new" && args.len() == 2 {
             let a0: crate::ast::Expr = args[0].clone();
             let s0: TExpr = self.infer(&a0, Some(Ty::I64))?;
@@ -129983,6 +146663,12 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         if name == "Duration::from_nanos" {
             scale = 1;
+        }
+        if name == "Duration::from_mins" {
+            scale = 60_000_000_000;
+        }
+        if name == "Duration::from_hours" {
+            scale = 3_600_000_000_000;
         }
         if scale > 0 {
             if args.len() != 1 {
@@ -130118,20 +146804,30 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         &mut self,
         r0x: &crate::ast::Expr,
     ) -> Result<TExpr, TError> {
-        let mut dv0: String = String::new();
-        let mut da0: Vec<crate::ast::Expr> = Vec::new();
         if let crate::ast::Expr::MethodCall { var, method, args } = r0x {
             if method == "duration_since" && args.len() == 1 {
-                dv0 = var.clone();
-                da0 = args.clone();
+                let dvx0: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                let da0: Vec<crate::ast::Expr> = args.clone();
+                return self.duration_since_unwrap_call_ex(&dvx0, &da0);
             }
         }
-        if da0.is_empty() {
-            return Err(err("duration_since braucht genau 1 argument"));
+        if let crate::ast::Expr::Chain { recv, method, args } = r0x {
+            if method == "duration_since" && args.len() == 1 {
+                let dvx0: crate::ast::Expr = self.ast_of(*recv);
+                let da0: Vec<crate::ast::Expr> = args.clone();
+                return self.duration_since_unwrap_call_ex(&dvx0, &da0);
+            }
         }
-        let dvx0: crate::ast::Expr = crate::ast::Expr::Var(dv0);
-        let inst0: bool = self.inst_expr_like(&dvx0);
-        let rv0: TExpr = self.systime_i64(&dvx0, "duration_since")?;
+        Err(err("duration_since braucht genau 1 argument"))
+    }
+
+    fn duration_since_unwrap_call_ex(
+        &mut self,
+        dvx0: &crate::ast::Expr,
+        da0: &Vec<crate::ast::Expr>,
+    ) -> Result<TExpr, TError> {
+        let inst0: bool = self.inst_expr_like(dvx0);
+        let rv0: TExpr = self.systime_i64(dvx0, "duration_since")?;
         let dax0: crate::ast::Expr = da0[0].clone();
         let av0: TExpr = self.systime_i64(&dax0, "duration_since")?;
         let pre0: Vec<TStmt> = self.take_pending();
@@ -131087,14 +147783,17 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 d2 = 1_000;
             }
             if d2 == 0 {
-                return Ok(rem);
+                return Ok(TExpr::Cast { ty: Ty::I32, expr: Box::new(rem) });
             }
-            return Ok(TExpr::Bin {
-                op: BinOp::Div,
-                ty: Ty::I64,
-                operand: Ty::I64,
-                lhs: Box::new(rem),
-                rhs: Box::new(TExpr::IntLit(Ty::I64, d2)),
+            return Ok(TExpr::Cast {
+                ty: Ty::I32,
+                expr: Box::new(TExpr::Bin {
+                    op: BinOp::Div,
+                    ty: Ty::I64,
+                    operand: Ty::I64,
+                    lhs: Box::new(rem),
+                    rhs: Box::new(TExpr::IntLit(Ty::I64, d2)),
+                }),
             });
         }
         if method == "as_secs_f64" || method == "as_secs_f32" {
@@ -131555,6 +148254,507 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         } else {
             Err(err("intern: infer_cast"))
         }
+    }
+
+    fn elapsed_chain_terminal(
+        &mut self,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        r0x: &crate::ast::Expr,
+        expected: Option<Ty>,
+        ok: &mut bool,
+        out: &mut TExpr,
+    ) -> Result<(), TError> {
+        let _ = expected;
+        let mut el_stime: bool = false;
+        if let crate::ast::Expr::MethodCall { var: elv0, method: elm0, args: ela0 } = r0x {
+            if elm0 == "elapsed" && ela0.is_empty() {
+                let rv0: crate::ast::Expr = crate::ast::Expr::Var(elv0.clone());
+                if self.stime_expr_like(&rv0) {
+                    el_stime = true;
+                }
+            }
+        }
+        if !el_stime {
+            if let crate::ast::Expr::Chain { recv: elr1, method: elm1, args: ela1 } = r0x {
+                if elm1 == "elapsed" && ela1.is_empty() {
+                    let rv1: crate::ast::Expr = self.ast_of(*elr1);
+                    if self.stime_expr_like(&rv1) {
+                        el_stime = true;
+                    }
+                }
+            }
+        }
+        if !el_stime {
+            return Ok(());
+        }
+        if method == "unwrap" && args.is_empty() {
+            *out = TExpr::IntLit(Ty::I64, 0);
+            *ok = true;
+            return Ok(());
+        }
+        if method == "expect" && args.len() == 1 {
+            let m0: crate::ast::Expr = args[0].clone();
+            if self.is_str_operand(&m0) {
+                let _ = self.str_slots(&m0, "elapsed::expect")?;
+            } else {
+                let _ = self.infer(&m0, Some(Ty::Str))?;
+            }
+            *out = TExpr::IntLit(Ty::I64, 0);
+            *ok = true;
+            return Ok(());
+        }
+        if method == "unwrap_or" && args.len() == 1 {
+            let a0: crate::ast::Expr = args[0].clone();
+            let dv: TExpr = self.infer(&a0, Some(Ty::I64))?;
+            if TExpr::ty_of(&dv) != Ty::I64 {
+                return Err(err("'unwrap_or' erwartet eine Duration"));
+            }
+            *out = TExpr::IntLit(Ty::I64, 0);
+            *ok = true;
+            return Ok(());
+        }
+        if method == "unwrap_or_else" && args.len() == 1 {
+            let pre0: Vec<TStmt> = self.take_pending();
+            let clo: crate::ast::Expr = args[0].clone();
+            let cp = closure_parts(&clo);
+            if !cp.ok || cp.tuple || cp.params.len() > 1 {
+                return Err(err(
+                    "'unwrap_or_else'-closure mit hoechstens 1 parameter erwartet",
+                ));
+            }
+            let mut bound: bool = false;
+            let mut pnm: String = String::new();
+            if cp.params.len() == 1 {
+                pnm = cp.params[0].clone();
+                if pnm != "_" {
+                    let dmy: u32 = self.new_i32_slot();
+                    self.env_define(
+                        pnm.clone(),
+                        VarEntry::Single {
+                            idx: dmy,
+                            ty: Ty::I32,
+                            mutable: false,
+                            enum_hint: 0,
+                        },
+                    );
+                    bound = true;
+                }
+            }
+            let body: crate::ast::Expr = self.ast_of(cp.body);
+            let bv: TExpr = self.infer(&body, Some(Ty::I64))?;
+            if TExpr::ty_of(&bv) != Ty::I64 {
+                return Err(err("'unwrap_or_else' erwartet eine Duration"));
+            }
+            if bound {
+                self.env_unbind(&pnm);
+            }
+            let bpre: Vec<TStmt> = self.take_pending();
+            for s0 in pre0.into_iter() {
+                self.pending.push(s0);
+            }
+            *out = TExpr::If {
+                cond: Box::new(TExpr::BoolLit(true)),
+                ty: Ty::I64,
+                blocks: Box::new(IfPl::One {
+                    then_block: Vec::new(),
+                    then_val: Box::new(TExpr::IntLit(Ty::I64, 0)),
+                    then_has: true,
+                    else_block: bpre,
+                    else_val: Box::new(bv),
+                    else_has: true,
+                }),
+            };
+            *ok = true;
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    fn time_okerr_chain_call(
+        &mut self,
+        method: &str,
+        args: &Vec<crate::ast::Expr>,
+        r0x: &crate::ast::Expr,
+        expected: Option<Ty>,
+        ok: &mut bool,
+        out: &mut TExpr,
+    ) -> Result<(), TError> {
+        if let crate::ast::Expr::Chain { recv: tokr, method: tokm, args: toka } = r0x {
+            if (tokm == "ok" || tokm == "err") && toka.is_empty() {
+                let inner: crate::ast::Expr = self.ast_of(*tokr);
+                if self.stime_result_kind(&inner) != 0 {
+                    let want_ok: bool = tokm == "ok";
+                    let (tb, _te, tei) =
+                        self.stime_result_ok_err_make(&inner, want_ok, "chain")?;
+                    let tslots: Vec<Ty> = self.enum_slots_idx(tei);
+                    let tok_var: String = format!("\u{1}tok{}", tb);
+                    self.env_define_multi(
+                        tok_var.clone(),
+                        tb,
+                        tslots,
+                        false,
+                        CompositeId::Enum(tei),
+                    );
+                    let mc: crate::ast::Expr = crate::ast::Expr::MethodCall {
+                        var: tok_var.clone(),
+                        method: method.to_string(),
+                        args: args.clone(),
+                    };
+                    let rr_tok: TExpr = self.infer_methodcall(&mc, expected)?;
+                    self.env_unbind(&tok_var);
+                    *out = rr_tok;
+                    *ok = true;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn okerr_src_temp(
+        &mut self,
+        init: &crate::ast::Expr,
+        ctx: &str,
+        ok: &mut bool,
+        sb: &mut u32,
+        telem: &mut Ty,
+        eidx: &mut usize,
+    ) -> Result<(), TError> {
+        if let crate::ast::Expr::Chain { recv, method, args } = init {
+            if (method == "ok" || method == "err") && args.is_empty() {
+                let inner: crate::ast::Expr = self.ast_of(*recv);
+                if self.stime_result_kind(&inner) != 0 {
+                    let want_ok: bool = method == "ok";
+                    let (b1, t1, i1) =
+                        self.stime_result_ok_err_make(&inner, want_ok, ctx)?;
+                    *ok = true;
+                    *sb = b1;
+                    *telem = t1;
+                    *eidx = i1;
+                    return Ok(());
+                }
+            }
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = init {
+            if (method == "ok" || method == "err") && args.is_empty() {
+                let mut isres: bool = false;
+                if let Some((_b0, CompositeId::Struct(si0))) = self.env_multi(var) {
+                    if self.struct_name_idx(si0).starts_with("@res(") {
+                        isres = true;
+                    }
+                }
+                if isres {
+                    let want_ok: bool = method == "ok";
+                    let (b1, t1, i1) =
+                        self.res_local_ok_err_make(var, want_ok, ctx)?;
+                    *ok = true;
+                    *sb = b1;
+                    *telem = t1;
+                    *eidx = i1;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn stime_result_kind(&self, inner: &crate::ast::Expr) -> i32 {
+        if let crate::ast::Expr::MethodCall { var, method, args } = inner {
+            if method == "elapsed" && args.is_empty() {
+                let rv: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                if self.stime_expr_like(&rv) {
+                    return 1;
+                }
+            }
+            if method == "duration_since" && args.len() == 1 {
+                let rv: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                if self.stime_expr_like(&rv) {
+                    return 2;
+                }
+            }
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = inner {
+            if method == "elapsed" && args.is_empty() {
+                let rv: crate::ast::Expr = self.ast_of(*recv);
+                if self.stime_expr_like(&rv) {
+                    return 1;
+                }
+            }
+            if method == "duration_since" && args.len() == 1 {
+                let rv: crate::ast::Expr = self.ast_of(*recv);
+                if self.stime_expr_like(&rv) {
+                    return 2;
+                }
+            }
+        }
+        0
+    }
+
+    fn stime_result_ok_err_make(
+        &mut self,
+        inner: &crate::ast::Expr,
+        want_ok: bool,
+        ctx: &str,
+    ) -> Result<(u32, Ty, usize), TError> {
+        let kind: i32 = self.stime_result_kind(inner);
+        if kind == 0 {
+            return Err(err(format!("{ctx}: elapsed/duration_since erwartet")));
+        }
+        let mut recv_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut arg_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        if let crate::ast::Expr::MethodCall { var, method, args } = inner {
+            if method == "elapsed" && args.is_empty() {
+                recv_e = crate::ast::Expr::Var(var.clone());
+            }
+            if method == "duration_since" && args.len() == 1 {
+                recv_e = crate::ast::Expr::Var(var.clone());
+                let ae_m: crate::ast::Expr = args[0].clone();
+                arg_e = ae_m;
+            }
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = inner {
+            if method == "elapsed" && args.is_empty() {
+                let re_c: crate::ast::Expr = self.ast_of(*recv);
+                recv_e = re_c;
+            }
+            if method == "duration_since" && args.len() == 1 {
+                let re_d: crate::ast::Expr = self.ast_of(*recv);
+                recv_e = re_d;
+                let ae_d: crate::ast::Expr = args[0].clone();
+                arg_e = ae_d;
+            }
+        }
+        let rv0: TExpr = self.systime_i64(&recv_e, ctx)?;
+        let mut wtag: i64 = 0;
+        if want_ok {
+            wtag = 1;
+        }
+        let mut tag_v: TExpr = TExpr::IntLit(Ty::I32, wtag);
+        let mut pay_v: TExpr = TExpr::IntLit(Ty::I64, 0);
+        if kind == 2 {
+            let av0: TExpr = self.systime_i64(&arg_e, ctx)?;
+            let rslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I64);
+            self.pending.push(TStmt::Assign {
+                slot: rslot,
+                value: Box::new(rv0),
+            });
+            let aslot: u32 = self.next_slot;
+            self.next_slot += 1;
+            self.locals.push(Ty::I64);
+            self.pending.push(TStmt::Assign {
+                slot: aslot,
+                value: Box::new(av0),
+            });
+            let rv: TExpr = TExpr::Var {
+                slot: rslot,
+                ty: Ty::I64,
+            };
+            let av: TExpr = TExpr::Var {
+                slot: aslot,
+                ty: Ty::I64,
+            };
+            let ge: TExpr = TExpr::Bin {
+                op: BinOp::Ge,
+                ty: Ty::Bool,
+                operand: Ty::I64,
+                lhs: Box::new(rv.clone()),
+                rhs: Box::new(av.clone()),
+            };
+            if want_ok {
+                tag_v = TExpr::If {
+                    cond: Box::new(ge.clone()),
+                    ty: Ty::I32,
+                    blocks: Box::new(IfPl::One {
+                        then_block: Vec::new(),
+                        then_val: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        else_has: true,
+                    }),
+                };
+                pay_v = TExpr::If {
+                    cond: Box::new(ge),
+                    ty: Ty::I64,
+                    blocks: Box::new(IfPl::One {
+                        then_block: Vec::new(),
+                        then_val: Box::new(TExpr::Bin {
+                            op: BinOp::Sub,
+                            ty: Ty::I64,
+                            operand: Ty::I64,
+                            lhs: Box::new(rv),
+                            rhs: Box::new(av),
+                        }),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::IntLit(Ty::I64, 0)),
+                        else_has: true,
+                    }),
+                };
+            } else {
+                tag_v = TExpr::If {
+                    cond: Box::new(ge.clone()),
+                    ty: Ty::I32,
+                    blocks: Box::new(IfPl::One {
+                        then_block: Vec::new(),
+                        then_val: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                        else_has: true,
+                    }),
+                };
+                pay_v = TExpr::If {
+                    cond: Box::new(ge),
+                    ty: Ty::I64,
+                    blocks: Box::new(IfPl::One {
+                        then_block: Vec::new(),
+                        then_val: Box::new(TExpr::IntLit(Ty::I64, 0)),
+                        then_has: true,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Bin {
+                            op: BinOp::Sub,
+                            ty: Ty::I64,
+                            operand: Ty::I64,
+                            lhs: Box::new(av),
+                            rhs: Box::new(rv),
+                        }),
+                        else_has: true,
+                    }),
+                };
+            }
+        }
+        let eidx: usize = self.opt_enum_idx(false, "", Ty::I64)?;
+        let slots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let base: u32 = self.next_slot;
+        self.next_slot += slots.len() as u32;
+        let mut si: usize = 0;
+        while si < slots.len() {
+            let st: Ty = slots[si];
+            self.locals.push(st);
+            si += 1;
+        }
+        self.pending.push(TStmt::Assign {
+            slot: base,
+            value: Box::new(tag_v),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: base + 1,
+            value: Box::new(pay_v),
+        });
+        Ok((base, Ty::I64, eidx))
+    }
+
+    fn res_local_ok_err_make(
+        &mut self,
+        res_var: &str,
+        want_ok: bool,
+        ctx: &str,
+    ) -> Result<(u32, Ty, usize), TError> {
+        let mut rb: u32 = 0;
+        let mut rs: usize = 0;
+        let mut hit: bool = false;
+        if let Some((b0, CompositeId::Struct(si0))) = self.env_multi(res_var) {
+            if self.struct_name_idx(si0).starts_with("@res(") {
+                rb = b0;
+                rs = si0;
+                hit = true;
+            }
+        }
+        if !hit {
+            return Err(err(format!("{ctx}: Result-lokal erwartet")));
+        }
+        let mut oname: String = String::new();
+        let mut ename: String = String::new();
+        if !res_marker_names(&self.struct_name_idx(rs), &mut oname, &mut ename) {
+            return Err(err(format!("{ctx}: Result-lokal ohne payload")));
+        }
+        let mut pn: String = oname.clone();
+        if !want_ok {
+            pn = ename.clone();
+        }
+        let pty: PayloadTy = self.payload_ty_from_name(&pn);
+        let mut pt: Ty = Ty::Unit;
+        if let PayloadTy::Scalar(t0) = &pty {
+            pt = *t0;
+        }
+        if pt == Ty::Unit {
+            return Err(err(format!(
+                "{ctx}: 'ok'/'err' auf Result nur mit skalarem payload unterstuetzt (in fn '{}')",
+                self.name
+            )));
+        }
+        let okp: PayloadTy = self.payload_ty_from_name(&oname);
+        let ok_sl: Vec<Ty> = payload_slots(&okp, &self.structs, &self.enums)?;
+        let mut foff: u32 = 1;
+        if !want_ok {
+            foff = 1 + ok_sl.len() as u32;
+        }
+        let eidx: usize = self.opt_enum_idx(false, "", pt)?;
+        let slots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let base: u32 = self.next_slot;
+        self.next_slot += slots.len() as u32;
+        let mut si: usize = 0;
+        while si < slots.len() {
+            let st: Ty = slots[si];
+            self.locals.push(st);
+            si += 1;
+        }
+        let mut want: i64 = 0;
+        if want_ok {
+            want = 1;
+        }
+        let cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(TExpr::FieldGet {
+                base: rb,
+                field: 0,
+                ty: Ty::I32,
+            }),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, want)),
+        };
+        let tag_v: TExpr = TExpr::If {
+            cond: Box::new(cond.clone()),
+            ty: Ty::I32,
+            blocks: Box::new(IfPl::One {
+                then_block: Vec::new(),
+                then_val: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                else_has: true,
+            }),
+        };
+        let pay_v: TExpr = TExpr::If {
+            cond: Box::new(cond),
+            ty: pt,
+            blocks: Box::new(IfPl::One {
+                then_block: Vec::new(),
+                then_val: Box::new(TExpr::FieldGet {
+                    base: rb + foff,
+                    field: 0,
+                    ty: pt,
+                }),
+                then_has: true,
+                else_block: Vec::new(),
+                else_val: Box::new(zero_texpr(pt)),
+                else_has: true,
+            }),
+        };
+        self.pending.push(TStmt::Assign {
+            slot: base,
+            value: Box::new(tag_v),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: base + 1,
+            value: Box::new(pay_v),
+        });
+        Ok((base, pt, eidx))
     }
 
     fn systime_i64(
@@ -135292,16 +152492,19 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 bd_c = true;
             }
             let body_c: crate::ast::Expr = self.ast_of(cp_c.body);
-            let pred_c: TExpr = self.infer(&body_c, Some(Ty::Bool))?;
-            if bd_c {
-                self.env_unbind(&pn_c);
-            }
+            let mut tail_c: crate::ast::Expr = body_c.clone();
+            let mut blk_mark_c: usize = 0;
+            let has_blk_c: bool =
+                self.opt_closure_tail_block(&body_c, ctx, &mut tail_c, &mut blk_mark_c)?;
+            let pred_c: TExpr = self.infer(&tail_c, Some(Ty::Bool))?;
             if TExpr::ty_of(&pred_c) != Ty::Bool {
+                self.opt_closure_env_done(has_blk_c, blk_mark_c, bd_c, &pn_c);
                 return Err(err(format!(
                     "{ctx}: option-filter-closure muss bool liefern"
                 )));
             }
             let pre_c: Vec<TStmt> = self.take_pending();
+            self.opt_closure_env_done(has_blk_c, blk_mark_c, bd_c, &pn_c);
             let src_slots: Vec<Ty> = self.enum_slots_idx(rei);
             let s0: u32 = self.next_slot;
             self.next_slot += src_slots.len() as u32;
@@ -136166,6 +153369,10 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         ok: &mut bool,
         out: &mut TExpr,
     ) -> Result<(), TError> {
+        self.opt_named_iter_term_consume(method, args, rc_cd, expected, ok, out)?;
+        if *ok {
+            return Ok(());
+        }
         if let crate::ast::Expr::MethodCall { var, method: cm, args: ca } = rc_cd {
             if (cm == "clone" || cm == "to_owned") && ca.is_empty() {
                 let mut is_opt_var: bool = false;
@@ -136526,6 +153733,605 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         })
     }
 
+    fn opt_cond_scalar_body_ok(&self, e: &crate::ast::Expr) -> bool {
+        if let crate::ast::Expr::OptLit { some, arg } = e {
+            if !*some {
+                return true;
+            }
+            if *arg == crate::ast::NO_EXPR {
+                return false;
+            }
+            let a: crate::ast::Expr = self.ast_of(*arg);
+            return self.opt_cond_scalar_value_ok(&a, false);
+        }
+        if let crate::ast::Expr::If { then_block, else_block, else_has, .. } = e {
+            if !*else_has {
+                return false;
+            }
+            let nt: usize = then_block.len();
+            if nt == 0 {
+                return false;
+            }
+            let ne: usize = else_block.len();
+            if ne == 0 {
+                return false;
+            }
+            let last_t: crate::ast::Stmt = then_block[nt - 1].clone();
+            let mut ok_t: bool = false;
+            if let crate::ast::Stmt::Tail { expr } = last_t {
+                let te: crate::ast::Expr = *expr;
+                if !self.opt_cond_scalar_body_ok(&te) {
+                    return false;
+                }
+                ok_t = true;
+            }
+            if !ok_t {
+                return false;
+            }
+            let last_e: crate::ast::Stmt = else_block[ne - 1].clone();
+            if let crate::ast::Stmt::Tail { expr } = last_e {
+                let ee: crate::ast::Expr = *expr;
+                return self.opt_cond_scalar_body_ok(&ee);
+            }
+            return false;
+        }
+        if let crate::ast::Expr::Block { body } = e {
+            let n: usize = body.len();
+            if n == 0 {
+                return false;
+            }
+            let last_b: crate::ast::Stmt = body[n - 1].clone();
+            if let crate::ast::Stmt::Tail { expr } = last_b {
+                let be: crate::ast::Expr = *expr;
+                return self.opt_cond_scalar_body_ok(&be);
+            }
+            return false;
+        }
+        false
+    }
+
+    fn opt_call_scalar_ok(&self, name: &str) -> bool {
+        let mut idx: u32 = 0;
+        let mut found: bool = false;
+        if let Some(ix) = self.fn_idx_get(name) {
+            idx = ix;
+            found = true;
+        }
+        if !found {
+            if let Some(ix2) = self.fn_idx_qualified(name) {
+                idx = ix2;
+                found = true;
+            }
+        }
+        if !found {
+            return false;
+        }
+        let i: usize = idx as usize;
+        if i < self.fn_func_meta.len() && self.fn_func_meta[i].was_async {
+            return false;
+        }
+        let rn: String = self.fn_ret_name_at(i);
+        if !rn.is_empty() {
+            return false;
+        }
+        let rvn: String = self.fn_ret_vec_name_at(i);
+        if !rvn.is_empty() {
+            return false;
+        }
+        if self.fn_ret_vec_elem_at(i) != Ty::Unit {
+            return false;
+        }
+        let ron: String = self.fn_ret_opt_name_at(i);
+        if !ron.is_empty() {
+            return false;
+        }
+        if self.fn_ret_opt_elem_at(i) != Ty::Unit {
+            return false;
+        }
+        if self.fn_ret_str_at(i) {
+            return false;
+        }
+        if self.fn_ret_ok_at(i) != PayloadTy::Unit || self.fn_ret_err_at(i) != PayloadTy::Unit {
+            return false;
+        }
+        let rtup: Vec<Ty> = self.fn_ret_tuple_at(i);
+        if !rtup.is_empty() {
+            return false;
+        }
+        let muts0: Vec<MutSlot> = self.fn_mut_slots_at(i);
+        let mut extra: usize = 0;
+        let mut mi: usize = 0;
+        while mi < muts0.len() {
+            extra += muts0[mi].slots.len();
+            mi += 1;
+        }
+        if i < self.sigs.len() {
+            let se0: SigEntry = self.sigs[i].clone();
+            let mut normal: usize = se0.rets.len();
+            if extra <= normal {
+                normal -= extra;
+            } else {
+                normal = 0;
+            }
+            if normal == 1 {
+                let rt: Ty = ty_at(&se0.rets, 0);
+                return scalar_opt_ty(rt);
+            }
+        }
+        false
+    }
+
+    fn opt_scalar_field_ok(&self, var: &str, field: &str) -> bool {
+        if let Some((_b, CompositeId::Struct(si))) = self.env_multi(var) {
+            if let Some(fi) = self.struct_field_pos_opt(si, field) {
+                let cn: String = self.struct_custom_name(si, fi);
+                if cn == "String" {
+                    return true;
+                }
+                if !cn.is_empty() {
+                    return false;
+                }
+                let ft: Ty = self.structs[si].field_tys[fi];
+                return scalar_opt_ty(ft) || ft == Ty::Str;
+            }
+        }
+        false
+    }
+
+    fn opt_scalar_receiver_ok(&self, e: &crate::ast::Expr) -> bool {
+        match e {
+            crate::ast::Expr::IntLit { .. } => true,
+            crate::ast::Expr::FloatLit { .. } => true,
+            crate::ast::Expr::BoolLit { .. } => true,
+            crate::ast::Expr::StrLit { .. } => true,
+            crate::ast::Expr::Var(v) => self.env_has_single(v) || self.is_str_var(v),
+            crate::ast::Expr::FieldGet { var, field } => {
+                if let Some((_b, CompositeId::Struct(si))) = self.env_multi(var) {
+                    if let Some(fi) = self.struct_field_pos_opt(si, field) {
+                        let cn: String = self.struct_custom_name(si, fi);
+                        if cn == "String" {
+                            return true;
+                        }
+                        if !cn.is_empty() {
+                            return false;
+                        }
+                        let ft: Ty = self.structs[si].field_tys[fi];
+                        return scalar_opt_ty(ft) || ft == Ty::Str;
+                    }
+                }
+                false
+            }
+            crate::ast::Expr::Call { name, .. } => {
+                return self.opt_call_scalar_ok(name);
+            }
+            crate::ast::Expr::MethodCall { var, .. } => {
+                return self.env_has_single(var) || self.is_str_var(var);
+            }
+            crate::ast::Expr::FieldMethodCall { var, field, .. } => {
+                return self.opt_scalar_field_ok(var, field);
+            }
+            crate::ast::Expr::Chain { recv, .. } => {
+                let r: crate::ast::Expr = self.ast_of(*recv);
+                return self.opt_scalar_receiver_ok(&r);
+            }
+            _ => false,
+        }
+    }
+
+    fn opt_cond_scalar_value_ok(&self, e: &crate::ast::Expr, in_arith: bool) -> bool {
+        match e {
+            crate::ast::Expr::IntLit { .. } => true,
+            crate::ast::Expr::FloatLit { .. } => true,
+            crate::ast::Expr::BoolLit { .. } => true,
+            crate::ast::Expr::Var(v) => {
+                if self.env_has_single(v) {
+                    return true;
+                }
+                if let Some((_b0v, _k0v)) = self.env_multi(v) {
+                    return false;
+                }
+                in_arith
+            }
+            crate::ast::Expr::FieldGet { var, field } => {
+                if let Some((_b, CompositeId::Struct(si))) = self.env_multi(var) {
+                    if let Some(fi) = self.struct_field_pos_opt(si, field) {
+                        let cn: String = self.struct_custom_name(si, fi);
+                        if !cn.is_empty() {
+                            return false;
+                        }
+                        let ft: Ty = self.structs[si].field_tys[fi];
+                        return scalar_opt_ty(ft);
+                    }
+                }
+                false
+            }
+            crate::ast::Expr::Call { name, .. } => {
+                return self.opt_call_scalar_ok(name);
+            }
+            crate::ast::Expr::MethodCall { var, .. } => {
+                return self.env_has_single(var) || self.is_str_var(var);
+            }
+            crate::ast::Expr::FieldMethodCall { var, field, .. } => {
+                return self.opt_scalar_field_ok(var, field);
+            }
+            crate::ast::Expr::Chain { recv, .. } => {
+                let r: crate::ast::Expr = self.ast_of(*recv);
+                return self.opt_scalar_receiver_ok(&r);
+            }
+            crate::ast::Expr::Binary { lhs, rhs, .. } => {
+                let le: crate::ast::Expr = self.ast_of(*lhs);
+                let re: crate::ast::Expr = self.ast_of(*rhs);
+                return self.opt_cond_scalar_value_ok(&le, true)
+                    && self.opt_cond_scalar_value_ok(&re, true);
+            }
+            crate::ast::Expr::Unary { expr, .. } => {
+                let ie: crate::ast::Expr = self.ast_of(*expr);
+                return self.opt_cond_scalar_value_ok(&ie, true);
+            }
+            crate::ast::Expr::Cast { expr, .. } => {
+                let ce: crate::ast::Expr = self.ast_of(*expr);
+                return self.opt_cond_scalar_value_ok(&ce, true);
+            }
+            _ => false,
+        }
+    }
+
+    fn opt_match_value_scalar_ty(
+        &mut self,
+        e: &crate::ast::Expr,
+        out_have: &mut bool,
+        out_ty: &mut Ty,
+    ) -> Result<bool, TError> {
+        *out_have = false;
+        *out_ty = Ty::Unit;
+        if let crate::ast::Expr::OptLit { some, arg } = e {
+            if !*some {
+                return Ok(true);
+            }
+            if *arg == crate::ast::NO_EXPR {
+                return Ok(false);
+            }
+            let a_e: crate::ast::Expr = self.ast_of(*arg);
+            if !self.opt_cond_scalar_value_ok(&a_e, false) {
+                return Ok(false);
+            }
+            let v: TExpr = self.infer(&a_e, None)?;
+            let t0: Ty = TExpr::ty_of(&v);
+            if !scalar_opt_ty(t0) {
+                return Ok(false);
+            }
+            *out_have = true;
+            *out_ty = t0;
+            return Ok(true);
+        }
+        if let crate::ast::Expr::If {
+            cond,
+            then_block,
+            else_block,
+            else_has,
+        } = e
+        {
+            if !*else_has {
+                return Ok(false);
+            }
+            let nt: usize = then_block.len();
+            let ne: usize = else_block.len();
+            if nt == 0 || ne == 0 {
+                return Ok(false);
+            }
+            let c_chk: TExpr = self.infer_id(*cond, Some(Ty::Bool))?;
+            if TExpr::ty_of(&c_chk) != Ty::Bool {
+                return Ok(false);
+            }
+            let last_t: crate::ast::Stmt = then_block[nt - 1].clone();
+            let mut t_tail: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut have_t: bool = false;
+            if let crate::ast::Stmt::Tail { expr } = last_t {
+                t_tail = *expr;
+                have_t = true;
+            }
+            if !have_t {
+                return Ok(false);
+            }
+            let last_e: crate::ast::Stmt = else_block[ne - 1].clone();
+            let mut e_tail: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut have_e: bool = false;
+            if let crate::ast::Stmt::Tail { expr } = last_e {
+                e_tail = *expr;
+                have_e = true;
+            }
+            if !have_e {
+                return Ok(false);
+            }
+            let tmark: usize = self.env_mark();
+            let mut ti: usize = 0;
+            while ti + 1 < nt {
+                let st_i: crate::ast::Stmt = then_block[ti].clone();
+                let _tv: Vec<TStmt> = self.check_stmt(&st_i, self.ret)?;
+                ti += 1;
+            }
+            let mut th: bool = false;
+            let mut tt: Ty = Ty::Unit;
+            let tok: bool = self.opt_match_value_scalar_ty(&t_tail, &mut th, &mut tt)?;
+            self.env_restore(tmark);
+            if !tok {
+                return Ok(false);
+            }
+            let emark: usize = self.env_mark();
+            let mut ei: usize = 0;
+            while ei + 1 < ne {
+                let st_e: crate::ast::Stmt = else_block[ei].clone();
+                let _ev: Vec<TStmt> = self.check_stmt(&st_e, self.ret)?;
+                ei += 1;
+            }
+            let mut eh: bool = false;
+            let mut et: Ty = Ty::Unit;
+            let eok: bool = self.opt_match_value_scalar_ty(&e_tail, &mut eh, &mut et)?;
+            self.env_restore(emark);
+            if !eok {
+                return Ok(false);
+            }
+            if th && eh {
+                if tt != et {
+                    return Err(err(format!(
+                        "option-if-zweige haben verschiedene typen ('{}' vs '{}')",
+                        Ty::name(tt),
+                        Ty::name(et)
+                    )));
+                }
+                *out_have = true;
+                *out_ty = tt;
+            } else if th {
+                *out_have = true;
+                *out_ty = tt;
+            } else if eh {
+                *out_have = true;
+                *out_ty = et;
+            }
+            return Ok(true);
+        }
+        if let crate::ast::Expr::Block { body } = e {
+            let n: usize = body.len();
+            if n == 0 {
+                return Ok(false);
+            }
+            let last_b: crate::ast::Stmt = body[n - 1].clone();
+            let mut b_tail: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut have_bt: bool = false;
+            if let crate::ast::Stmt::Tail { expr } = last_b {
+                b_tail = *expr;
+                have_bt = true;
+            }
+            if !have_bt {
+                return Ok(false);
+            }
+            let mark_b: usize = self.env_mark();
+            let mut bi: usize = 0;
+            while bi + 1 < n {
+                let st_b: crate::ast::Stmt = body[bi].clone();
+                let _bv: Vec<TStmt> = self.check_stmt(&st_b, self.ret)?;
+                bi += 1;
+            }
+            let ok_b: bool = self.opt_match_value_scalar_ty(&b_tail, out_have, out_ty)?;
+            self.env_restore(mark_b);
+            return Ok(ok_b);
+        }
+        if let crate::ast::Expr::Var(v) = e {
+            if let Some((_b0, CompositeId::Enum(ei0))) = self.env_multi(v) {
+                let enm: String = self.enum_name_idx(ei0);
+                if enm.starts_with("__opt_") {
+                    let slots0: Vec<Ty> = self.enum_slots_idx(ei0);
+                    if slots0.len() == 2 {
+                        let pty0: Ty = ty_at(&slots0, 1);
+                        if scalar_opt_ty(pty0) {
+                            *out_have = true;
+                            *out_ty = pty0;
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+            return Ok(false);
+        }
+        Ok(false)
+    }
+
+    fn opt_match_cond_scalar_ty(
+        &mut self,
+        pn: &str,
+        sfx: &str,
+        args: &Vec<crate::ast::Expr>,
+        out_ty: &mut Ty,
+    ) -> Result<bool, TError> {
+        *out_ty = Ty::Unit;
+        if args.len() != 1 {
+            return Ok(false);
+        }
+        let clo0: crate::ast::Expr = args[0].clone();
+        let cp = closure_parts(&clo0);
+        if !cp.ok || cp.tuple || cp.params.len() != 1 {
+            return Ok(false);
+        }
+        let body_e: crate::ast::Expr = self.ast_of(cp.body);
+        let mut scr: String = String::new();
+        let mut arms0: Vec<crate::ast::MArm> = Vec::new();
+        let mut wild0: Vec<crate::ast::MArm> = Vec::new();
+        let mut is_match: bool = false;
+        if let crate::ast::Expr::MatchE { scrutinee, field, arms, wild } = &body_e {
+            if field.is_some() {
+                return Ok(false);
+            }
+            scr = scrutinee.clone();
+            arms0 = arms.clone();
+            wild0 = wild.clone();
+            is_match = true;
+        }
+        if !is_match {
+            return Ok(false);
+        }
+        if scr != pn {
+            return Ok(false);
+        }
+        let (pkind, pid, _u) = self.opt_custom_payload_bind(sfx, 0);
+        if pkind != 2 {
+            return Ok(false);
+        }
+        let info: EnumInfo = self.enums[pid].clone();
+        let mut all_arms: Vec<crate::ast::MArm> = arms0;
+        let mut wi: usize = 0;
+        while wi < wild0.len() {
+            let w0: crate::ast::MArm = wild0[wi].clone();
+            all_arms.push(w0);
+            wi += 1;
+        }
+        let pmark: usize = self.pending.len();
+        let emark: usize = self.env_mark();
+        let mut found_ty: Ty = Ty::Unit;
+        let mut have_ty: bool = false;
+        let mut ok_all: bool = true;
+        let mut ai: usize = 0;
+        while ai < all_arms.len() {
+            let arm: crate::ast::MArm = all_arms[ai].clone();
+            let mut arm_names: Vec<String> = Vec::new();
+            if !arm.variant.is_empty() {
+                let vidx_opt: Option<usize> = variant_pos_of(&info, &arm.variant);
+                let mut vidx: usize = 0;
+                let mut vok: bool = false;
+                if let Some(v0) = vidx_opt {
+                    vidx = v0;
+                    vok = true;
+                }
+                if !vok {
+                    ok_all = false;
+                    break;
+                }
+                let ptys: Vec<Ty> = self.enum_variant_payloads_at(pid, vidx);
+                let mut binds_ordered: Vec<String> = arm.binds.clone();
+                let fnames5: Vec<String> = self.enum_named_row(pid, vidx);
+                if !fnames5.is_empty() {
+                    binds_ordered = Vec::new();
+                    let mut nbi5: usize = 0;
+                    while nbi5 < fnames5.len() {
+                        let nm5: String = fnames5[nbi5].clone();
+                        let mut found5 = String::from("_");
+                        if let Some(fb5) = pattern_bind_for(&arm.binds, &nm5) {
+                            found5 = fb5;
+                        }
+                        binds_ordered.push(found5);
+                        nbi5 += 1;
+                    }
+                } else if arm.binds.len() != ptys.len() {
+                    ok_all = false;
+                    break;
+                }
+                let mut bi: usize = 0;
+                while bi < binds_ordered.len() {
+                    let bn: String = binds_ordered[bi].clone();
+                    if bn == "_" {
+                        bi += 1;
+                        continue;
+                    }
+                    let cn_rn: String = self.enum_payload_custom_name(pid, vidx, bi);
+                    if cn_rn.is_empty() {
+                        let slot: u32 = self.next_slot;
+                        self.next_slot += 1;
+                        let ty: Ty = ty_at(&ptys, bi);
+                        self.locals.push(ty);
+                        self.env_define(
+                            bn.clone(),
+                            VarEntry::Single {
+                                idx: slot,
+                                ty,
+                                mutable: false,
+                                enum_hint: 0,
+                            },
+                        );
+                        arm_names.push(bn);
+                    } else if cn_rn == "String" {
+                        let slot: u32 = self.next_slot;
+                        self.next_slot += 2;
+                        self.locals.push(Ty::I32);
+                        self.locals.push(Ty::I32);
+                        self.env_define_multi(
+                            bn.clone(),
+                            slot,
+                            vec![Ty::I32, Ty::I32],
+                            false,
+                            CompositeId::Str,
+                        );
+                        arm_names.push(bn);
+                    } else {
+                        let ty_slots: Vec<Ty> = self.named_slot_tys(&cn_rn)?;
+                        let ns: u32 = ty_slots.len() as u32;
+                        let slot: u32 = self.next_slot;
+                        self.next_slot += ns;
+                        let mut ti: usize = 0;
+                        while ti < ty_slots.len() {
+                            let t0: Ty = ty_slots[ti];
+                            self.locals.push(t0);
+                            ti += 1;
+                        }
+                        let _ = self.define_payload_bind(&bn, slot, &cn_rn)?;
+                        arm_names.push(bn);
+                    }
+                    bi += 1;
+                }
+            }
+            let mut arm_ok: bool = true;
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let ge: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&ge) != Ty::Bool {
+                    arm_ok = false;
+                }
+            }
+            if arm_ok && !arm.body.is_empty() {
+                let mut bj: usize = 0;
+                while bj < arm.body.len() {
+                    let sb: crate::ast::Stmt = arm.body[bj].clone();
+                    let _bv: Vec<TStmt> = self.check_stmt(&sb, self.ret)?;
+                    bj += 1;
+                }
+            }
+            let mut av_owned2: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut have_av2: bool = false;
+            if let Some(av0) = &arm.val {
+                av_owned2 = av0.clone();
+                have_av2 = true;
+            }
+            if arm_ok && have_av2 {
+                let mut av_have: bool = false;
+                let mut av_ty: Ty = Ty::Unit;
+                let okv: bool =
+                    self.opt_match_value_scalar_ty(&av_owned2, &mut av_have, &mut av_ty)?;
+                if !okv {
+                    arm_ok = false;
+                } else if av_have {
+                    if have_ty && found_ty != av_ty {
+                        arm_ok = false;
+                    } else {
+                        found_ty = av_ty;
+                        have_ty = true;
+                    }
+                }
+            }
+            self.pending.truncate(pmark);
+            self.env_restore(emark);
+            if !arm_ok {
+                ok_all = false;
+                break;
+            }
+            ai += 1;
+        }
+        self.pending.truncate(pmark);
+        self.env_restore(emark);
+        if !ok_all || !have_ty {
+            return Ok(false);
+        }
+        *out_ty = found_ty;
+        Ok(true)
+    }
+
     fn opt_and_then_cond_make(
         &mut self,
         rbase: u32,
@@ -136559,6 +154365,54 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn opt_named_value_kind_name(&self, e: &crate::ast::Expr) -> String {
+        if let crate::ast::Expr::Var(v) = e {
+            return self.opt_named_var_kind_name(v);
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = e {
+            if (method == "clone" || method == "to_owned") && args.is_empty() {
+                return self.opt_named_var_kind_name(var);
+            }
+            return String::new();
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if (method == "clone" || method == "to_owned") && args.is_empty() {
+                let rc: crate::ast::Expr = self.ast_of(*recv);
+                if let crate::ast::Expr::Var(v0) = &rc {
+                    return self.opt_named_var_kind_name(v0);
+                }
+            }
+        }
+        String::new()
+    }
+
+    fn opt_ad_probe_named_sfx(&mut self, e: &crate::ast::Expr) -> Result<String, TError> {
+        let mut sfx: String = String::new();
+        if !self.opt_ad_src_ok(e) {
+            return Ok(sfx);
+        }
+        let pm: usize = self.pending.len();
+        let em: usize = self.env_mark();
+        let ns: u32 = self.next_slot;
+        let ll: usize = self.locals.len();
+        let ev: OptAdEval = self.opt_ad_eval(e, "let")?;
+        let en: String = self.enum_name_idx(ev.eidx);
+        if en.starts_with("__opt_") {
+            let s0: String = en[6..].to_string();
+            if self.struct_pos_by_name(s0.clone()).is_some()
+                || self.enum_pos_by_name(s0.clone()).is_some()
+            {
+                sfx = s0;
+            }
+        }
+        self.opt_ad_cleanup(&ev.temps);
+        self.pending.truncate(pm);
+        self.env_restore(em);
+        self.next_slot = ns;
+        self.locals.truncate(ll);
+        Ok(sfx)
+    }
+
     fn option_custom_closure_make(
         &mut self,
         rbase: u32,
@@ -136721,6 +154575,101 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 _ => {}
             }
             if cond_body {
+                let mut mt_is_match: bool = false;
+                if let crate::ast::Expr::MatchE { .. } = &body_e {
+                    mt_is_match = true;
+                }
+                if mt_is_match {
+                    let mut mt_ty: Ty = Ty::Unit;
+                    let mt_hit: bool =
+                        self.opt_match_cond_scalar_ty(&pn, sfx, args, &mut mt_ty)?;
+                    if mt_hit {
+                        let sc_ty_m: Ty = mt_ty;
+                        if bound_p {
+                            self.env_unbind(&pn);
+                        }
+                        let s0_m: u32 = self.next_slot;
+                        self.next_slot += 2;
+                        self.locals.push(Ty::I32);
+                        self.locals.push(sc_ty_m);
+                        let slot_tys_m: Vec<Ty> = vec![Ty::I32, sc_ty_m];
+                        let hit_m: bool = self.opt_and_then_cond_body(
+                            rbase,
+                            sfx,
+                            args,
+                            s0_m,
+                            &slot_tys_m,
+                            sc_ty_m,
+                            "",
+                            ctx,
+                        )?;
+                        if hit_m {
+                            let eidx_m: usize = self.opt_enum_idx(false, "", sc_ty_m)?;
+                            return Ok(OptCustomRes {
+                                ok: true,
+                                base: s0_m,
+                                elem: sc_ty_m,
+                                eidx: eidx_m,
+                            });
+                        }
+                    }
+                }
+                let pmark_sc: usize = self.pending.len();
+                let emark_sc: usize = self.env_mark();
+                let mut sc_tag: u32 = 0;
+                let mut sc_val: u32 = 0;
+                let mut sc_ty: Ty = Ty::Unit;
+                let mut hit_sc: bool = false;
+                let try_sc: bool = self.opt_cond_scalar_body_ok(&body_e);
+                if try_sc {
+                    let h: bool = self.opt_materialize_scalar(
+                        &body_e,
+                        None,
+                        &mut sc_tag,
+                        &mut sc_val,
+                        &mut sc_ty,
+                    )?;
+                    if h && scalar_opt_ty(sc_ty) {
+                        hit_sc = true;
+                    }
+                }
+                if hit_sc {
+                    let sc_pre: Vec<TStmt> = self.take_pending_from(pmark_sc);
+                    self.env_restore(emark_sc);
+                    if bound_p {
+                        self.env_unbind(&pn);
+                    }
+                    let cond_sc: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::FieldGet {
+                            base: rbase,
+                            field: 0,
+                            ty: Ty::I32,
+                        }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    };
+                    let mut eb_sc: Vec<TStmt> = Vec::new();
+                    eb_sc.push(TStmt::Assign {
+                        slot: sc_tag,
+                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    });
+                    eb_sc.push(TStmt::Assign {
+                        slot: sc_val,
+                        value: Box::new(zero_texpr(sc_ty)),
+                    });
+                    self.pending.push(tx_ifelse_void(cond_sc, sc_pre, eb_sc));
+                    let eidx_sc: usize = self.opt_enum_idx(false, "", sc_ty)?;
+                    return Ok(OptCustomRes {
+                        ok: true,
+                        base: sc_tag,
+                        elem: sc_ty,
+                        eidx: eidx_sc,
+                    });
+                }
+                self.pending.truncate(pmark_sc);
+                self.env_restore(emark_sc);
                 if bound_p {
                     self.env_unbind(&pn);
                 }
@@ -136773,6 +154722,26 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 let vals_l2: Vec<TExpr> = self.enum_return_values(eidx_l, &arg_e, ctx)?;
                 self.opt_closure_env_done(has_blk, blk_mark, bound_p, &pn);
                 return self.opt_custom_lit_some_res(rbase, ename, vals_l2, ctx);
+            }
+            let arg_nm: String = self.opt_named_value_kind_name(&arg_e);
+            if !arg_nm.is_empty() {
+                let mut aid: u32 = 0;
+                let mut aok: bool = false;
+                if let Some(si_a) = self.struct_pos_by_name(arg_nm.clone()) {
+                    aid = si_a as u32;
+                    aok = true;
+                }
+                if !aok {
+                    if let Some(ei_a) = self.enum_pos_by_name(arg_nm.clone()) {
+                        aid = NAMED_ENUM_BIT | ei_a as u32;
+                        aok = true;
+                    }
+                }
+                if aok {
+                    let vals_an: Vec<TExpr> = self.named_value_slots(&arg_e, aid, ctx)?;
+                    self.opt_closure_env_done(has_blk, blk_mark, bound_p, &pn);
+                    return self.opt_custom_lit_some_res(rbase, &arg_nm, vals_an, ctx);
+                }
             }
             if self.is_str_operand(&arg_e) {
                 let (bp, bl) = self.str_slots(&arg_e, ctx)?;
@@ -136983,6 +154952,26 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             let vals_l2: Vec<TExpr> = self.enum_return_values(eidx_l, &bd_v, ctx)?;
             self.opt_closure_env_done(has_blk, blk_mark, bound_p, &pn);
             return self.opt_custom_lit_some_res(rbase, ename, vals_l2, ctx);
+        }
+        let bd_nm: String = self.opt_named_value_kind_name(&bd_v);
+        if !bd_nm.is_empty() {
+            let mut bid: u32 = 0;
+            let mut bok: bool = false;
+            if let Some(si_b) = self.struct_pos_by_name(bd_nm.clone()) {
+                bid = si_b as u32;
+                bok = true;
+            }
+            if !bok {
+                if let Some(ei_b) = self.enum_pos_by_name(bd_nm.clone()) {
+                    bid = NAMED_ENUM_BIT | ei_b as u32;
+                    bok = true;
+                }
+            }
+            if bok {
+                let vals_bn: Vec<TExpr> = self.named_value_slots(&bd_v, bid, ctx)?;
+                self.opt_closure_env_done(has_blk, blk_mark, bound_p, &pn);
+                return self.opt_custom_lit_some_res(rbase, &bd_nm, vals_bn, ctx);
+            }
         }
         let v: TExpr = self.infer(&bd_v, None)?;
         let mty: Ty = TExpr::ty_of(&v);
@@ -137451,6 +155440,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 let rv_a: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
                 return self.check_let_opt(name, mutable, elem, opt_name, Some(&rv_a));
             }
+            if (method == "first" || method == "last") && args.is_empty() {
+                if let Some((_b1, CompositeId::Enum(ei1))) = self.env_multi(var) {
+                    if self.enum_name_idx(ei1).starts_with("__opt_") {
+                        let rv_a: crate::ast::Expr = crate::ast::Expr::Var(var.clone());
+                        return self.check_let_opt(name, mutable, elem, opt_name, Some(&rv_a));
+                    }
+                }
+            }
         }
         if let Some(crate::ast::Expr::Chain { recv, method, args }) = init_opt {
             if method == "zip" && args.len() == 1 {
@@ -137477,6 +155474,25 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             self.locals.push(*t);
         }
         self.env_define_multi(name.to_string(), base, info.slots.clone(), mutable, CompositeId::Enum(eidx));
+        if let Some(i0m) = init_opt {
+            if let crate::ast::Expr::MethodCall { var: mv, method: mm, args: ma } = i0m {
+                if (mm == "checked_add" || mm == "checked_sub") && ma.len() == 1 {
+                    let rv0: crate::ast::Expr = crate::ast::Expr::Var(mv.clone());
+                    if self.inst_expr_like(&rv0) {
+                        let imk: String = format!("\u{1}instopt:{}", name);
+                        self.env_define(
+                            imk,
+                            VarEntry::Single {
+                                idx: base,
+                                ty: Ty::I64,
+                                mutable: false,
+                                enum_hint: 0,
+                            },
+                        );
+                    }
+                }
+            }
+        }
         let mut init_holder: crate::ast::Expr = crate::ast::Expr::Var(String::new());
         let mut have_init: bool = false;
         if let Some(i0) = init_opt {
@@ -137487,6 +155503,42 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let init: &crate::ast::Expr = &init_holder;
         if !have_init {
             return Err(err(format!("let '{name}': Option braucht ein init")));
+        }
+        if let crate::ast::Expr::MethodCall { var, method, args } = init {
+            if method == "replace" && args.len() == 1 {
+                let sfx_rp2: String = self.opt_custom_opt_suffix(var);
+                if !sfx_rp2.is_empty() {
+                    if !self.is_var_mutable(var) {
+                        return Err(err(format!(
+                            "'replace' braucht eine mut-variable ('{var}')"
+                        )));
+                    }
+                    let mut rbase_o2: Option<u32> = None;
+                    if let Some((rb0, CompositeId::Enum(_))) = self.env_multi(var) {
+                        rbase_o2 = Some(rb0);
+                    }
+                    if let Some(rb2) = rbase_o2 {
+                        let rr_rp2: OptCustomRes =
+                            self.option_custom_replace_make(rb2, &sfx_rp2, args, "let-option")?;
+                        if rr_rp2.ok {
+                            let mut cj: usize = 0;
+                            while cj < info.slots.len() {
+                                let tcj: Ty = info.slots[cj];
+                                self.pending.push(TStmt::Assign {
+                                    slot: base + cj as u32,
+                                    value: Box::new(TExpr::FieldGet {
+                                        base: rr_rp2.base + cj as u32,
+                                        field: 0,
+                                        ty: tcj,
+                                    }),
+                                });
+                                cj += 1;
+                            }
+                            return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                        }
+                    }
+                }
+            }
         }
         if !is_named && elem == Ty::I64 {
             let mut cds_hit: bool = false;
@@ -137616,6 +155668,32 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             self.opt_ad_cleanup(&ev.temps);
             return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+        }
+        if is_named {
+            let mut nt_tag: u32 = 0;
+            let mut nt_base: u32 = 0;
+            if self.opt_iter_named_term_temp(
+                init, opt_name, "let-option", &mut nt_tag, &mut nt_base,
+            )? {
+                let mut nt_j: usize = 0;
+                while nt_j < info.slots.len() {
+                    let nt_ty: Ty = info.slots[nt_j];
+                    let nt_val: TExpr = if nt_j == 0 {
+                        TExpr::Var { slot: nt_tag, ty: Ty::I32 }
+                    } else {
+                        TExpr::Var {
+                            slot: nt_base + (nt_j as u32 - 1),
+                            ty: nt_ty,
+                        }
+                    };
+                    self.pending.push(TStmt::Assign {
+                        slot: base + nt_j as u32,
+                        value: Box::new(nt_val),
+                    });
+                    nt_j += 1;
+                }
+                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+            }
         }
         if is_named {
             let tlist: Vec<(Ty, String)> = parse_opt_tuple(opt_name);
@@ -137809,7 +155887,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             if ea_hit {
                 let rc0: crate::ast::Expr = self.ast_of(*recv);
                 if let crate::ast::Expr::Call { name: en, args: ca } = &rc0 {
-                    if (en == "env::args" || en == "std::env::args") && ca.is_empty() {
+                    if (en == "env::args" || en == "std::env::args" || en == "env::args_os" || en == "std::env::args_os") && ca.is_empty() {
                         if elem != Ty::Str {
                             return Err(err(format!(
                                 "let '{name}': env::args liefert Option<String>"
@@ -138018,6 +156096,41 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
         }
+        if !is_named {
+            let mut oe_ok: bool = false;
+            let mut oe_sb: u32 = 0;
+            let mut oe_te: Ty = Ty::Unit;
+            let mut oe_ei: usize = 0;
+            self.okerr_src_temp(
+                init,
+                "let-option",
+                &mut oe_ok,
+                &mut oe_sb,
+                &mut oe_te,
+                &mut oe_ei,
+            )?;
+            if oe_ok {
+                if oe_te != elem {
+                    return Err(err(format!(
+                        "let '{name}': Option-payload passt nicht zur annotation"
+                    )));
+                }
+                let mut j: u32 = 0;
+                while j < info.slots.len() as u32 {
+                    let stj: Ty = info.slots[j as usize];
+                    self.pending.push(TStmt::Assign {
+                        slot: base + j,
+                        value: Box::new(TExpr::FieldGet {
+                            base: oe_sb + j,
+                            field: 0,
+                            ty: stj,
+                        }),
+                    });
+                    j += 1;
+                }
+                return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+            }
+        }
         if let crate::ast::Expr::MethodCall { var: tv, method: tm, args: ta } = init {
             if tm == "take" && ta.is_empty() {
                 if !self.is_var_mutable(tv) {
@@ -138130,6 +156243,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         let mut pos_hit: bool = false;
         let mut filt_hit: bool = false;
+        let mut find_hit: bool = false;
         let mut tr_hit: bool = false;
         if let crate::ast::Expr::FieldMethodCall { var: lv_var, field: lv_field, method: lv_m, args: lv_a } = init {
             if self.field_is_scalar_vec_lookup(lv_var, lv_field, lv_m, lv_a) {
@@ -138142,6 +156256,28 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             if (lc_m == "copied" || lc_m == "cloned") && lc_a.is_empty() {
                 tr_hit = true;
+            }
+            if (lc_m == "next" || lc_m == "last" || lc_m == "min" || lc_m == "max")
+                && lc_a.is_empty()
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    tr_hit = true;
+                }
+            }
+            if (lc_m == "find" || lc_m == "position" || lc_m == "rposition" || lc_m == "find_map")
+                && lc_a.len() == 1
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    tr_hit = true;
+                }
+            }
+            if (lc_m == "min_by" || lc_m == "max_by"
+                || lc_m == "min_by_key" || lc_m == "max_by_key")
+                && lc_a.len() == 1
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    tr_hit = true;
+                }
             }
         }
         if let crate::ast::Expr::MethodCall { method: pc_m, args: pc_a, .. } = init {
@@ -138177,9 +156313,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 || pm == "checked_sub"
                 || pm == "checked_mul"
                 || pm == "checked_div"
-                || pm == "checked_rem")
+                || pm == "checked_rem"
+                || pm == "checked_shl"
+                || pm == "checked_shr")
                 && pa.len() == 1
             {
+                tr_hit = true;
+            }
+            if pm == "checked_next_power_of_two" && pa.is_empty() {
                 tr_hit = true;
             }
             if (pm == "map" || pm == "and_then") && pa.len() == 1 {
@@ -138189,7 +156330,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
         }
-        if let crate::ast::Expr::Chain { method: pm, args: pa, .. } = init {
+        if let crate::ast::Expr::Chain { recv, method: pm, args: pa } = init {
             if (pm == "position" || pm == "rposition") && pa.len() == 1 {
                 pos_hit = true;
             }
@@ -138198,6 +156339,23 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             }
             if pm == "error_len" && pa.is_empty() {
                 pos_hit = true;
+            }
+            if pm == "find" && pa.len() == 1 && self.is_iter_find_expr(init) {
+                find_hit = true;
+            }
+            if (pm == "checked_add"
+                || pm == "checked_sub"
+                || pm == "checked_mul"
+                || pm == "checked_div")
+                && pa.len() == 1
+            {
+                let rc_chk: crate::ast::Expr = self.ast_of(*recv);
+                if self.dur_expr_like(&rc_chk) {
+                    tr_hit = true;
+                }
+            }
+            if pm == "checked_next_power_of_two" && pa.is_empty() {
+                tr_hit = true;
             }
         }
         if let crate::ast::Expr::MethodCall { method: pm, args: pa, .. } = init {
@@ -138211,6 +156369,13 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             let mut vt: Ty = Ty::Unit;
             let hit0: bool = self.opt_method_temp(init, &mut tag, &mut val, &mut vt)?;
             if hit0 {
+                if vt != elem {
+                    return Err(err(format!(
+                        "let '{name}': Option-payload '{}' passt nicht zu '{}'",
+                        Ty::name(vt),
+                        Ty::name(elem)
+                    )));
+                }
                 let mut pvals: Vec<TExpr> = Vec::new();
                 pvals.push(TExpr::Var { slot: tag, ty: Ty::I32 });
                 pvals.push(TExpr::Var { slot: val, ty: vt });
@@ -138268,6 +156433,211 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             pvals.push(TExpr::Var {
                 slot: so.base + 1,
                 ty: Ty::I32,
+            });
+            return Ok(TStmt::InitGroup { base, values: pvals });
+        }
+        if find_hit {
+            let mut fo_recv: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut fo_clo: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let crate::ast::Expr::Chain { recv, method: fm, args: fa } = init {
+                if fm == "find" && fa.len() == 1 {
+                    let r0: crate::ast::Expr = self.ast_of(*recv);
+                    fo_recv = r0;
+                    let foc0: crate::ast::Expr = fa[0].clone();
+                    fo_clo = foc0;
+                }
+            }
+            let mut fo_hf: bool = false;
+            let mut fo_fc: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut fo_hm: bool = false;
+            let mut fo_mc: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            let mut fo_mf: bool = false;
+            let fo_rin: crate::ast::Expr = self.peel_pos_adapters(
+                &fo_recv,
+                &mut fo_hf,
+                &mut fo_fc,
+                &mut fo_hm,
+                &mut fo_mc,
+                &mut fo_mf,
+            );
+            let foloc: VecLoc = self.analyze_iter_base(&fo_rin);
+            if !foloc.ok {
+                return Err(err(format!("let '{name}': {}", foloc.err)));
+            }
+            if is_named {
+                if fo_hm {
+                    let mn: String = self.pos_map_named_name(&fo_mc, foloc.elem);
+                    if mn.is_empty() {
+                        return Err(err(format!(
+                            "let '{name}': find() mit map und Option<{opt_name}> braucht struct-/enum-map-ergebnis"
+                        )));
+                    }
+                    let (nk0, ni0) = self.pos_map_named_kind(&mn);
+                    if nk0 == 0 {
+                        return Err(err(format!(
+                            "let '{name}': unbekannter map-ergebnis-typ '{mn}'"
+                        )));
+                    }
+                    if mn != opt_name {
+                        return Err(err(format!(
+                            "let '{name}': find()-payload '{}' passt nicht zu Option<{opt_name}>",
+                            mn
+                        )));
+                    }
+                    let nslv0: Vec<Ty> = self.pos_map_named_slots(nk0, ni0);
+                    let nsl0: usize = nslv0.len();
+                    if nsl0 + 1 != info.slots.len() {
+                        return Err(err(format!(
+                            "let '{name}': Option-payload passt nicht zur annotation"
+                        )));
+                    }
+                    let fidx_m: u32 = self.new_i32_slot();
+                    let rt_n: Ty = self.emit_position_scan(
+                        foloc.base,
+                        foloc.elem,
+                        &fo_clo,
+                        base,
+                        fidx_m,
+                        false,
+                        &fo_fc,
+                        fo_hf,
+                        base + 1,
+                        true,
+                        &fo_mc,
+                        true,
+                        fo_mf,
+                        true,
+                    )?;
+                    if rt_n != Ty::Unit {
+                        return Err(err(format!(
+                            "let '{name}': find-map liefert kein benanntes ergebnis"
+                        )));
+                    }
+                    return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                }
+                if let VecElem::Named(fid) = foloc.elem {
+                    let fname: String = self.named_name(fid);
+                    if fname != opt_name {
+                        return Err(err(format!(
+                            "let '{name}': find()-payload '{}' passt nicht zu Option<{opt_name}>",
+                            fname
+                        )));
+                    }
+                    let fslots: Vec<Ty> = self.named_elem_slots(fid);
+                    if fslots.len() + 1 != info.slots.len() {
+                        return Err(err(format!(
+                            "let '{name}': Option-payload passt nicht zur annotation"
+                        )));
+                    }
+                    let fidx_n: u32 = self.new_i32_slot();
+                    self.emit_position_scan(
+                        foloc.base,
+                        foloc.elem,
+                        &fo_clo,
+                        base,
+                        fidx_n,
+                        false,
+                        &fo_fc,
+                        fo_hf,
+                        base + 1,
+                        true,
+                        &crate::ast::Expr::Unreachable,
+                        false,
+                        false,
+                        false,
+                    )?;
+                    return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                }
+                return Err(err(format!(
+                    "let '{name}': find() liefert kein benanntes element fuer Option<{opt_name}>"
+                )));
+            }
+            if elem == Ty::Str {
+                if fo_hm {
+                    if info.slots.len() != 4 {
+                        return Err(err(format!(
+                            "let '{name}': Option<String>-layout unerwartet"
+                        )));
+                    }
+                    let fidx_ms: u32 = self.new_i32_slot();
+                    let rt_ms: Ty = self.emit_position_scan(
+                        foloc.base,
+                        foloc.elem,
+                        &fo_clo,
+                        base,
+                        fidx_ms,
+                        false,
+                        &fo_fc,
+                        fo_hf,
+                        base + 1,
+                        true,
+                        &fo_mc,
+                        true,
+                        fo_mf,
+                        true,
+                    )?;
+                    if rt_ms != Ty::Str {
+                        return Err(err(format!(
+                            "let '{name}': find-map muss String liefern"
+                        )));
+                    }
+                    self.pending.push(TStmt::Assign {
+                        slot: base + 3,
+                        value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                    });
+                    return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                }
+                if let VecElem::Scalar(ft) = foloc.elem {
+                    if ft == Ty::Str {
+                        if info.slots.len() != 4 {
+                            return Err(err(format!(
+                                "let '{name}': Option<String>-layout unerwartet"
+                            )));
+                        }
+                        let fidx_s: u32 = self.new_i32_slot();
+                        self.emit_position_scan(
+                            foloc.base,
+                            foloc.elem,
+                            &fo_clo,
+                            base,
+                            fidx_s,
+                            false,
+                            &fo_fc,
+                            fo_hf,
+                            base + 1,
+                            true,
+                            &crate::ast::Expr::Unreachable,
+                            false,
+                            false,
+                            false,
+                        )?;
+                        self.pending.push(TStmt::Assign {
+                            slot: base + 3,
+                            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        });
+                        return Ok(TStmt::Void(Box::new(TExpr::Unit)));
+                    }
+                }
+                return Err(err(format!(
+                    "let '{name}': find()-payload passt nicht zu Option<String>"
+                )));
+            }
+            let so: ScalarOpt = self.option_scalar_parts(init, "let")?;
+            if so.ty != elem {
+                return Err(err(format!(
+                    "let '{name}': find()-payload '{}' passt nicht zu '{}'",
+                    Ty::name(so.ty),
+                    Ty::name(elem)
+                )));
+            }
+            let mut pvals: Vec<TExpr> = Vec::new();
+            pvals.push(TExpr::Var {
+                slot: so.base,
+                ty: Ty::I32,
+            });
+            pvals.push(TExpr::Var {
+                slot: so.base + 1,
+                ty: so.ty,
             });
             return Ok(TStmt::InitGroup { base, values: pvals });
         }
@@ -140083,6 +158453,28 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             if is_scalar_opt_adapter_method(method) && args.len() == 1 {
                 is_src = true;
             }
+            if (method == "next" || method == "last" || method == "min" || method == "max")
+                && args.is_empty()
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    is_src = true;
+                }
+            }
+            if (method == "find" || method == "position" || method == "rposition" || method == "find_map")
+                && args.len() == 1
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    is_src = true;
+                }
+            }
+            if (method == "min_by" || method == "max_by"
+                || method == "min_by_key" || method == "max_by_key")
+                && args.len() == 1
+            {
+                if self.opt_iter_chain_is_next(init) {
+                    is_src = true;
+                }
+            }
             if (method == "copied" || method == "cloned") && args.is_empty() {
                 let rc: crate::ast::Expr = self.ast_of(*recv);
                 if let crate::ast::Expr::MethodCall { var, method: pm, args: pa } = &rc {
@@ -140270,7 +158662,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
         }
-        if self.opt_ad_has_adapter(init) && self.opt_ad_is_call_root(init) {
+        if self.opt_ad_has_adapter(init)
+            && (self.opt_ad_is_call_root(init) || self.opt_ad_is_custom_root(init))
+        {
             let outer_p: Vec<TStmt> = self.take_pending();
             let ev: OptAdEval = self.opt_ad_eval(init, "let")?;
             let mat_p: Vec<TStmt> = self.take_pending();
@@ -140335,10 +158729,55 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 return Ok(false);
             }
         }
+        let mut oe_ok: bool = false;
+        let mut oe_sb: u32 = 0;
+        let mut oe_te: Ty = Ty::Unit;
+        let mut oe_ei: usize = 0;
+        self.okerr_src_temp(init, "let", &mut oe_ok, &mut oe_sb, &mut oe_te, &mut oe_ei)?;
+        if oe_ok {
+            let slots: Vec<Ty> = self.enum_slots_idx(oe_ei);
+            self.env_define_multi(
+                name.to_string(),
+                oe_sb,
+                slots,
+                mutable,
+                CompositeId::Enum(oe_ei),
+            );
+            return Ok(true);
+        }
         if self.try_let_scalar_opt_temp(name, mutable, init)? {
             return Ok(true);
         }
         if let crate::ast::Expr::MethodCall { var, method, args } = init {
+            if method == "replace" && args.len() == 1 {
+                let sfx_rp: String = self.opt_custom_opt_suffix(var);
+                if !sfx_rp.is_empty() {
+                    if !self.is_var_mutable(var) {
+                        return Err(err(format!(
+                            "'replace' braucht eine mut-variable ('{var}')"
+                        )));
+                    }
+                    let mut rbase_o: Option<u32> = None;
+                    if let Some((rb0, CompositeId::Enum(_))) = self.env_multi(var) {
+                        rbase_o = Some(rb0);
+                    }
+                    if let Some(rb1) = rbase_o {
+                        let rr_rp: OptCustomRes =
+                            self.option_custom_replace_make(rb1, &sfx_rp, args, "let")?;
+                        if rr_rp.ok {
+                            let rslots: Vec<Ty> = self.enum_slots_idx(rr_rp.eidx);
+                            self.env_define_multi(
+                                name.to_string(),
+                                rr_rp.base,
+                                rslots,
+                                mutable,
+                                CompositeId::Enum(rr_rp.eidx),
+                            );
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
             if method == "map" || method == "and_then" || method == "or_else" {
                 let mut opt_hit: bool = false;
                 if let Some((_rb0, CompositeId::Enum(rei0))) = self.env_multi(var) {
@@ -141537,6 +159976,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 || method == "checked_mul"
                 || method == "checked_div"
                 || method == "checked_rem"
+                || method == "checked_shl"
+                || method == "checked_shr"
             {
                 is_chk = true;
             }
@@ -141544,6 +159985,31 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 let rt: Ty = self.env_single_ty(var);
                 if rt == Ty::I32 || rt == Ty::I64 {
                     let r0: TStmt = self.check_let_opt(name, mutable, rt, "", Some(init))?;
+                    self.pending.push(r0);
+                    return Ok(true);
+                }
+            }
+            let is_chk0: bool = method == "checked_next_power_of_two";
+            if is_chk0 && args.is_empty() && self.env_has_single(var) {
+                let rt: Ty = self.env_single_ty(var);
+                if rt == Ty::I32 || rt == Ty::I64 {
+                    let r0: TStmt = self.check_let_opt(name, mutable, rt, "", Some(init))?;
+                    self.pending.push(r0);
+                    return Ok(true);
+                }
+            }
+        }
+        if let crate::ast::Expr::Chain { recv, method, args } = init {
+            if (method == "checked_add"
+                || method == "checked_sub"
+                || method == "checked_mul"
+                || method == "checked_div")
+                && args.len() == 1
+            {
+                let rc_chk: crate::ast::Expr = self.ast_of(*recv);
+                if self.dur_expr_like(&rc_chk) {
+                    let r0: TStmt =
+                        self.check_let_opt(name, mutable, Ty::I64, "", Some(init))?;
                     self.pending.push(r0);
                     return Ok(true);
                 }
@@ -142726,6 +161192,620 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
     }
 
     #[allow(unused_assignments)]
+    fn lower_scan_collect(
+        &mut self,
+        e: &crate::ast::Expr,
+        res_base: u32,
+        res_elem: Ty,
+        name: &str,
+    ) -> Result<bool, TError> {
+        let mut pre_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut is_collect: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = e {
+            if method == "collect" && args.is_empty() {
+                let pre_t: crate::ast::Expr = self.ast_of(*recv);
+                pre_e = pre_t;
+                is_collect = true;
+            }
+        }
+        if !is_collect {
+            return Ok(false);
+        }
+        let mut ad_k: Vec<i32> = Vec::new();
+        let mut ad_c: Vec<crate::ast::Expr> = Vec::new();
+        let mut cur: crate::ast::Expr = pre_e;
+        let mut hit_scan: bool = false;
+        loop {
+            let mut peeled: bool = false;
+            if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+                if (method == "copied" || method == "cloned") && args.is_empty() {
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if (method == "map" || method == "filter" || method == "take_while" || method == "skip_while" || method == "skip" || method == "take") && args.len() == 1 {
+                    let mut kd: i32 = 2;
+                    if method == "map" {
+                        kd = 1;
+                    } else if method == "skip" {
+                        kd = 5;
+                    } else if method == "take" {
+                        kd = 6;
+                    } else if method == "skip_while" {
+                        kd = 7;
+                    } else if method == "take_while" {
+                        kd = 8;
+                    }
+                    ad_k.push(kd);
+                    let c0: crate::ast::Expr = args[0].clone();
+                    ad_c.push(c0);
+                    let nxt: crate::ast::Expr = self.ast_of(*recv);
+                    cur = nxt;
+                    peeled = true;
+                } else if method == "scan" && args.len() == 2 {
+                    hit_scan = true;
+                }
+            }
+            if !peeled {
+                break;
+            }
+        }
+        if !hit_scan {
+            return Ok(false);
+        }
+        let mut kinds: Vec<i32> = Vec::new();
+        let mut clos: Vec<crate::ast::Expr> = Vec::new();
+        let mut ni: usize = ad_k.len();
+        while ni > 0 {
+            ni -= 1;
+            kinds.push(ad_k[ni]);
+            let cc: crate::ast::Expr = ad_c[ni].clone();
+            clos.push(cc);
+        }
+        let mut src_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut init_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut clo_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut scan_ok: bool = false;
+        if let crate::ast::Expr::Chain { recv, method, args } = &cur {
+            if method == "scan" && args.len() == 2 {
+                let src_t: crate::ast::Expr = self.ast_of(*recv);
+                let init_t: crate::ast::Expr = args[0].clone();
+                let clo_t: crate::ast::Expr = args[1].clone();
+                src_e = src_t;
+                init_e = init_t;
+                clo_e = clo_t;
+                scan_ok = true;
+            }
+        }
+        if !scan_ok {
+            return Ok(false);
+        }
+        let cp = closure_parts(&clo_e);
+        if !cp.ok || cp.tuple || cp.params.len() != 2 {
+            return Err(err("scan erwartet closure mit genau 2 parametern (zustand, element)"));
+        }
+        let st_p: String = cp.params[0].clone();
+        let x_p: String = cp.params[1].clone();
+        let clo_body: crate::ast::Expr = self.ast_of(cp.body);
+        let sp: ScanPrep = self.scan_prep_src(&src_e, "scan-collect")?;
+        let outer = self.take_pending();
+        let init_v: TExpr = self.infer(&init_e, None)?;
+        let st_ty: Ty = TExpr::ty_of(&init_v);
+        if !Ty::is_num(st_ty) {
+            return Err(err("scan: zustandstyp muss numerisch sein"));
+        }
+        let mut init_pre: Vec<TStmt> = self.take_pending();
+        let st_slot: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(st_ty);
+        init_pre.push(TStmt::Assign {
+            slot: st_slot,
+            value: Box::new(init_v),
+        });
+        let ib: u32 = self.new_i32_slot();
+        let done: u32 = self.new_i32_slot();
+        let xs: u32 = sp.x_slot;
+        self.env_define(
+            st_p.clone(),
+            VarEntry::Single {
+                idx: st_slot,
+                ty: st_ty,
+                mutable: true,
+                enum_hint: 0,
+            },
+        );
+        self.env_define_elem_param(x_p.clone(), xs, &sp.x_tys, sp.x_kind);
+        let hint_opt: Option<crate::ast::Expr> = self.find_map_some_arg_expr(&clo_body);
+        let mut hint_e: crate::ast::Expr = crate::ast::Expr::Unreachable;
+        let mut have_hint: bool = false;
+        if let Some(h0) = hint_opt {
+            hint_e = h0;
+            have_hint = true;
+        }
+        if !have_hint {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err(format!(
+                "let '{name}': scan-closure braucht ein 'Some(..)'-ergebnis mit wert"
+            )));
+        }
+        let _ = self.take_pending();
+        let pv: TExpr = self.infer(&hint_e, None)?;
+        let pay_ty: Ty = TExpr::ty_of(&pv);
+        let _ = self.take_pending();
+        if !(Ty::is_num(pay_ty) || pay_ty == Ty::Bool) {
+            self.env_unbind(&st_p);
+            self.env_unbind(&x_p);
+            self.pending = outer;
+            return Err(err(format!(
+                "let '{name}': scan-Some-wert muss skalar sein"
+            )));
+        }
+        let vals: Vec<TExpr> = self.option_field_values(&clo_body, pay_ty, "", "scan")?;
+        let body_pre: Vec<TStmt> = self.take_pending();
+        self.env_unbind(&st_p);
+        self.env_unbind(&x_p);
+        if vals.len() != 2 {
+            self.pending = outer;
+            return Err(err(format!(
+                "let '{name}': scan-closure liefert kein passendes Some/None-ergebnis"
+            )));
+        }
+        let v_tag: TExpr = vals[0].clone();
+        let v_pay: TExpr = vals[1].clone();
+        let yv: u32 = self.next_slot;
+        self.next_slot += 1;
+        self.locals.push(pay_ty);
+        let mut adm_pre: Vec<TStmt> = Vec::new();
+        let mut adm_st: Vec<u32> = Vec::new();
+        let mut adm_ln: Vec<u32> = Vec::new();
+        let mut ad_ps: Vec<TExpr> = Vec::new();
+        let mut ad_ks: Vec<i32> = Vec::new();
+        let mut ad_ls: Vec<u32> = Vec::new();
+        let mut ad_ls2: Vec<u32> = Vec::new();
+        let mut init_flags: Vec<TStmt> = Vec::new();
+        let mut val_slot: u32 = yv;
+        let mut val_ty: Ty = pay_ty;
+        let mut ai: usize = 0;
+        while ai < kinds.len() {
+            let c0e: crate::ast::Expr = clos[ai].clone();
+            let kind_i: i32 = kinds[ai];
+            if kind_i == 5 || kind_i == 6 {
+                let nv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
+                if TExpr::ty_of(&nv) != Ty::I32 {
+                    self.pending = outer;
+                    return Err(err(format!("let '{name}': scan-skip/take erwartet ein i32-argument")));
+                }
+                let npre: Vec<TStmt> = self.take_pending();
+                let lim: u32 = self.new_i32_slot();
+                let ctr: u32 = self.new_i32_slot();
+                for st0 in npre.into_iter() {
+                    init_flags.push(st0);
+                }
+                init_flags.push(TStmt::Assign {
+                    slot: lim,
+                    value: Box::new(nv),
+                });
+                init_flags.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                adm_st.push(adm_pre.len() as u32);
+                adm_ln.push(0);
+                ad_ps.push(TExpr::BoolLit(true));
+                ad_ks.push(kind_i);
+                ad_ls.push(ctr);
+                ad_ls2.push(lim);
+                ai += 1;
+                continue;
+            }
+            let cp2 = closure_parts(&c0e);
+            if !cp2.ok || cp2.tuple || cp2.params.len() != 1 {
+                return Err(err(format!(
+                    "let '{name}': scan-adapter erwartet closure mit genau 1 parameter"
+                )));
+            }
+            let pn: String = cp2.params[0].clone();
+            let body0: crate::ast::Expr = self.ast_of(cp2.body);
+            self.env_define(
+                pn.clone(),
+                VarEntry::Single {
+                    idx: val_slot,
+                    ty: val_ty,
+                    mutable: false,
+                    enum_hint: 0,
+                },
+            );
+            let mut cur_pre: Vec<TStmt> = Vec::new();
+            let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            if kind_i == 1 {
+                let mv: TExpr = self.infer_value_closure(&body0, None, name)?;
+                cur_pre = self.take_pending();
+                let mty: Ty = TExpr::ty_of(&mv);
+                if !(Ty::is_num(mty) || mty == Ty::Bool) {
+                    self.env_unbind(&pn);
+                    self.pending = outer;
+                    return Err(err(format!(
+                        "let '{name}': scan-map muss skalar liefern"
+                    )));
+                }
+                let ms: u32 = self.next_slot;
+                self.next_slot += 1;
+                self.locals.push(mty);
+                cur_pre.push(TStmt::Assign {
+                    slot: ms,
+                    value: Box::new(mv),
+                });
+                val_slot = ms;
+                val_ty = mty;
+            } else {
+                let pv2: TExpr = self.infer_bool_closure_pred(&body0, "scan-filter")?;
+                cur_pre = self.take_pending();
+                if TExpr::ty_of(&pv2) != Ty::Bool {
+                    self.env_unbind(&pn);
+                    self.pending = outer;
+                    return Err(err(format!(
+                        "let '{name}': scan-filter-closure muss bool liefern"
+                    )));
+                }
+                cur_pred = pv2;
+            }
+            self.env_unbind(&pn);
+            if kind_i == 7 {
+                let sk: u32 = self.new_i32_slot();
+                let pr: u32 = self.new_i32_slot();
+                ad_ls.push(sk);
+                ad_ls2.push(pr);
+                init_flags.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+            } else {
+                ad_ls.push(0);
+                ad_ls2.push(0);
+            }
+            let st_i: u32 = adm_pre.len() as u32;
+            for st0 in cur_pre.into_iter() {
+                adm_pre.push(st0);
+            }
+            let ln_i: u32 = adm_pre.len() as u32 - st_i;
+            adm_st.push(st_i);
+            adm_ln.push(ln_i);
+            ad_ps.push(cur_pred);
+            ad_ks.push(kind_i);
+            ai += 1;
+        }
+        if val_ty != res_elem {
+            self.pending = outer;
+            return Err(err(format!(
+                "let '{name}': scan-collect mit anderem elementtyp"
+            )));
+        }
+        let scratch: u32 = self.alloc_scratch2();
+        let push: TStmt = TStmt::VecPush {
+            base: res_base,
+            value: Box::new(TExpr::Var { slot: val_slot, ty: val_ty }),
+            elem: val_ty,
+            scratch: scratch,
+        };
+        let mut body: Vec<TStmt> = one_tstmt_vec(push);
+        let mut wi: usize = kinds.len();
+        while wi > 0 {
+            wi -= 1;
+            let mut nn: Vec<TStmt> = Vec::new();
+            let st_v: u32 = adm_st[wi];
+            let ln_v: u32 = adm_ln[wi];
+            let mut pi: u32 = 0;
+            if ad_ks[wi] == 5 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd5: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t5: Vec<TStmt> = Vec::new();
+                t5.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd5),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t5,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: body,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 6 {
+                let ctr: u32 = ad_ls[wi];
+                let lim: u32 = ad_ls2[wi];
+                let cnd6: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                let mut t6: Vec<TStmt> = Vec::new();
+                t6.push(TStmt::Assign {
+                    slot: ctr,
+                    value: Box::new(TExpr::Bin {
+                        op: BinOp::Add,
+                        ty: Ty::I32,
+                        operand: Ty::I32,
+                        lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    }),
+                });
+                for s0 in body.into_iter() {
+                    t6.push(s0);
+                }
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd6),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: t6,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 7 {
+                let sk: u32 = ad_ls[wi];
+                let pr: u32 = ad_ls2[wi];
+                let cnd7: TExpr = ad_ps[wi].clone();
+                let mut sk_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    sk_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: sk,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                sk_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: pr,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let sk_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: sk, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(sk_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: sk_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let go_cond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: pr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(go_cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            if ad_ks[wi] == 8 {
+                let cnd8: TExpr = ad_ps[wi].clone();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    nn.push(s0);
+                    pi += 1;
+                }
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: done,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
+            while pi < ln_v {
+                let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                nn.push(s0);
+                pi += 1;
+            }
+            if ad_ks[wi] == 2 {
+                let cnd: TExpr = ad_ps[wi].clone();
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cnd),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for s0 in body.into_iter() {
+                    nn.push(s0);
+                }
+            }
+            body = nn;
+        }
+        let mut then_s: Vec<TStmt> = Vec::new();
+        then_s.push(TStmt::Assign {
+            slot: yv,
+            value: Box::new(v_pay),
+        });
+        for st0 in body.into_iter() {
+            then_s.push(st0);
+        }
+        then_s.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::Bin {
+                op: BinOp::Add,
+                ty: Ty::I32,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+            }),
+        });
+        let mut else_s: Vec<TStmt> = Vec::new();
+        else_s.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        });
+        let tag_cond: TExpr = TExpr::Bin {
+            op: BinOp::Eq,
+            ty: Ty::Bool,
+            operand: Ty::I32,
+            lhs: Box::new(v_tag),
+            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+        };
+        let lb: Vec<TStmt> = self.scan_loop_body(&sp, ib, body_pre, tag_cond, then_s, else_s);
+        let mut cond: TExpr = TExpr::Bin {
+            op: BinOp::And,
+            ty: Ty::Bool,
+            operand: Ty::Bool,
+            lhs: Box::new(TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: done, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            }),
+            rhs: Box::new(TExpr::Bin {
+                op: BinOp::Lt,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ib, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::FieldGet {
+                    base: sp.base + 1,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+            }),
+        };
+        let mut ci: usize = 0;
+        while ci < ad_ks.len() {
+            if ad_ks[ci] == 6 {
+                let ctr: u32 = ad_ls[ci];
+                let lim: u32 = ad_ls2[ci];
+                let dc: TExpr = TExpr::Bin {
+                    op: BinOp::Lt,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: ctr, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::Var { slot: lim, ty: Ty::I32 }),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(dc),
+                };
+            }
+            ci += 1;
+        }
+        self.pending = outer;
+        for jj in 0..3u32 {
+            self.pending.push(TStmt::Assign {
+                slot: res_base + jj,
+                value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            });
+        }
+        for st0 in init_pre.into_iter() {
+            self.pending.push(st0);
+        }
+        for st0 in init_flags.into_iter() {
+            self.pending.push(st0);
+        }
+        self.pending.push(TStmt::Assign {
+            slot: ib,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::Assign {
+            slot: done,
+            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+        });
+        self.pending.push(TStmt::While {
+            cond: Box::new(cond),
+            body: lb,
+        });
+        Ok(true)
+    }
+
+    #[allow(unused_assignments)]
     fn lower_iter_collect_chain(
         &mut self,
         e: &crate::ast::Expr,
@@ -142773,6 +161853,21 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 } else if am == "rev" && aa.is_empty() {
                     outer_rev = !outer_rev;
                     rev_seen = true;
+                    let ar0: crate::ast::Expr = self.ast_of(*ar);
+                    r0 = ar0;
+                    peeled = true;
+                } else if (am == "copied" || am == "cloned") && aa.is_empty() {
+                    let ar0: crate::ast::Expr = self.ast_of(*ar);
+                    r0 = ar0;
+                    peeled = true;
+                } else if (am == "take_while" || am == "skip_while") && aa.len() == 1 {
+                    let c0: crate::ast::Expr = aa[0].clone();
+                    if am == "take_while" {
+                        ad_k.push(8);
+                    } else {
+                        ad_k.push(7);
+                    }
+                    ad_c.push(c0);
                     let ar0: crate::ast::Expr = self.ast_of(*ar);
                     r0 = ar0;
                     peeled = true;
@@ -143041,6 +162136,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut pre_loop: Vec<TStmt> = Vec::new();
         let mut take_cnts: Vec<u32> = Vec::new();
         let mut take_lims: Vec<u32> = Vec::new();
+        let mut wk_dones: Vec<u32> = Vec::new();
         let mut val_slot: u32 = elem_slot;
         let mut val_is_str: bool = elem_is_str;
         let mut val_ty: Ty = src_t;
@@ -143049,7 +162145,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         while ai < kinds.len() {
             let c0e: crate::ast::Expr = clos[ai].clone();
             let kind_i: i32 = kinds[ai];
-            if kind_i >= 3 {
+            if kind_i >= 3 && kind_i <= 6 {
                 let lv: TExpr = self.infer(&c0e, Some(Ty::I32))?;
                 if TExpr::ty_of(&lv) != Ty::I32 {
                     return Err(err(format!(
@@ -143140,6 +162236,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             let body0: crate::ast::Expr = self.ast_of(cp.body);
             let mut cur_pre: Vec<TStmt> = Vec::new();
             let mut cur_pred: TExpr = TExpr::BoolLit(true);
+            let mut cur_extra: u32 = 0;
             let mut bound_in: bool = false;
             if have_pin && pin != "_" {
                 self.env_define(
@@ -143250,7 +162347,11 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                     }
                     bound_el2 = true;
                 }
-                let pred: TExpr = self.infer_bool_closure_pred(&body0, "filter")?;
+                let mut pctx: &str = "filter";
+                if kind_i == 7 || kind_i == 8 {
+                    pctx = "take_while/skip_while";
+                }
+                let pred: TExpr = self.infer_bool_closure_pred(&body0, pctx)?;
                 let fpre: Vec<TStmt> = self.take_pending();
                 if bound_el2 {
                     self.env_unbind(&pn);
@@ -143266,6 +162367,22 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
                 cur_pre = fpre;
                 cur_pred = pred;
+                if kind_i == 7 || kind_i == 8 {
+                    let ws: u32 = self.new_i32_slot();
+                    if kind_i == 8 {
+                        pre_loop.push(TStmt::Assign {
+                            slot: ws,
+                            value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                        });
+                        wk_dones.push(ws);
+                    } else {
+                        pre_loop.push(TStmt::Assign {
+                            slot: ws,
+                            value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                        });
+                    }
+                    cur_extra = ws;
+                }
             }
             let st_i: u32 = adm_pre.len() as u32;
             for ps0 in cur_pre.into_iter() {
@@ -143276,7 +162393,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             adm_ln.push(ln_i);
             ad_ps.push(cur_pred);
             ad_ks.push(kind_i);
-            ad_ls.push(0);
+            ad_ls.push(cur_extra);
             ai += 1;
         }
         let mut lo_slot: u32 = 0;
@@ -143284,7 +162401,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut has_bnd: bool = false;
         let mut bi0: usize = 0;
         while bi0 < ad_ks.len() {
-            if ad_ks[bi0] >= 5 {
+            if ad_ks[bi0] == 5 || ad_ks[bi0] == 6 {
                 has_bnd = true;
             }
             bi0 += 1;
@@ -143390,10 +162507,114 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             let st_v: u32 = adm_st[wi];
             let ln_v: u32 = adm_ln[wi];
             let mut pi: u32 = 0;
+            if ad_ks[wi] == 7 {
+                let skip_slot: u32 = ad_ls[wi];
+                let pred7: TExpr = ad_ps[wi].clone();
+                let proceed: u32 = self.new_i32_slot();
+                let mut skip_then: Vec<TStmt> = Vec::new();
+                while pi < ln_v {
+                    let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
+                    skip_then.push(s0);
+                    pi += 1;
+                }
+                let mut p_then: Vec<TStmt> = Vec::new();
+                p_then.push(TStmt::Assign {
+                    slot: proceed,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                let mut p_else: Vec<TStmt> = Vec::new();
+                p_else.push(TStmt::Assign {
+                    slot: skip_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 0)),
+                });
+                p_else.push(TStmt::Assign {
+                    slot: proceed,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                skip_then.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(pred7),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: p_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: p_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                nn.push(TStmt::Assign {
+                    slot: proceed,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                let skip_active: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: skip_slot, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(skip_active),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: skip_then,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                let ok_go: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::Var { slot: proceed, ty: Ty::I32 }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                };
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(ok_go),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: Vec::new(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
+            }
             while pi < ln_v {
                 let s0: TStmt = adm_pre[(st_v + pi) as usize].clone();
                 nn.push(s0);
                 pi += 1;
+            }
+            if ad_ks[wi] == 8 {
+                let done_slot: u32 = ad_ls[wi];
+                let pred8: TExpr = ad_ps[wi].clone();
+                let mut d_else: Vec<TStmt> = Vec::new();
+                d_else.push(TStmt::Assign {
+                    slot: done_slot,
+                    value: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                });
+                nn.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(pred8),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: d_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                body = nn;
+                continue;
             }
             if ad_ks[wi] == 2 || ad_ks[wi] == 3 || ad_ks[wi] == 4 || ad_ks[wi] == 6 {
                 if ad_ks[wi] == 6 {
@@ -143576,6 +162797,25 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 rhs: Box::new(cnd),
             };
             tci += 1;
+        }
+        let mut wdi: usize = 0;
+        while wdi < wk_dones.len() {
+            let ds: u32 = wk_dones[wdi];
+            let dcond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::Var { slot: ds, ty: Ty::I32 }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, 0)),
+            };
+            cond = TExpr::Bin {
+                op: BinOp::And,
+                ty: Ty::Bool,
+                operand: Ty::Bool,
+                lhs: Box::new(cond),
+                rhs: Box::new(dcond),
+            };
+            wdi += 1;
         }
         self.pending.push(TStmt::While {
             cond: Box::new(cond),
@@ -143841,7 +163081,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             if method == "collect" && args.is_empty() {
                 let rc_c: crate::ast::Expr = self.ast_of(*recv);
                 if let crate::ast::Expr::Call { name: en, args: ca } = &rc_c {
-                    if (en == "env::args" || en == "std::env::args") && ca.is_empty() {
+                    if (en == "env::args" || en == "std::env::args" || en == "env::args_os" || en == "std::env::args_os") && ca.is_empty() {
                         if elem != Ty::Str {
                             return Err(err(format!(
                                 "let '{name}': env::args().collect() liefert Vec<String>"
@@ -144501,6 +163741,108 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         if let CompositeId::Vec(res_elem) = vec_kind {
             if let Some(e) = init {
+                if res_elem == Ty::Str && self.opt_iter_str_collect_info(e) {
+                    let (tg_c, pp_c, pl_c) = self.opt_str_iter_chain_parts(
+                        e,
+                        "Option::iter().collect()",
+                    )?;
+                    let cap_e: crate::ast::Expr = crate::ast::Expr::IntLit {
+                        value: 1,
+                        suffix: Ty::Unit,
+                    };
+                    let cap_id: u32 = self.px_ast(cap_e);
+                    let vvals: Vec<TExpr> = self.vec_construction(Ty::Str, cap_id, name)?;
+                    self.pending.push(TStmt::InitGroup {
+                        base,
+                        values: vvals,
+                    });
+                    let scratch_c: u32 = self.alloc_scratch2();
+                    let mut ptb: Vec<TStmt> = Vec::new();
+                    ptb.push(TStmt::VecPushStr {
+                        base,
+                        ptr: Box::new(pp_c),
+                        len: Box::new(pl_c),
+                        scratch: scratch_c,
+                    });
+                    let pcond: TExpr = TExpr::Bin {
+                        op: BinOp::Eq,
+                        ty: Ty::Bool,
+                        operand: Ty::I32,
+                        lhs: Box::new(tg_c),
+                        rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                    };
+                    self.pending.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(pcond),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: ptb,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: Vec::new(),
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                    return Ok(TStmt::Void(Box::new(TExpr::IntLit(Ty::I32, 0))));
+                }
+                if self.opt_iter_chain_is_collect(e) {
+                    let mut tag_c: u32 = 0;
+                    let mut val_c: u32 = 0;
+                    let mut vt_c: Ty = Ty::Unit;
+                    if self.opt_iter_chain_option_temp(e, &mut tag_c, &mut val_c, &mut vt_c)? {
+                        if vt_c != res_elem {
+                            return Err(err(format!(
+                                "let '{name}': Option::iter().collect() liefert Vec<{}>, aber Vec<{}> annotiert",
+                                Ty::name(vt_c),
+                                Ty::name(res_elem)
+                            )));
+                        }
+                        let cap_e: crate::ast::Expr = crate::ast::Expr::IntLit {
+                            value: 1,
+                            suffix: Ty::Unit,
+                        };
+                        let cap_id: u32 = self.px_ast(cap_e);
+                        let vvals: Vec<TExpr> = self.vec_construction(res_elem, cap_id, name)?;
+                        self.pending.push(TStmt::InitGroup {
+                            base,
+                            values: vvals,
+                        });
+                        let scratch_c: u32 = self.alloc_scratch2();
+                        let mut ptb: Vec<TStmt> = Vec::new();
+                        ptb.push(TStmt::VecPush {
+                            base,
+                            value: Box::new(TExpr::Var {
+                                slot: val_c,
+                                ty: res_elem,
+                            }),
+                            elem: res_elem,
+                            scratch: scratch_c,
+                        });
+                        let pcond: TExpr = TExpr::Bin {
+                            op: BinOp::Eq,
+                            ty: Ty::Bool,
+                            operand: Ty::I32,
+                            lhs: Box::new(TExpr::Var {
+                                slot: tag_c,
+                                ty: Ty::I32,
+                            }),
+                            rhs: Box::new(TExpr::IntLit(Ty::I32, 1)),
+                        };
+                        self.pending.push(TStmt::Void(Box::new(TExpr::If {
+                            cond: Box::new(pcond),
+                            ty: Ty::Unit,
+                            blocks: Box::new(IfPl::One {
+                                then_block: ptb,
+                                then_val: Box::new(TExpr::Unit),
+                                then_has: false,
+                                else_block: Vec::new(),
+                                else_val: Box::new(TExpr::Unit),
+                                else_has: false,
+                            }),
+                        })));
+                        return Ok(TStmt::Void(Box::new(TExpr::IntLit(Ty::I32, 0))));
+                    }
+                }
                 if let crate::ast::Expr::MethodCall { var, method, args } = e {
                     if method == "split_off" && args.len() == 1 {
                         let loc: EnvLoc = self.env_locate_or(var, "split_off")?;
@@ -145013,6 +164355,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 if self.lower_iter_collect_step(e, base, res_elem, name, &mut ilc_st)? {
                     return Ok(ilc_st);
                 }
+                if self.lower_scan_collect(e, base, res_elem, name)? {
+                    return Ok(TStmt::Void(Box::new(TExpr::IntLit(Ty::I32, 0))));
+                }
                 if self.lower_iter_collect_chain(e, base, res_elem, name)? {
                     return Ok(TStmt::Void(Box::new(TExpr::IntLit(Ty::I32, 0))));
                 }
@@ -145207,6 +164552,14 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
         if let CompositeId::VecNamed(id) = vec_kind {
             if let Some(e) = init {
+                if let crate::ast::Expr::Chain { method, args, .. } = e {
+                    if method == "collect" && args.is_empty() {
+                        let hit_nc: bool = self.opt_iter_named_collect_push(e, base, id, name)?;
+                        if hit_nc {
+                            return Ok(TStmt::Void(Box::new(TExpr::IntLit(Ty::I32, 0))));
+                        }
+                    }
+                }
                 if let crate::ast::Expr::MethodCall { var, method, args } = e {
                     if method == "split_off" && args.len() == 1 {
                         let loc: EnvLoc = self.env_locate_or(var, "split_off")?;
@@ -146987,6 +166340,413 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         }
     }
 
+    fn opt_match_named_value_slots(
+        &mut self,
+        scrutinee: &str,
+        arms: &Vec<crate::ast::MArm>,
+        wild: &Vec<crate::ast::MArm>,
+        id: u32,
+        ctx: &str,
+    ) -> Result<Vec<TExpr>, TError> {
+        let el0 = self.scrutinee_enum_loc(scrutinee, ctx)?;
+        let base: u32 = el0.base;
+        let eidx: usize = el0.eidx;
+        let slots: Vec<Ty> = self.named_elem_slots(id);
+        let n: usize = slots.len();
+        let eslots: Vec<Ty> = self.enum_slots_idx(eidx);
+        let en: usize = eslots.len();
+        let outer_p: Vec<TStmt> = self.take_pending();
+        let res_base: u32 = self.next_slot;
+        self.next_slot += n as u32;
+        let mut k0: usize = 0;
+        while k0 < n {
+            let t0: Ty = slots[k0];
+            self.locals.push(t0);
+            k0 += 1;
+        }
+        let mut codes: Vec<OptNamedValArm> = Vec::new();
+        let mut ai: usize = 0;
+        while ai < arms.len() {
+            let arm: crate::ast::MArm = arms[ai].clone();
+            let vo = self.enum_variant_pos_opt(eidx, &arm.variant);
+            if vo.is_none() {
+                return Err(err(format!("unbekannte variante '{}'", arm.variant)));
+            }
+            let vidx: usize = vo.unwrap_or(0);
+            let mut has_inner: bool = false;
+            let mut inner_off: u32 = 0;
+            let mut inner_tag: i64 = 0;
+            let mut names: Vec<String> = Vec::new();
+            let mut gpre: Vec<TStmt> = Vec::new();
+            if !arm.at_bind.is_empty() {
+                let ab_base: u32 = self.next_slot;
+                self.next_slot += en as u32;
+                let mut ek: usize = 0;
+                while ek < en {
+                    let et: Ty = eslots[ek];
+                    self.locals.push(et);
+                    gpre.push(TStmt::Assign {
+                        slot: ab_base + ek as u32,
+                        value: Box::new(TExpr::Var {
+                            slot: base + ek as u32,
+                            ty: et,
+                        }),
+                    });
+                    ek += 1;
+                }
+                self.env_define_elem_param(
+                    arm.at_bind.clone(),
+                    ab_base,
+                    &eslots,
+                    CompositeId::Enum(eidx),
+                );
+                names.push(arm.at_bind.clone());
+            }
+            if let Some(iv) = &arm.inner {
+                let mut ipei: usize = 0;
+                let mut iivv: usize = 0;
+                self.enum_inner_pei_ivv(eidx, vidx, &arm.variant, iv, &mut ipei, &mut iivv)?;
+                has_inner = true;
+                inner_off = self.enums[eidx].pbase[vidx];
+                inner_tag = iivv as i64;
+                self.str_match_binds_define(
+                    base + inner_off, ipei, iivv, &arm.binds, &mut names,
+                )?;
+            } else {
+                self.str_match_binds_define(base, eidx, vidx, &arm.binds, &mut names)?;
+            }
+            let mut has_guard: bool = false;
+            let mut guard: TExpr = TExpr::Unit;
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let gv: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gv) != Ty::Bool {
+                    return Err(err(format!("{ctx}: match-guard muss bool liefern")));
+                }
+                guard = gv;
+                has_guard = true;
+            }
+            let gp: Vec<TStmt> = self.take_pending();
+            let mut gpi: usize = 0;
+            while gpi < gp.len() {
+                let xg: TStmt = gp[gpi].clone();
+                gpre.push(xg);
+                gpi += 1;
+            }
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                for nnm in names.into_iter() {
+                    self.env_unbind(&nnm);
+                }
+                return Err(err(format!("{ctx}: match-arm braucht wert")));
+            }
+            let pmark: usize = self.pending.len();
+            let vals: Vec<TExpr> = self.named_value_slots(&v, id, ctx)?;
+            let pend: Vec<TStmt> = self.take_pending_from(pmark);
+            for nnm in names.into_iter() {
+                self.env_unbind(&nnm);
+            }
+            let mut pi2: usize = 0;
+            while pi2 < pend.len() {
+                let x2: TStmt = pend[pi2].clone();
+                pre.push(x2);
+                pi2 += 1;
+            }
+            if vals.len() != n {
+                return Err(err(format!(
+                    "{ctx}: match-arm wert passt nicht zum vec-element"
+                )));
+            }
+            let mut kj: usize = 0;
+            while kj < n {
+                let vj: TExpr = vals[kj].clone();
+                pre.push(TStmt::Assign {
+                    slot: res_base + kj as u32,
+                    value: Box::new(vj),
+                });
+                kj += 1;
+            }
+            codes.push(OptNamedValArm {
+                pre,
+                gpre,
+                guard,
+                has_guard,
+                vidx,
+                wild: false,
+                has_inner,
+                inner_off,
+                inner_tag,
+            });
+            ai += 1;
+        }
+        if !wild.is_empty() {
+            let arm: crate::ast::MArm = wild[0].clone();
+            let mut gpre: Vec<TStmt> = Vec::new();
+            let mut names: Vec<String> = Vec::new();
+            if !arm.at_bind.is_empty() {
+                let ab_base: u32 = self.next_slot;
+                self.next_slot += en as u32;
+                let mut ek: usize = 0;
+                while ek < en {
+                    let et: Ty = eslots[ek];
+                    self.locals.push(et);
+                    gpre.push(TStmt::Assign {
+                        slot: ab_base + ek as u32,
+                        value: Box::new(TExpr::Var {
+                            slot: base + ek as u32,
+                            ty: et,
+                        }),
+                    });
+                    ek += 1;
+                }
+                self.env_define_elem_param(
+                    arm.at_bind.clone(),
+                    ab_base,
+                    &eslots,
+                    CompositeId::Enum(eidx),
+                );
+                names.push(arm.at_bind.clone());
+            }
+            let mut has_guard: bool = false;
+            let mut guard: TExpr = TExpr::Unit;
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let gv: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&gv) != Ty::Bool {
+                    return Err(err(format!("{ctx}: match-guard muss bool liefern")));
+                }
+                guard = gv;
+                has_guard = true;
+            }
+            let gp: Vec<TStmt> = self.take_pending();
+            let mut gpi: usize = 0;
+            while gpi < gp.len() {
+                let xg: TStmt = gp[gpi].clone();
+                gpre.push(xg);
+                gpi += 1;
+            }
+            let mut pre: Vec<TStmt> = Vec::new();
+            let bn: usize = arm.body.len();
+            let mut bi: usize = 0;
+            while bi < bn {
+                let bst: Stmt = arm.body[bi].clone();
+                let vs: Vec<TStmt> = self.check_stmt(&bst, self.ret)?;
+                let mut vi: usize = 0;
+                while vi < vs.len() {
+                    let x0: TStmt = vs[vi].clone();
+                    pre.push(x0);
+                    vi += 1;
+                }
+                let ps: Vec<TStmt> = self.take_pending();
+                let mut pi: usize = 0;
+                while pi < ps.len() {
+                    let x1: TStmt = ps[pi].clone();
+                    pre.push(x1);
+                    pi += 1;
+                }
+                bi += 1;
+            }
+            let mut have_v: bool = false;
+            let mut v: crate::ast::Expr = crate::ast::Expr::Unreachable;
+            if let Some(x0) = &arm.val {
+                v = x0.clone();
+                have_v = true;
+            }
+            if !have_v {
+                return Err(err(format!("{ctx}: match-arm braucht wert")));
+            }
+            let pmark: usize = self.pending.len();
+            let vals: Vec<TExpr> = self.named_value_slots(&v, id, ctx)?;
+            let pend: Vec<TStmt> = self.take_pending_from(pmark);
+            for nnm in names.into_iter() {
+                self.env_unbind(&nnm);
+            }
+            let mut pi2: usize = 0;
+            while pi2 < pend.len() {
+                let x2: TStmt = pend[pi2].clone();
+                pre.push(x2);
+                pi2 += 1;
+            }
+            if vals.len() != n {
+                return Err(err(format!(
+                    "{ctx}: match-arm wert passt nicht zum vec-element"
+                )));
+            }
+            let mut kj: usize = 0;
+            while kj < n {
+                let vj: TExpr = vals[kj].clone();
+                pre.push(TStmt::Assign {
+                    slot: res_base + kj as u32,
+                    value: Box::new(vj),
+                });
+                kj += 1;
+            }
+            codes.push(OptNamedValArm {
+                pre,
+                gpre,
+                guard,
+                has_guard,
+                vidx: 0,
+                wild: true,
+                has_inner: false,
+                inner_off: 0,
+                inner_tag: 0,
+            });
+        }
+        if codes.is_empty() {
+            return Err(err(format!("{ctx}: leerer named match")));
+        }
+        let mut have_else: bool = false;
+        let mut acc: Vec<TStmt> = Vec::new();
+        let mut ci: usize = codes.len();
+        while ci > 0 {
+            ci -= 1;
+            let cd: OptNamedValArm = codes[ci].clone();
+            let blk: Vec<TStmt> = cd.pre;
+            if cd.wild {
+                let mut wb: Vec<TStmt> = cd.gpre;
+                if cd.has_guard {
+                    let g0: TExpr = cd.guard;
+                    let trap: Vec<TStmt> = one_tstmt_vec(TStmt::Void(Box::new(
+                        TExpr::Unreachable(Ty::Unit),
+                    )));
+                    wb.push(TStmt::Void(Box::new(TExpr::If {
+                        cond: Box::new(g0),
+                        ty: Ty::Unit,
+                        blocks: Box::new(IfPl::One {
+                            then_block: blk,
+                            then_val: Box::new(TExpr::Unit),
+                            then_has: false,
+                            else_block: trap,
+                            else_val: Box::new(TExpr::Unit),
+                            else_has: false,
+                        }),
+                    })));
+                } else {
+                    for st in blk.into_iter() {
+                        wb.push(st);
+                    }
+                }
+                acc = wb;
+                have_else = true;
+                continue;
+            }
+            if !have_else && !cd.has_guard {
+                let mut b2: Vec<TStmt> = cd.gpre;
+                for st in blk.into_iter() {
+                    b2.push(st);
+                }
+                acc = b2;
+                have_else = true;
+                continue;
+            }
+            let mut outer_else: Vec<TStmt> = acc;
+            if !have_else {
+                outer_else = one_tstmt_vec(TStmt::Void(Box::new(
+                    TExpr::Unreachable(Ty::Unit),
+                )));
+            }
+            let outer_else2: Vec<TStmt> = outer_else.clone();
+            let mut then_block: Vec<TStmt> = cd.gpre;
+            if cd.has_guard {
+                let g0: TExpr = cd.guard;
+                then_block.push(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(g0),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: blk,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: outer_else,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+            } else {
+                for st in blk.into_iter() {
+                    then_block.push(st);
+                }
+            }
+            let mut cond: TExpr = TExpr::Bin {
+                op: BinOp::Eq,
+                ty: Ty::Bool,
+                operand: Ty::I32,
+                lhs: Box::new(TExpr::FieldGet {
+                    base,
+                    field: 0,
+                    ty: Ty::I32,
+                }),
+                rhs: Box::new(TExpr::IntLit(Ty::I32, cd.vidx as i64)),
+            };
+            if cd.has_inner {
+                let icond: TExpr = TExpr::Bin {
+                    op: BinOp::Eq,
+                    ty: Ty::Bool,
+                    operand: Ty::I32,
+                    lhs: Box::new(TExpr::FieldGet {
+                        base: base + cd.inner_off,
+                        field: 0,
+                        ty: Ty::I32,
+                    }),
+                    rhs: Box::new(TExpr::IntLit(Ty::I32, cd.inner_tag)),
+                };
+                cond = TExpr::Bin {
+                    op: BinOp::And,
+                    ty: Ty::Bool,
+                    operand: Ty::Bool,
+                    lhs: Box::new(cond),
+                    rhs: Box::new(icond),
+                };
+            }
+            acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                cond: Box::new(cond),
+                ty: Ty::Unit,
+                blocks: Box::new(IfPl::One {
+                    then_block,
+                    then_val: Box::new(TExpr::Unit),
+                    then_has: false,
+                    else_block: outer_else2,
+                    else_val: Box::new(TExpr::Unit),
+                    else_has: false,
+                }),
+            })));
+            have_else = true;
+        }
+        for op in outer_p.into_iter() {
+            self.pending.push(op);
+        }
+        for st in acc.into_iter() {
+            self.pending.push(st);
+        }
+        Ok(fieldgets_of_slots(res_base, &slots))
+    }
+
     fn named_value_slots(
         &mut self,
         value0: &crate::ast::Expr,
@@ -147169,6 +166929,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 j += 1;
             }
             return Ok(out);
+        }
+        if let crate::ast::Expr::MatchE { scrutinee, arms, wild, .. } = value {
+            return self.opt_match_named_value_slots(scrutinee, arms, wild, id, ctx);
         }
         let is_enum = id & NAMED_ENUM_BIT != 0;
         if !is_enum {
@@ -148585,6 +168348,9 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut acc: Vec<TStmt> = Vec::new();
         if !wild.is_empty() {
             let w = wild[0].clone();
+            if w.guard.is_some() {
+                return Err(err(format!("{ctx}: match-guard auf '_'-arm nicht unterstützt")));
+            }
             let mut wv_owned: crate::ast::Expr = crate::ast::Expr::Unreachable;
             let mut have_wv: bool = false;
             if let Some(wv0) = &w.val {
@@ -148704,15 +168470,29 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }
             }
             let amark = self.env_mark();
-     let bn = arm.body.len();
+            let mut has_guard: bool = false;
+            let mut guard_e: TExpr = TExpr::Unit;
+            let mut guard_pre: Vec<TStmt> = Vec::new();
+            if let Some(g0) = &arm.guard {
+                let gx: crate::ast::Expr = g0.clone();
+                let ge: TExpr = self.infer(&gx, Some(Ty::Bool))?;
+                if TExpr::ty_of(&ge) != Ty::Bool {
+                    return Err(err(format!("{ctx}: match-guard muss bool liefern")));
+                }
+                guard_e = ge;
+                guard_pre = self.take_pending();
+                has_guard = true;
+            }
+            let mut body_pre: Vec<TStmt> = Vec::new();
+            let bn = arm.body.len();
             let mut bi: usize = 0;
             while bi < bn {
                 let s = arm.body[bi].clone();
-                pre.extend(self.check_stmt(&s, self.ret)?);
+                body_pre.extend(self.check_stmt(&s, self.ret)?);
                 bi += 1;
             }
             let mut bp = self.take_pending();
-            pre.append(&mut bp);
+            body_pre.append(&mut bp);
             let mut av_owned: crate::ast::Expr = crate::ast::Expr::Unreachable;
             let mut have_av: bool = false;
             if let Some(av0) = &arm.val {
@@ -148727,13 +168507,8 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
             for n in names.into_iter() {
                 self.env_unbind(&n);
             }
-            let mut then_t = pre;
-            then_t.extend(body_assign);
-            if !have_else {
-                acc = then_t;
-                have_else = true;
-                continue;
-            }
+            let mut body_all = body_pre;
+            body_all.extend(body_assign);
             let cond = TExpr::Bin {
                 op: BinOp::Eq,
                 ty: Ty::Bool,
@@ -148745,6 +168520,47 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                 }),
                 rhs: Box::new(TExpr::IntLit(Ty::I32, vidx as i64)),
             };
+            if has_guard {
+                let inner_if: TExpr = TExpr::If {
+                    cond: Box::new(guard_e),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: body_all,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: acc.clone(),
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                };
+                let mut then_t: Vec<TStmt> = pre.clone();
+                for s0 in guard_pre.into_iter() {
+                    then_t.push(s0);
+                }
+                then_t.push(TStmt::Void(Box::new(inner_if)));
+                let next_acc: Vec<TStmt> = acc.clone();
+                acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If {
+                    cond: Box::new(cond),
+                    ty: Ty::Unit,
+                    blocks: Box::new(IfPl::One {
+                        then_block: then_t,
+                        then_val: Box::new(TExpr::Unit),
+                        then_has: false,
+                        else_block: next_acc,
+                        else_val: Box::new(TExpr::Unit),
+                        else_has: false,
+                    }),
+                })));
+                have_else = true;
+                continue;
+            }
+            let mut then_t = pre;
+            then_t.extend(body_all);
+            if !have_else {
+                acc = then_t;
+                have_else = true;
+                continue;
+            }
             acc = one_tstmt_vec(TStmt::Void(Box::new(TExpr::If { cond: Box::new(cond), ty: Ty::Unit, blocks: Box::new(IfPl::One { then_block: then_t, then_val: Box::new(TExpr::Unit), then_has: false, else_block: acc, else_val: Box::new(TExpr::Unit), else_has: false }) })));
         }
         Ok(acc)
@@ -148828,7 +168644,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
                             "{ctx}: position-scrutinee nur mit Option<skalar> unterstützt"
                         )));
                     }
-                    self.emit_position_scan(pp2.base, pp2.elem, &pp2.clo, temp, temp + 1, pp2.last, &pp2.fclo, pp2.has_filter, 0, false)?;
+                    self.emit_position_scan(pp2.base, pp2.elem, &pp2.clo, temp, temp + 1, pp2.last, &pp2.fclo, pp2.has_filter, 0, false, &pp2.mclo, pp2.has_map, pp2.map_first, false)?;
                 } else {
                     let v = self.infer(&init_e, None)?;
                     match v {
@@ -149036,7 +168852,7 @@ fn clos_stmts_have_return(&self, stmts: &Vec<Stmt>) -> bool {
         let mut pre: Vec<TStmt> = Vec::new();
         let pp3 = self.analyze_iter_position(recv);
         if pp3.ok {
-            self.emit_position_scan(pp3.base, pp3.elem, &pp3.clo, s0, s0 + 1, pp3.last, &pp3.fclo, pp3.has_filter, 0, false)?;
+            self.emit_position_scan(pp3.base, pp3.elem, &pp3.clo, s0, s0 + 1, pp3.last, &pp3.fclo, pp3.has_filter, 0, false, &pp3.mclo, pp3.has_map, pp3.map_first, false)?;
         } else {
             let v = self.infer(recv, None)?;
             match v {
@@ -152254,6 +172070,22 @@ fn fmt_align_code(b: u8) -> i32 {
         return 2;
     }
     -1
+}
+
+fn dbg_tag_slug(name: &str) -> String {
+    let bs = name.as_bytes();
+    let mut out: String = String::new();
+    let mut i: usize = 0;
+    while i < bs.len() {
+        let c: u8 = bs[i];
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
+            out.push(c as char);
+        } else if c == 40 || c == 44 {
+            out.push('_');
+        }
+        i += 1;
+    }
+    out
 }
 
 fn dbg_spec_hex(spec: &str) -> String {

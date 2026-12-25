@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "j2-std-report",
-  "generated": "2026-12-18T20:50:51.047Z",
+  "generated": "2026-12-25T20:54:14.676Z",
   "release": "1.100.0",
   "matrix": {
     "modules": 1032,
@@ -3092,6 +3092,7 @@
         "codegen_run",
         "common/mod",
         "differential",
+        "regressions",
         "e2e",
         "toolchain",
         "tooling"
@@ -3112,7 +3113,8 @@
       ],
       "tests": [
         "common/mod",
-        "differential"
+        "differential",
+        "regressions"
       ],
       "verified": true
     },
@@ -3208,7 +3210,8 @@
         "value_clos_return"
       ],
       "tests": [
-        "iterators"
+        "iterators",
+        "regressions"
       ],
       "verified": true
     },
@@ -3220,7 +3223,8 @@
         "iterators_min_max_by_key"
       ],
       "tests": [
-        "iterators"
+        "iterators",
+        "regressions"
       ],
       "verified": true
     },
@@ -3351,6 +3355,7 @@
       ],
       "tests": [
         "collections",
+        "regressions",
         "e2e"
       ],
       "verified": true
@@ -4719,7 +4724,9 @@
         "map_iter_next_last",
         "set_iter_next_last"
       ],
-      "tests": [],
+      "tests": [
+        "regressions"
+      ],
       "verified": true
     },
     {
@@ -4736,7 +4743,8 @@
         "app_ticket"
       ],
       "tests": [
-        "collections"
+        "collections",
+        "regressions"
       ],
       "verified": true
     },

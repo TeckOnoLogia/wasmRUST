@@ -812,13 +812,21 @@ pub extern "C" fn run(n: i32) -> i32 {
 }
 
 #[test]
-fn debug_option_named_lehnt_ab() {
-    let err = compiler::compile(
-        "#[derive(Debug)]\nstruct P { x: i32 }\nfn f(n: i32) -> i32 { let o: Option<P> = Some(P { x: n }); let s: String = format!(\"{:?}\", o); s.len() as i32 }",
-    )
-    .err()
-    .expect("Option<Struct> im Debug muss abgelehnt werden");
-    assert!(err.msg.contains("nicht unterstützt"), "msg: {}", err.msg);
+fn debug_option_named_positiv() {
+    let dir = std::env::temp_dir().join(format!("wasmrustwasm_dbgnamedopt_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("tmp");
+    let src = r#"#[derive(Debug)]
+struct P { x: i32 }
+#[no_mangle]
+pub extern "C" fn run(n: i32) -> i32 {
+    let o: Option<P> = Some(P { x: 3 });
+    let mut r: i32 = 0;
+    if format!("{:?}", o) == "Some(P { x: 3 })" { r += 1; }
+    if format!("{:#?}", o) == "Some(\n    P {\n        x: 3,\n    },\n)" { r += 2; }
+    r + n * 0
+}
+"#;
+    assert_run(src, &dir, "dbgnamedopt", &[(0, 3)]);
 }
 
 

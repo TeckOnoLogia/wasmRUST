@@ -139,6 +139,205 @@ fn parse_helpers() -> String {
     s
 }
 
+fn src_has_dur_try(src: &str) -> bool {
+    let mut n1: String = String::from("try_from_secs_f64");
+    n1.push('(');
+    if src.contains("try_from_secs_f64") {
+        if src.contains(n1.as_str()) {
+            return true;
+        }
+    }
+    let mut n2: String = String::from("try_from_secs_f32");
+    n2.push('(');
+    if src.contains("try_from_secs_f32") {
+        if src.contains(n2.as_str()) {
+            return true;
+        }
+    }
+    let mut n3: String = String::from("::from_secs_f64");
+    n3.push('(');
+    if src.contains(n3.as_str()) {
+        return true;
+    }
+    let mut n4: String = String::from("::from_secs_f32");
+    n4.push('(');
+    if src.contains(n4.as_str()) {
+        return true;
+    }
+    false
+}
+
+fn dur_try_helpers() -> String {
+    let mut s: String = String::new();
+    s.push_str("fn __wrs_dur_try_secs_f64(x: f64) -> Result<i64, i32> {\n");
+    s.push_str("    if x < 0.0 { return Err(1); }\n");
+    s.push_str("    if x.is_nan() { return Err(1); }\n");
+    s.push_str("    if x.is_infinite() { return Err(1); }\n");
+    s.push_str("    if x > 9223372036.854774 { return Err(1); }\n");
+    s.push_str("    let bits: i64 = x.to_bits();\n");
+    s.push_str("    let mant: i64 = (bits & 4503599627370495) | 4503599627370496;\n");
+    s.push_str("    let expb: i64 = (bits >> 52) & 2047;\n");
+    s.push_str("    let exp: i64 = expb - 1023;\n");
+    s.push_str("    let neg31: i64 = 0 - 31;\n");
+    s.push_str("    if exp < neg31 { return Ok(0); }\n");
+    s.push_str("    let one: i64 = 1;\n");
+    s.push_str("    let mh: i64 = mant >> 32;\n");
+    s.push_str("    let ml: i64 = mant & 4294967295;\n");
+    s.push_str("    let p1: i64 = mh * 1953125;\n");
+    s.push_str("    let p2: i64 = ml * 1953125;\n");
+    s.push_str("    let mhi: i64 = p1 + (p2 >> 32);\n");
+    s.push_str("    let mlo: i64 = p2 & 4294967295;\n");
+    s.push_str("    let sh43: i64 = 43;\n");
+    s.push_str("    let s: i64 = sh43 - exp;\n");
+    s.push_str("    let mut q: i64 = 0;\n");
+    s.push_str("    let mut cmpv: i64 = 0;\n");
+    s.push_str("    if s <= 32 {\n");
+    s.push_str("        let sh: i64 = 32 - s;\n");
+    s.push_str("        q = (mhi << sh) | (mlo >> s);\n");
+    s.push_str("        let msk: i64 = (one << s) - 1;\n");
+    s.push_str("        let rem: i64 = mlo & msk;\n");
+    s.push_str("        let half: i64 = one << (s - 1);\n");
+    s.push_str("        if rem > half {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        } else if rem < half {\n");
+    s.push_str("            cmpv = 0 - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        let s2: i64 = s - 32;\n");
+    s.push_str("        q = mhi >> s2;\n");
+    s.push_str("        let msk2: i64 = (one << s2) - 1;\n");
+    s.push_str("        let alow: i64 = mhi & msk2;\n");
+    s.push_str("        let half2: i64 = one << (s2 - 1);\n");
+    s.push_str("        if alow > half2 {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        } else if alow < half2 {\n");
+    s.push_str("            cmpv = 0 - 1;\n");
+    s.push_str("        } else if mlo > 0 {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    if cmpv > 0 {\n");
+    s.push_str("        q += 1;\n");
+    s.push_str("    } else if cmpv == 0 {\n");
+    s.push_str("        if q % 2 != 0 {\n");
+    s.push_str("            q += 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    Ok(q)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_dur_try_secs_f32(x: f32) -> Result<i64, i32> {\n");
+    s.push_str("    let xd: f64 = x as f64;\n");
+    s.push_str("    if xd < 0.0 { return Err(1); }\n");
+    s.push_str("    if xd.is_nan() { return Err(1); }\n");
+    s.push_str("    if xd.is_infinite() { return Err(1); }\n");
+    s.push_str("    if xd > 9223372036.854774 { return Err(1); }\n");
+    s.push_str("    let bits: i64 = xd.to_bits();\n");
+    s.push_str("    let mant: i64 = (bits & 4503599627370495) | 4503599627370496;\n");
+    s.push_str("    let expb: i64 = (bits >> 52) & 2047;\n");
+    s.push_str("    let exp: i64 = expb - 1023;\n");
+    s.push_str("    let neg31: i64 = 0 - 31;\n");
+    s.push_str("    if exp < neg31 { return Ok(0); }\n");
+    s.push_str("    let one: i64 = 1;\n");
+    s.push_str("    let mh: i64 = mant >> 32;\n");
+    s.push_str("    let ml: i64 = mant & 4294967295;\n");
+    s.push_str("    let p1: i64 = mh * 1953125;\n");
+    s.push_str("    let p2: i64 = ml * 1953125;\n");
+    s.push_str("    let mhi: i64 = p1 + (p2 >> 32);\n");
+    s.push_str("    let mlo: i64 = p2 & 4294967295;\n");
+    s.push_str("    let sh43: i64 = 43;\n");
+    s.push_str("    let s: i64 = sh43 - exp;\n");
+    s.push_str("    let mut q: i64 = 0;\n");
+    s.push_str("    let mut cmpv: i64 = 0;\n");
+    s.push_str("    if s <= 32 {\n");
+    s.push_str("        let sh: i64 = 32 - s;\n");
+    s.push_str("        q = (mhi << sh) | (mlo >> s);\n");
+    s.push_str("        let msk: i64 = (one << s) - 1;\n");
+    s.push_str("        let rem: i64 = mlo & msk;\n");
+    s.push_str("        let half: i64 = one << (s - 1);\n");
+    s.push_str("        if rem > half {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        } else if rem < half {\n");
+    s.push_str("            cmpv = 0 - 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    } else {\n");
+    s.push_str("        let s2: i64 = s - 32;\n");
+    s.push_str("        q = mhi >> s2;\n");
+    s.push_str("        let msk2: i64 = (one << s2) - 1;\n");
+    s.push_str("        let alow: i64 = mhi & msk2;\n");
+    s.push_str("        let half2: i64 = one << (s2 - 1);\n");
+    s.push_str("        if alow > half2 {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        } else if alow < half2 {\n");
+    s.push_str("            cmpv = 0 - 1;\n");
+    s.push_str("        } else if mlo > 0 {\n");
+    s.push_str("            cmpv = 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    if cmpv > 0 {\n");
+    s.push_str("        q += 1;\n");
+    s.push_str("    } else if cmpv == 0 {\n");
+    s.push_str("        if q % 2 != 0 {\n");
+    s.push_str("            q += 1;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    s.push_str("    Ok(q)\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_dur_from_secs_f64(x: f64) -> i64 {\n");
+    s.push_str("    let r = __wrs_dur_try_secs_f64(x);\n");
+    s.push_str("    if r.is_ok() {\n");
+    s.push_str("        r.unwrap()\n");
+    s.push_str("    } else {\n");
+    s.push_str("        panic!(\"invalid duration\")\n");
+    s.push_str("    }\n");
+    s.push_str("}\n");
+    s.push_str("fn __wrs_dur_from_secs_f32(x: f32) -> i64 {\n");
+    s.push_str("    let r = __wrs_dur_try_secs_f32(x);\n");
+    s.push_str("    if r.is_ok() {\n");
+    s.push_str("        r.unwrap()\n");
+    s.push_str("    } else {\n");
+    s.push_str("        panic!(\"invalid duration\")\n");
+    s.push_str("    }\n");
+    s.push_str("}\n");
+    s
+}
+
+fn src_has_overflowing(src: &str) -> bool {
+    let mut n1: String = String::from(".");
+    n1.push_str("overflowing_");
+    if src.contains(n1.as_str()) {
+        return true;
+    }
+    false
+}
+
+fn overflowing_helpers() -> String {
+    let mut s: String = String::new();
+    let mut ti: usize = 0;
+    while ti < 2 {
+        let mut ty: &str = "i32";
+        let mut bits: i32 = 32;
+        let mut mask: i32 = 31;
+        let mut minx: &str = "-2147483647 - 1";
+        if ti == 1 {
+            ty = "i64";
+            bits = 64;
+            mask = 63;
+            minx = "-9223372036854775807 - 1";
+        }
+        s.push_str(&format!("fn __wrs_ovf_add_{}(a: {}, b: {}) -> ({}, bool) {{\n    let r: {} = a + b;\n    let o: bool = ((a ^ r) & (b ^ r)) < 0;\n    (r, o)\n}}\n", ty, ty, ty, ty, ty));
+        s.push_str(&format!("fn __wrs_ovf_sub_{}(a: {}, b: {}) -> ({}, bool) {{\n    let r: {} = a - b;\n    let o: bool = ((a ^ b) & (a ^ r)) < 0;\n    (r, o)\n}}\n", ty, ty, ty, ty, ty));
+        s.push_str(&format!("fn __wrs_ovf_mul_{}(a: {}, b: {}) -> ({}, bool) {{\n    let r: {} = a * b;\n    let mut o: bool = false;\n    if a != 0 && b != 0 {{\n        if (a == ({}) && b == -1) || (b == ({}) && a == -1) {{\n            o = true;\n        }} else if r / a != b {{\n            o = true;\n        }}\n    }}\n    (r, o)\n}}\n", ty, ty, ty, ty, ty, minx, minx));
+        s.push_str(&format!("fn __wrs_ovf_div_{}(a: {}, b: {}) -> ({}, bool) {{\n    if a == ({}) && b == -1 {{\n        let m: {} = {};\n        return (m, true);\n    }}\n    let r: {} = a / b;\n    (r, false)\n}}\n", ty, ty, ty, ty, minx, ty, minx, ty));
+        s.push_str(&format!("fn __wrs_ovf_rem_{}(a: {}, b: {}) -> ({}, bool) {{\n    if a == ({}) && b == -1 {{\n        let z: {} = 0;\n        return (z, true);\n    }}\n    let r: {} = a % b;\n    (r, false)\n}}\n", ty, ty, ty, ty, minx, ty, ty));
+        s.push_str(&format!("fn __wrs_ovf_neg_{}(a: {}) -> ({}, bool) {{\n    let r: {} = 0 - a;\n    let o: bool = a == ({});\n    (r, o)\n}}\n", ty, ty, ty, ty, minx));
+        s.push_str(&format!("fn __wrs_ovf_abs_{}(a: {}) -> ({}, bool) {{\n    let mut r: {} = a;\n    if a < 0 {{\n        r = 0 - a;\n    }}\n    let o: bool = a == ({});\n    (r, o)\n}}\n", ty, ty, ty, ty, minx));
+        s.push_str(&format!("fn __wrs_ovf_shl_{}(a: {}, rhs: i32) -> ({}, bool) {{\n    let sh: {} = (rhs & {}) as {};\n    let r: {} = a << sh;\n    let o: bool = rhs < 0 || rhs >= {};\n    (r, o)\n}}\n", ty, ty, ty, ty, mask, ty, ty, bits));
+        s.push_str(&format!("fn __wrs_ovf_shr_{}(a: {}, rhs: i32) -> ({}, bool) {{\n    let sh: {} = (rhs & {}) as {};\n    let r: {} = a >> sh;\n    let o: bool = rhs < 0 || rhs >= {};\n    (r, o)\n}}\n", ty, ty, ty, ty, mask, ty, ty, bits));
+        ti += 1;
+    }
+    s
+}
+
 fn src_has_bsearch(src: &str) -> bool {
     let mut needle: String = String::from(".binary");
     needle.push('_');
@@ -255,6 +454,9 @@ fn src_has_path_ends(src: &str) -> bool {
     let mut p2b: String = String::from("PathBuf::from");
     p2b.push('(');
     if src.contains(p2b.as_str()) {
+        return true;
+    }
+    if src.contains("env::temp_dir(") {
         return true;
     }
     let mut p3: String = String::from("env::current");
@@ -670,6 +872,8 @@ pub fn prepare(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Parse
     let need_bs: bool = src_has_bsearch(src);
     let need_nth: bool = src_has_nth(src);
     let need_pends: bool = src_has_path_ends(src);
+    let need_dur_try: bool = src_has_dur_try(src);
+    let need_ovf: bool = src_has_overflowing(src);
     let mut extra: String = String::new();
     if need_parse {
         extra.push_str(&parse_helpers());
@@ -682,6 +886,12 @@ pub fn prepare(src: &str) -> Result<crate::ast::AstProgram, crate::parser::Parse
     }
     if need_pends {
         extra.push_str(&path_helpers());
+    }
+    if need_dur_try {
+        extra.push_str(&dur_try_helpers());
+    }
+    if need_ovf {
+        extra.push_str(&overflowing_helpers());
     }
     let mut prog: crate::ast::AstProgram = if extra.is_empty() {
         prepare_inner(src)?
@@ -2243,6 +2453,9 @@ fn scan_container_types(src: &str) -> Vec<String> {
     while i < n {
         if i + 4 <= n && bs[i] == 86 && bs[i + 1] == 101 && bs[i + 2] == 99 && bs[i + 3] == 60 {
             let mut j: usize = i + 4;
+            while j < n && bs[j] == 32 {
+                j += 1;
+            }
             let mut name: String = String::new();
             while j < n {
                 let c: u8 = bs[j];
@@ -2251,6 +2464,45 @@ fn scan_container_types(src: &str) -> Vec<String> {
                     j += 1;
                 } else {
                     break;
+                }
+            }
+            if (name == "Vec" || name == "Option") && j < n && bs[j] == 60 {
+                let mut k2: usize = j + 1;
+                while k2 < n && bs[k2] == 32 {
+                    k2 += 1;
+                }
+                let mut inner: String = String::new();
+                while k2 < n {
+                    let c: u8 = bs[k2];
+                    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 58 {
+                        inner.push(c as char);
+                        k2 += 1;
+                    } else {
+                        break;
+                    }
+                }
+                while k2 < n && bs[k2] == 32 {
+                    k2 += 1;
+                }
+                if !inner.is_empty() && k2 + 1 < n && bs[k2] == 62 {
+                    k2 += 1;
+                    while k2 < n && bs[k2] == 32 {
+                        k2 += 1;
+                    }
+                    if k2 < n && bs[k2] == 62 {
+                        let itag: String = canon_container_tag(inner);
+                        if container_scalar(&itag) {
+                            if name == "Vec" {
+                                add_container(&mut out, format!("vec_@vvec({})", itag));
+                                add_container(&mut out, format!("vec_{}", itag));
+                            } else {
+                                add_container(&mut out, format!("vec___opt_{}", itag));
+                                add_container(&mut out, format!("opt_{}", itag));
+                            }
+                            i = k2 + 1;
+                            continue;
+                        }
+                    }
                 }
             }
             while j < n && bs[j] == 32 {
@@ -2265,6 +2517,9 @@ fn scan_container_types(src: &str) -> Vec<String> {
         }
         if i + 7 <= n && bs[i] == 79 && bs[i + 1] == 112 && bs[i + 2] == 116 && bs[i + 3] == 105 && bs[i + 4] == 111 && bs[i + 5] == 110 && bs[i + 6] == 60 {
             let mut j: usize = i + 7;
+            while j < n && bs[j] == 32 {
+                j += 1;
+            }
             let mut name: String = String::new();
             while j < n {
                 let c: u8 = bs[j];
@@ -2273,6 +2528,40 @@ fn scan_container_types(src: &str) -> Vec<String> {
                     j += 1;
                 } else {
                     break;
+                }
+            }
+            if name == "Vec" && j < n && bs[j] == 60 {
+                let mut k2: usize = j + 1;
+                while k2 < n && bs[k2] == 32 {
+                    k2 += 1;
+                }
+                let mut inner: String = String::new();
+                while k2 < n {
+                    let c: u8 = bs[k2];
+                    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 58 {
+                        inner.push(c as char);
+                        k2 += 1;
+                    } else {
+                        break;
+                    }
+                }
+                while k2 < n && bs[k2] == 32 {
+                    k2 += 1;
+                }
+                if !inner.is_empty() && k2 + 1 < n && bs[k2] == 62 {
+                    k2 += 1;
+                    while k2 < n && bs[k2] == 32 {
+                        k2 += 1;
+                    }
+                    if k2 < n && bs[k2] == 62 {
+                        let itag: String = canon_container_tag(inner);
+                        if container_scalar(&itag) {
+                            add_container(&mut out, format!("opt_@optvec({})", itag));
+                            add_container(&mut out, format!("vec_{}", itag));
+                            i = k2 + 1;
+                            continue;
+                        }
+                    }
                 }
             }
             while j < n && bs[j] == 32 {
@@ -2365,18 +2654,36 @@ fn dbg_ph(spec: &str) -> String {
     format!("{{:{}}}", spec)
 }
 
-fn dbg_fn(name: &str, spec: &str) -> String {
-    if spec.len() == 0 {
-        return format!("__dbg_{}", name);
+fn dbg_slug(name: &str) -> String {
+    let bs = name.as_bytes();
+    let mut out: String = String::new();
+    let mut i: usize = 0;
+    while i < bs.len() {
+        let c: u8 = bs[i];
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
+            out.push(c as char);
+        } else if c == 40 || c == 44 {
+            out.push('_');
+        }
+        i += 1;
     }
-    format!("__dbg_{}__{}", name, dbg_spec_id(spec))
+    out
+}
+
+fn dbg_fn(name: &str, spec: &str) -> String {
+    let slug: String = dbg_slug(name);
+    if spec.len() == 0 {
+        return format!("__dbg_{}", slug);
+    }
+    format!("__dbg_{}__{}", slug, dbg_spec_id(spec))
 }
 
 fn dbgp_fn(name: &str, spec: &str) -> String {
+    let slug: String = dbg_slug(name);
     if spec.len() == 0 {
-        return format!("__dbgp_{}", name);
+        return format!("__dbgp_{}", slug);
     }
-    format!("__dbgp_{}__{}", name, dbg_spec_id(spec))
+    format!("__dbgp_{}__{}", slug, dbg_spec_id(spec))
 }
 
 fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, specs: &Vec<String>) -> String {
@@ -2395,19 +2702,44 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
         }
         let mut supported: bool = false;
         let mut named: bool = false;
+        let mut vecvec: bool = false;
+        let mut inner_ty: String = String::new();
+        let mut inner_base: String = String::new();
+        let mut ty: String = tag.clone();
         if !tag.is_empty() {
             if container_scalar(&tag) {
                 supported = true;
+            } else if kind == "vec" && tag.starts_with("@vvec(") && tag.ends_with(")") {
+                let inner: String = tag[6..tag.len() - 1].to_string();
+                if container_scalar(&inner) {
+                    supported = true;
+                    vecvec = true;
+                    inner_ty = inner.clone();
+                    ty = format!("Vec<{}>", inner);
+                }
+            } else if kind == "opt" && tag.starts_with("@optvec(") && tag.ends_with(")") {
+                let inner: String = tag[8..tag.len() - 1].to_string();
+                if container_scalar(&inner) {
+                    supported = true;
+                    named = true;
+                    ty = format!("Vec<{}>", inner);
+                    inner_base = format!("vec_{}", inner);
+                }
+            } else if kind == "vec" && tag.starts_with("__opt_") {
+                let inner: String = tag[6..].to_string();
+                if container_scalar(&inner) {
+                    supported = true;
+                    named = true;
+                    ty = format!("Option<{}>", inner);
+                    inner_base = format!("opt_{}", inner);
+                }
             } else if dbg_has(prog, tag.clone()) && dbg_named_ok(prog, tag.clone(), 0) {
                 supported = true;
                 named = true;
+                inner_base = ty.clone();
             }
         }
-        if kind == "opt" && named {
-            supported = false;
-        }
         if supported {
-            let ty: String = tag.clone();
             let base: String = format!("{}_{}", kind, tag);
             let mut k: usize = 0;
             while k <= specs.len() {
@@ -2420,7 +2752,18 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                 let cfname: String = dbg_fn(base.as_str(), spec.as_str());
                 let pfname: String = dbgp_fn(base.as_str(), spec.as_str());
                 if k == 0 || !alt {
-                    if kind == "vec" {
+                    if kind == "vec" && vecvec {
+                        out = format!(
+                            "{}fn {}(x: Vec<{}>) -> String {{\n    let mut out: String = String::from(\"[\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        if i > 0 {{\n            out = format!(\"{{}}, \", out);\n        }}\n        out = format!(\"{{}}[\", out);\n        let mut j: i32 = 0;\n        while j < x[i].len() as i32 {{\n            let e: {} = x[i][j];\n            if j > 0 {{\n                out = format!(\"{{}}, \", out);\n            }}\n",
+                            out, cfname, ty, inner_ty
+                        );
+                        let mut ln: String = format!("{}            out = format!(\"{{}}{}", out, ph);
+                        ln = format!("{}\", out, e);\n", ln);
+                        out = format!(
+                            "{}            j = j + 1;\n        }}\n        out = format!(\"{{}}]\", out);\n        i = i + 1;\n    }}\n    out = format!(\"{{}}]\", out);\n    out\n}}\n\n",
+                            ln
+                        );
+                    } else if kind == "vec" {
                         out = format!(
                             "{}fn {}(x: Vec<{}>) -> String {{\n    let mut out: String = String::from(\"[\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        if i > 0 {{\n            out = format!(\"{{}}, \", out);\n        }}\n        let e: {} = x[i];\n",
                             out, cfname, ty, ty
@@ -2428,7 +2771,7 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         if named {
                             out = format!(
                                 "{}        let t: String = {}(e);\n        out = format!(\"{{}}{{}}\", out, t);\n",
-                                out, dbg_fn(ty.as_str(), spec.as_str())
+                                out, dbg_fn(inner_base.as_str(), spec.as_str())
                             );
                         } else {
                             let mut ln: String = format!("{}        out = format!(\"{{}}{}", out, ph);
@@ -2447,7 +2790,7 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         if named {
                             out = format!(
                                 "{}        Some(v) => {{ let t: String = {}(v); d = format!(\"Some({{}})\", t); }},\n",
-                                out, dbg_fn(ty.as_str(), spec.as_str())
+                                out, dbg_fn(inner_base.as_str(), spec.as_str())
                             );
                         } else {
                             out = format!(
@@ -2462,7 +2805,18 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                     }
                 }
                 if k == 0 || alt {
-                    if kind == "vec" {
+                    if kind == "vec" && vecvec {
+                        out = format!(
+                            "{}fn {}(x: Vec<{}>, ind: i32) -> String {{\n    if x.len() == 0 {{\n        return String::from(\"[]\");\n    }}\n    let mut out: String = String::from(\"[\\n\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        if x[i].len() == 0 {{\n            out = format!(\"{{}}{{}}[],\\n\", out, __dbg_pad(ind + 4));\n        }} else {{\n            out = format!(\"{{}}{{}}[\\n\", out, __dbg_pad(ind + 4));\n            let mut j: i32 = 0;\n            while j < x[i].len() as i32 {{\n                let e: {} = x[i][j];\n",
+                            out, pfname, ty, inner_ty
+                        );
+                        let mut ln: String = format!("{}                out = format!(\"{{}}{{}}{}", out, ph);
+                        ln = format!("{},\\n\", out, __dbg_pad(ind + 8), e);\n", ln);
+                        out = format!(
+                            "{}                j = j + 1;\n            }}\n            out = format!(\"{{}}{{}}],\\n\", out, __dbg_pad(ind + 4));\n        }}\n        i = i + 1;\n    }}\n    out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n    out.push(']');\n    out\n}}\n\n",
+                            ln
+                        );
+                    } else if kind == "vec" {
                         out = format!(
                             "{}fn {}(x: Vec<{}>, ind: i32) -> String {{\n    if x.len() == 0 {{\n        return String::from(\"[]\");\n    }}\n    let mut out: String = String::from(\"[\\n\");\n    let mut i: i32 = 0;\n    while i < x.len() as i32 {{\n        let e: {} = x[i];\n",
                             out, pfname, ty, ty
@@ -2470,7 +2824,7 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         if named {
                             out = format!(
                                 "{}        let t: String = {}(e, ind + 4);\n        out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), t);\n",
-                                out, dbgp_fn(ty.as_str(), spec.as_str())
+                                out, dbgp_fn(inner_base.as_str(), spec.as_str())
                             );
                         } else {
                             let mut ln: String = format!("{}        out = format!(\"{{}}{{}}{}", out, ph);
@@ -2489,7 +2843,7 @@ fn container_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         if named {
                             out = format!(
                                 "{}        Some(v) => {{ let t: String = {}(v, ind + 4); d = format!(\"Some(\\n{{}}{{}},\\n{{}})\", __dbg_pad(ind + 4), t, __dbg_pad(ind)); }},\n",
-                                out, dbgp_fn(ty.as_str(), spec.as_str())
+                                out, dbgp_fn(inner_base.as_str(), spec.as_str())
                             );
                         } else {
                             let mut s2: String = format!("{}        Some(v) => {{ d = format!(\"Some(\\n{{}}", out);
@@ -2614,7 +2968,19 @@ fn dbg_struct_ok(prog: &crate::ast::AstProgram, si: usize, depth: i32) -> bool {
             }
         } else {
             if !fvn.is_empty() {
-                if !(dbg_has(prog, fvn.clone()) && dbg_named_ok(prog, fvn.clone(), depth + 1)) {
+                let mut oknest: bool = false;
+                if fvn.starts_with("@vvec(") && fvn.ends_with(")") {
+                    let inner: String = fvn[6..fvn.len() - 1].to_string();
+                    if container_scalar(&inner) {
+                        oknest = true;
+                    }
+                } else if fvn.starts_with("__opt_") {
+                    let inner: String = fvn[6..].to_string();
+                    if container_scalar(&inner) {
+                        oknest = true;
+                    }
+                }
+                if !oknest && !(dbg_has(prog, fvn.clone()) && dbg_named_ok(prog, fvn.clone(), depth + 1)) {
                     return false;
                 }
             }
@@ -2632,7 +2998,14 @@ fn dbg_struct_ok(prog: &crate::ast::AstProgram, si: usize, depth: i32) -> bool {
                     }
                 }
             } else if !on.is_empty() {
-                if on != "String" {
+                let mut okon: bool = on == "String";
+                if on.starts_with("@optvec(") && on.ends_with(")") {
+                    let inner: String = on[8..on.len() - 1].to_string();
+                    if container_scalar(&inner) {
+                        okon = true;
+                    }
+                }
+                if !okon {
                     return false;
                 }
             }
@@ -2653,6 +3026,124 @@ fn dbg_struct_ok(prog: &crate::ast::AstProgram, si: usize, depth: i32) -> bool {
     true
 }
 
+fn dbg_enum_field_class(
+    prog: &crate::ast::AstProgram,
+    w: u32,
+    vs: crate::ast::Ty,
+    vn: &str,
+    c0: &Option<String>,
+    c1: &Option<String>,
+    pty: crate::ast::Ty,
+    depth: i32,
+) -> String {
+    if w == 1 {
+        let mut cn: String = String::new();
+        if let Some(x) = c0.clone() {
+            cn = x;
+        }
+        if !cn.is_empty() && cn != "String" {
+            if dbg_named_ok(prog, cn.clone(), depth + 1) {
+                return format!("N:{}", cn);
+            }
+            return String::from("X");
+        }
+        if cn == "String" || dbg_scalar_ok(pty) || pty == crate::ast::Ty::Str {
+            return String::from("F");
+        }
+        return String::from("X");
+    }
+    if w == 2 {
+        if vn.starts_with("@onv2(") && vn.ends_with(")") {
+            let inner: String = vn[6..vn.len() - 1].to_string();
+            if inner == "i32" || inner == "i64" || inner == "f32" || inner == "f64"
+                || inner == "bool" || inner == "u8" || inner == "String"
+            {
+                return format!("C:opt_{}", inner);
+            }
+            return String::from("X");
+        }
+        let mut cnn: String = String::new();
+        if let Some(x) = c1.clone() {
+            cnn = x;
+        }
+        if !cnn.is_empty() {
+            if cnn == "String" {
+                return String::from("C:opt_String");
+            }
+            if dbg_named_ok(prog, cnn.clone(), depth + 1) {
+                return format!("C:opt_{}", cnn);
+            }
+        }
+        return String::from("X");
+    }
+    if w == 3 {
+        if vs != crate::ast::Ty::Unit {
+            if vs == crate::ast::Ty::Str {
+                return String::from("C:vec_String");
+            }
+            if dbg_scalar_ok(vs) {
+                let t: String = container_ty_name(vs);
+                return format!("C:vec_{}", t);
+            }
+            return String::from("X");
+        }
+        if vn.starts_with("@vvec(") && vn.ends_with(")") {
+            let inner: String = vn[6..vn.len() - 1].to_string();
+            if container_scalar(&inner) {
+                return format!("C:vec_{}", vn);
+            }
+            return String::from("X");
+        }
+        if vn.starts_with("__opt_") {
+            let inner: String = vn[6..].to_string();
+            if container_scalar(&inner) {
+                return format!("C:vec_{}", vn);
+            }
+            return String::from("X");
+        }
+        if vn.len() > 0 && !vn.starts_with('@') {
+            if dbg_named_ok(prog, vn.to_string(), depth + 1) {
+                return format!("C:vec_{}", vn);
+            }
+        }
+        return String::from("X");
+    }
+    if w == 4 {
+        if vn.starts_with("@onv(") && vn.ends_with(")") {
+            let inner: String = vn[5..vn.len() - 1].to_string();
+            if container_scalar(&inner) {
+                return format!("C:opt_@optvec({})", inner);
+            }
+        }
+        return String::from("X");
+    }
+    String::from("X")
+}
+
+fn dbg_enum_class_at(
+    prog: &crate::ast::AstProgram,
+    ptys: &Vec<crate::ast::Ty>,
+    cus: &Vec<Option<String>>,
+    widths: &Vec<u32>,
+    vsc: &Vec<crate::ast::Ty>,
+    vnm: &Vec<String>,
+    gi: usize,
+    ps: usize,
+    depth: i32,
+) -> String {
+    let w: u32 = widths[gi];
+    let vs: crate::ast::Ty = vsc[gi];
+    let vn: String = vnm[gi].clone();
+    let c0: Option<String> = cus[ps].clone();
+    let pty: crate::ast::Ty = ptys[ps];
+    if w == 2 && ps + 1 < cus.len() {
+        let c1v: Option<String> = cus[ps + 1].clone();
+        return dbg_enum_field_class(prog, w, vs, vn.as_str(), &c0, &c1v, pty, depth);
+    }
+    let c1n: Option<String> = None;
+    dbg_enum_field_class(prog, w, vs, vn.as_str(), &c0, &c1n, pty, depth)
+}
+
 fn dbg_enum_ok(prog: &crate::ast::AstProgram, ei: usize, depth: i32) -> bool {
     let ed: crate::ast::EnumDecl = prog.enums[ei].clone();
     if !ed.tparams.is_empty() {
@@ -2664,6 +3155,7 @@ fn dbg_enum_ok(prog: &crate::ast::AstProgram, ei: usize, depth: i32) -> bool {
     let vsc: Vec<crate::ast::Ty> = ed.variant_vec_scalar_flat.clone();
     let vnm: Vec<String> = ed.variant_vec_named_flat.clone();
     let voff: Vec<u32> = ed.variant_flat_off.clone();
+    let widths: Vec<u32> = ed.variant_widths_flat.clone();
     let noff: Vec<u32> = ed.variant_named_off.clone();
     let nflat: Vec<String> = ed.variant_named_flat.clone();
     let nvar: usize = ed.variant_name_flat.len();
@@ -2675,43 +3167,39 @@ fn dbg_enum_ok(prog: &crate::ast::AstProgram, ei: usize, depth: i32) -> bool {
             p1 = offs[vi + 1];
         }
         let f0: u32 = voff[vi];
-        let mut f1: u32 = vsc.len() as u32;
+        let mut f1: u32 = widths.len() as u32;
         if vi + 1 < voff.len() {
             f1 = voff[vi + 1];
         }
-        let mut fi: u32 = f0;
-        while fi < f1 {
-            let sv: crate::ast::Ty = vsc[fi as usize];
-            if sv != crate::ast::Ty::Unit {
-                return false;
-            }
-            let sn: String = vnm[fi as usize].clone();
-            if !sn.is_empty() {
-                return false;
-            }
-            fi += 1;
-        }
+        let nf: usize = (f1 - f0) as usize;
         let n0: u32 = noff[vi];
         let mut n1: u32 = nflat.len() as u32;
         if vi + 1 < noff.len() {
             n1 = noff[vi + 1];
         }
         let nn: usize = (n1 - n0) as usize;
-        if nn > 0 && nn != (p1 - p0) as usize {
+        if nn > 0 && nn != nf {
             return false;
         }
-        let mut pi: u32 = p0;
-        while pi < p1 {
-            let ft: crate::ast::Ty = ptys[pi as usize];
-            let mut cn: String = String::new();
-            let co: Option<String> = cus[pi as usize].clone();
-            if let Some(x) = co {
-                cn = x;
-            }
-            if !dbg_field_ok(prog, ft, cn, depth) {
+        let mut ps: usize = p0 as usize;
+        let mut fi: u32 = f0;
+        while fi < f1 {
+            let gi: usize = fi as usize;
+            let w: u32 = widths[gi];
+            if ps >= cus.len() || ps + (w as usize) > ptys.len() {
                 return false;
             }
-            pi += 1;
+            let cls: String = dbg_enum_class_at(
+                prog, &ptys, &cus, &widths, &vsc, &vnm, gi, ps, depth,
+            );
+            if cls == "X" {
+                return false;
+            }
+            ps += w as usize;
+            fi += 1;
+        }
+        if ps != p1 as usize {
+            return false;
         }
         vi += 1;
     }
@@ -3108,16 +3596,16 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         let fv: crate::ast::Ty = sd.field_vec[fi2];
                         let fvn_p: String = sd.field_vec_name[fi2].clone();
                         let fon_p: String = sd.field_opt_name[fi2].clone();
-                        if fv != crate::ast::Ty::Unit {
-                            ctag = format!("vec_{}", container_ty_name(fv));
-                        } else if !fvn_p.is_empty() {
+                        if !fvn_p.is_empty() {
                             ctag = format!("vec_{}", fvn_p);
+                        } else if fv != crate::ast::Ty::Unit {
+                            ctag = format!("vec_{}", container_ty_name(fv));
                         } else {
                             let fo: crate::ast::Ty = sd.field_opt_elem[fi2];
-                            if fo != crate::ast::Ty::Unit {
-                                ctag = format!("opt_{}", container_ty_name(fo));
-                            } else if !fon_p.is_empty() {
+                            if !fon_p.is_empty() {
                                 ctag = format!("opt_{}", fon_p);
+                            } else if fo != crate::ast::Ty::Unit {
+                                ctag = format!("opt_{}", container_ty_name(fo));
                             }
                         }
                         if !ctag.is_empty() && container_exists(containers, ctag.clone()) {
@@ -3170,7 +3658,11 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
             let noff: Vec<u32> = ed.variant_named_off.clone();
             let nflat: Vec<String> = ed.variant_named_flat.clone();
             let cus: Vec<Option<String>> = ed.variant_custom_flat.clone();
-            let ptys_len: usize = ed.variant_ptys_flat.len();
+            let ptys: Vec<crate::ast::Ty> = ed.variant_ptys_flat.clone();
+            let widths: Vec<u32> = ed.variant_widths_flat.clone();
+            let vsc: Vec<crate::ast::Ty> = ed.variant_vec_scalar_flat.clone();
+            let vnm: Vec<String> = ed.variant_vec_named_flat.clone();
+            let voffs: Vec<u32> = ed.variant_flat_off.clone();
             let nvar: usize = ed.variant_name_flat.len();
             let mut k: usize = 0;
             while k <= specs.len() {
@@ -3187,12 +3679,12 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                     let mut vi: usize = 0;
                     while vi < nvar {
                         let vname: String = ed.variant_name_flat[vi].clone();
-                        let p0: u32 = offs[vi];
-                        let mut p1: u32 = ptys_len as u32;
-                        if vi + 1 < offs.len() {
-                            p1 = offs[vi + 1];
+                        let f0: u32 = voffs[vi];
+                        let mut f1: u32 = widths.len() as u32;
+                        if vi + 1 < voffs.len() {
+                            f1 = voffs[vi + 1];
                         }
-                        let np: usize = (p1 - p0) as usize;
+                        let nf: usize = (f1 - f0) as usize;
                         let n0: u32 = noff[vi];
                         let mut n1: u32 = nflat.len() as u32;
                         if vi + 1 < noff.len() {
@@ -3200,7 +3692,7 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         }
                         let nn: usize = (n1 - n0) as usize;
                         if nn == 0 {
-                            if np == 0 {
+                            if nf == 0 {
                                 arms = format!(
                                     "{}        {}::{} => {{ d = String::from(\"{}\"); }},\n",
                                     arms, ed.name, vname, vname
@@ -3209,17 +3701,17 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                                 let mut binds: String = String::new();
                                 let mut args: String = String::new();
                                 let mut qm: String = String::new();
-                                let mut pi: usize = 0;
-                                while pi < np {
-                                    if pi > 0 {
+                                let mut fi: usize = 0;
+                                while fi < nf {
+                                    if fi > 0 {
                                         binds = format!("{}, ", binds);
                                         args = format!("{}, ", args);
                                         qm = format!("{}, ", qm);
                                     }
-                                    binds = format!("{}a{}", binds, pi);
-                                    args = format!("{}a{}", args, pi);
+                                    binds = format!("{}a{}", binds, fi);
+                                    args = format!("{}a{}", args, fi);
                                     qm = format!("{}{}", qm, ph);
-                                    pi += 1;
+                                    fi += 1;
                                 }
                                 arms = format!(
                                     "{}        {}::{}({}) => {{ d = format!(\"{}({})\", {}); }},\n",
@@ -3261,11 +3753,12 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                     while vj < nvar {
                         let vname: String = ed.variant_name_flat[vj].clone();
                         let p0: u32 = offs[vj];
-                        let mut p1: u32 = ptys_len as u32;
-                        if vj + 1 < offs.len() {
-                            p1 = offs[vj + 1];
+                        let f0: u32 = voffs[vj];
+                        let mut f1: u32 = widths.len() as u32;
+                        if vj + 1 < voffs.len() {
+                            f1 = voffs[vj + 1];
                         }
-                        let np: usize = (p1 - p0) as usize;
+                        let nf: usize = (f1 - f0) as usize;
                         let n0: u32 = noff[vj];
                         let mut n1: u32 = nflat.len() as u32;
                         if vj + 1 < noff.len() {
@@ -3273,7 +3766,7 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         }
                         let nn: usize = (n1 - n0) as usize;
                         if nn == 0 {
-                            if np == 0 {
+                            if nf == 0 {
                                 parms = format!(
                                     "{}        {}::{} => {{ out = String::from(\"{}\"); }},\n",
                                     parms, ed.name, vname, vname
@@ -3281,38 +3774,58 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                             } else {
                                 let mut binds: String = String::new();
                                 let mut plines: String = String::new();
-                                let mut pi: usize = 0;
-                                while pi < np {
-                                    if pi > 0 {
+                                let mut ps: usize = p0 as usize;
+                                let mut fi: usize = 0;
+                                while fi < nf {
+                                    if fi > 0 {
                                         binds = format!("{}, ", binds);
                                     }
-                                    binds = format!("{}a{}", binds, pi);
-                                    let mut cn: String = String::new();
-                                    let co: Option<String> = cus[(p0 as usize) + pi].clone();
-                                    if let Some(x) = co {
-                                        cn = x;
-                                    }
-                                    if !cn.is_empty() && cn != "String" {
+                                    binds = format!("{}a{}", binds, fi);
+                                    let gi: usize = (f0 as usize) + fi;
+                                    let w: u32 = widths[gi];
+                                    let cls: String = dbg_enum_class_at(
+                                        prog, &ptys, &cus, &widths, &vsc, &vnm, gi, ps, 0,
+                                    );
+                                    let vexpr: String = format!("a{}", fi);
+                                    let mut done: bool = false;
+                                    if cls.starts_with("C:") {
+                                        let tag: String = cls[2..].to_string();
+                                        let hname: String = dbgp_fn(tag.as_str(), spec.as_str());
                                         plines = format!(
-                                            "{}            let v{}: String = {}(a{}, ind + 4);\n",
-                                            plines, pi, dbgp_fn(cn.as_str(), spec.as_str()), pi
+                                            "{}            let v{}: String = {}({}, ind + 4);\n",
+                                            plines, fi, hname, vexpr
                                         );
                                         plines = format!(
                                             "{}            out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
-                                            plines, pi
+                                            plines, fi
                                         );
-                                    } else {
+                                        done = true;
+                                    } else if cls.starts_with("N:") {
+                                        let cn: String = cls[2..].to_string();
+                                        let hname: String = dbgp_fn(cn.as_str(), spec.as_str());
+                                        plines = format!(
+                                            "{}            let v{}: String = {}({}, ind + 4);\n",
+                                            plines, fi, hname, vexpr
+                                        );
+                                        plines = format!(
+                                            "{}            out = format!(\"{{}}{{}}{{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                            plines, fi
+                                        );
+                                        done = true;
+                                    }
+                                    if !done {
                                         let mut ln: String = format!(
                                             "{}            out = format!(\"{{}}{{}}{}",
                                             plines, ph
                                         );
                                         ln = format!(
-                                            "{},\\n\", out, __dbg_pad(ind + 4), a{});\n",
-                                            ln, pi
+                                            "{},\\n\", out, __dbg_pad(ind + 4), {});\n",
+                                            ln, vexpr
                                         );
                                         plines = ln;
                                     }
-                                    pi += 1;
+                                    ps += w as usize;
+                                    fi += 1;
                                 }
                                 parms = format!(
                                     "{}        {}::{}({}) => {{\n            out = String::from(\"{}(\\n\");\n{}            out = format!(\"{{}}{{}}\", out, __dbg_pad(ind));\n            out.push(')');\n        }},\n",
@@ -3322,6 +3835,7 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                         } else {
                             let mut binds: String = String::new();
                             let mut flines: String = String::new();
+                            let mut ps: usize = p0 as usize;
                             let mut fi: usize = 0;
                             while fi < nn {
                                 let fname: String = nflat[(n0 as usize) + fi].clone();
@@ -3329,21 +3843,38 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                                     binds = format!("{}, ", binds);
                                 }
                                 binds = format!("{}{}", binds, fname);
-                                let mut cn: String = String::new();
-                                let co: Option<String> = cus[(p0 as usize) + fi].clone();
-                                if let Some(x) = co {
-                                    cn = x;
-                                }
-                                if !cn.is_empty() && cn != "String" {
+                                let gi: usize = (f0 as usize) + fi;
+                                let w: u32 = widths[gi];
+                                let cls: String = dbg_enum_class_at(
+                                    prog, &ptys, &cus, &widths, &vsc, &vnm, gi, ps, 0,
+                                );
+                                let mut done: bool = false;
+                                if cls.starts_with("C:") {
+                                    let tag: String = cls[2..].to_string();
+                                    let hname: String = dbgp_fn(tag.as_str(), spec.as_str());
                                     flines = format!(
                                         "{}            let v{}: String = {}({}, ind + 4);\n",
-                                        flines, fi, dbgp_fn(cn.as_str(), spec.as_str()), fname
+                                        flines, fi, hname, fname
                                     );
                                     flines = format!(
                                         "{}            out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
                                         flines, fname, fi
                                     );
-                                } else {
+                                    done = true;
+                                } else if cls.starts_with("N:") {
+                                    let cn: String = cls[2..].to_string();
+                                    let hname: String = dbgp_fn(cn.as_str(), spec.as_str());
+                                    flines = format!(
+                                        "{}            let v{}: String = {}({}, ind + 4);\n",
+                                        flines, fi, hname, fname
+                                    );
+                                    flines = format!(
+                                        "{}            out = format!(\"{{}}{{}}{}: {{}},\\n\", out, __dbg_pad(ind + 4), v{});\n",
+                                        flines, fname, fi
+                                    );
+                                    done = true;
+                                }
+                                if !done {
                                     let mut ln: String = format!(
                                         "{}            out = format!(\"{{}}{{}}{}: ",
                                         flines, fname
@@ -3354,6 +3885,7 @@ pub fn debug_helpers(prog: &crate::ast::AstProgram, containers: &Vec<String>, sp
                                     );
                                     flines = ln;
                                 }
+                                ps += w as usize;
                                 fi += 1;
                             }
                             parms = format!(

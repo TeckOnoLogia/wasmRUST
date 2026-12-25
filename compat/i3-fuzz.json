@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "i3-fuzz",
-  "generated": "2026-12-18T20:51:11.895Z",
+  "generated": "2026-12-25T20:54:36.732Z",
   "seed": "0xc0ffee",
   "corpus": 454,
   "cases": 180,
@@ -37,7 +37,7 @@
     "repros": 0,
     "dir": "compat/i3-fuzz-findings"
   },
-  "total_ms": 2134,
+  "total_ms": 2078,
   "failures": [],
   "ok": true
 }

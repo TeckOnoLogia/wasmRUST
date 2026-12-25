@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "kind": "selfhost-fixpoint",
-  "generated_unix": 1797626449,
-  "c1_bytes": 24988943,
-  "c2_bytes": 24988267,
+  "generated_unix": 1798224091,
+  "c1_bytes": 27830644,
+  "c2_bytes": 27829960,
   "equal": true,
-  "duration_ms": 74096,
-  "native_ms": 3230,
-  "guest1_ms": 35439,
-  "guest2_ms": 35190,
-  "wasm_mem_mib": 1294,
-  "max_rss_mib": 4307
+  "duration_ms": 81881,
+  "native_ms": 2827,
+  "guest1_ms": 38288,
+  "guest2_ms": 40382,
+  "wasm_mem_mib": 1445,
+  "max_rss_mib": 3852
 }
